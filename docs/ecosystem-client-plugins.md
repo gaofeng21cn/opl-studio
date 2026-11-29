@@ -10,7 +10,7 @@ Studio 的通用能力优先复用 DSH 官方及社区插件。OPL 保留 Codex 
 | DSH Client Modules | 与 Studio DSH cohort 同步，MIT | Host 扫描启用包的 `dsh.client` 声明生成 graph，由官方 `AppWebEntry` 装载与挂载（Electron 经受限桥接转发） |
 | DSH FilesBody | 与 Studio DSH source ref 同步，MIT | 直接复用官方文件树、store 与 face；通过 canonical thread 文件桥浏览与刷新目录 |
 | DSH `ui-sidebar-documentpreview` | 固定 DSH cohort 的 MIT 官方源码 | 预览 UI 源码与 OPL workspace 适配器（`EcosystemFilePreview`）编入 `opl-studio-client`；完整 `apply()` 待官方 Remote/Resource/Sidebar/Session 运行时齐备后切换；Office/Excel/PDF 当前返回不可用 |
-| [dsh-settings-search](https://github.com/objectivex666/dsh-settings-search) | npm 1.14.0，GPL-3.0 | 经 SHA-256 校验的 `settings-search-studio.patch` 编入 `opl-studio-client`，保留搜索/快捷键/日志（`createLogStore`），关闭第二套模型与凭据读写 |
+| [dsh-settings-search](https://github.com/objectivex666/dsh-settings-search) | npm 1.14.1，GPL-3.0 | 经 SHA-256 校验的 `settings-search-studio.patch` 编入 `opl-studio-client`，保留搜索/快捷键/日志（`createLogStore`），关闭第二套模型与凭据读写 |
 | [AKS1st/dock-git](https://github.com/AKS1st/dock-git) | MIT（仅评估候选） | 依赖 `dock-base` 与另一组 Cordis/React peer，尚未集成或验收 |
 
 文件预览验证覆盖 workspace bridge 的二进制窗口、跨任务/越界拒绝、取消、一致性与符号链接；Office/Excel/PDF 的官方 Remote 接入仍是待完成的载体能力。

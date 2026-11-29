@@ -42,7 +42,7 @@
        logConfirmTitle: 'Clear logs',
        logConfirm: 'Clear all logs? The log file on disk is truncated as well.',
        logConfirmYes: 'Clear logs',
-@@ -668,7 +674,7 @@
+@@ -718,7 +724,7 @@
      }
  
      /** Truncate the on-disk log. */
@@ -51,7 +51,7 @@
  
      /** Current host-log target and last transport outcome, for the panel. */
      const logTarget = () => ({
-@@ -734,6 +740,7 @@
+@@ -843,6 +849,7 @@
      }
      /** Session-only API key storage avoids durable browser storage exposure. */
      const readApiKey = () => {
@@ -59,7 +59,7 @@
        const legacy = typeof localStorage !== 'undefined' ? (localStorage.getItem(AI_API_KEY_KEY) ?? '').trim() : ''
        if (legacy !== '') {
          if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(AI_API_KEY_KEY, legacy)
-@@ -743,6 +750,7 @@
+@@ -852,6 +859,7 @@
        return typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem(AI_API_KEY_KEY) ?? '').trim() : ''
      }
      const writeApiKey = (value) => {
@@ -67,7 +67,7 @@
        const apiKey = String(value ?? '').trim()
        if (typeof sessionStorage !== 'undefined') {
          if (apiKey === '') sessionStorage.removeItem(AI_API_KEY_KEY)
-@@ -751,15 +759,18 @@
+@@ -860,15 +868,18 @@
        if (typeof localStorage !== 'undefined') localStorage.removeItem(AI_API_KEY_KEY)
      }
      const aiSearchEnabled = () => {
@@ -86,7 +86,7 @@
        const storage = typeof localStorage === 'undefined' ? null : localStorage
        return normalizeAiConfig({
          provider: (storage?.getItem(AI_PROVIDER_KEY) ?? 'openai').trim(),
-@@ -769,6 +780,7 @@
+@@ -878,6 +889,7 @@
        })
      }
      const setAiConfig = (cfg) => {
@@ -94,7 +94,7 @@
        AI_CACHE.clear()
        if (typeof localStorage === 'undefined' && typeof sessionStorage === 'undefined') return
        const normalized = normalizeAiConfig(cfg)
-@@ -919,6 +931,7 @@
+@@ -1029,6 +1041,7 @@
          .filter(Boolean))].slice(0, 500)
      }
      const fetchAiModels = async (cfg, signal) => {
@@ -102,7 +102,7 @@
        cfg = normalizeAiConfig(cfg)
        const { provider, baseUrl, apiKey } = cfg
        const url = modelsUrl(provider, baseUrl)
-@@ -1022,6 +1035,7 @@
+@@ -1129,6 +1142,7 @@
        return data?.choices?.[0]?.message?.content
      }
      const fetchAiData = async (request, provider, signal) => {
@@ -110,7 +110,7 @@
        const controller = new AbortController()
        const abort = () => controller.abort()
        if (signal?.aborted) abort()
-@@ -2162,7 +2176,6 @@
+@@ -2351,7 +2365,6 @@
        const WELCOME_FEATURES = [
          { icon: '🔍', titleKey: 'wlFeature1Title', descKey: 'wlFeature1Desc' },
          { icon: '🔤', titleKey: 'wlFeature2Title', descKey: 'wlFeature2Desc' },
@@ -118,7 +118,7 @@
          { icon: '🧭', titleKey: 'wlFeature4Title', descKey: 'wlFeature4Desc' },
          { icon: '🧾', titleKey: 'wlFeature5Title', descKey: 'wlFeature5Desc' },
          { icon: '⚡', titleKey: 'wlFeature6Title', descKey: 'wlFeature6Desc' },
-@@ -3106,14 +3119,20 @@
+@@ -3282,14 +3295,20 @@
  
          const requestClear = () => setConfirmClear(true)
          const cancelClear = () => setConfirmClear(false)
@@ -141,7 +141,7 @@
          }
  
          /** Read the on-disk tail for the viewer; fall back to this session's ring. */
-@@ -3271,7 +3290,7 @@
+@@ -3447,7 +3466,7 @@
                  }, t('stylePage')),
                ]),
              ]),
@@ -150,7 +150,7 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('span', { className: 'sss-vr-label' }, t('aiSearch')),
                  React.createElement('input', {
-@@ -3317,7 +3336,7 @@
+@@ -3493,7 +3512,7 @@
                  ? React.createElement('p', { className: 'sss-vr-note', style: { color: 'var(--dsw-alias-state-success-primary)' } }, t('indexDone'))
                  : null,
              ]),
@@ -159,7 +159,7 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('label', { className: 'sss-vr-label' }, t('aiProvider')),
                ]),
-@@ -3526,7 +3545,37 @@
+@@ -3702,7 +3721,37 @@
      }
  
      exports.apply = apply
