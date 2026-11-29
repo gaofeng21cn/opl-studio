@@ -69,16 +69,35 @@ async function extractOfflineSeedArchive(archivePath, targetDir) {
   });
   const ignoreStdinError = () => {};
   tarChild.stdin.on("error", ignoreStdinError);
+  const decode = new AbortController();
+  const extraction = pipeline(fs.createReadStream(archivePath), zlib.createZstdDecompress(), async (chunks) => {
+    // Tar can finish at its end marker before all padded blocks have been
+    // decoded. Drain the full input so a corrupt compressed frame still fails.
+    let tarReading = true;
+    for await (const chunk of chunks) {
+      if (!tarReading) continue;
+      try {
+        await new Promise((resolve, reject) => {
+          tarChild.stdin.write(chunk, (error) => {
+            if (error) reject(error);
+            else resolve();
+          });
+        });
+      } catch (error) {
+        if (error.code !== "EPIPE" && error.code !== "ERR_STREAM_DESTROYED") throw error;
+        tarReading = false;
+      }
+    }
+    if (tarReading) tarChild.stdin.end();
+  }, { signal: decode.signal });
   try {
-    await Promise.all([
-      exitPromise,
-      pipeline(fs.createReadStream(archivePath), zlib.createZstdDecompress(), tarChild.stdin)
-    ]);
+    await Promise.all([exitPromise, extraction]);
   } catch (error) {
+    decode.abort();
     if (tarChild.exitCode === null && tarChild.signalCode === null) {
       tarChild.kill("SIGKILL");
     }
-    await exitPromise.catch(() => {});
+    await Promise.allSettled([exitPromise, extraction]);
     throw error;
   } finally {
     tarChild.stdin.off("error", ignoreStdinError);

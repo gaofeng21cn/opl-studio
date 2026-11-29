@@ -38,7 +38,8 @@ function createPayload(root, overrides = {}) {
 }
 
 function createOfflineSeedPayload(root, options = {}) {
-  const { frameworkVersion = "0.3.16", extraModules = {}, archiveBytes = null, seedOverrides = {}, mutateArchiveAfterManifest = null, ...carrierOverrides } = options;
+  const { frameworkVersion = "0.3.16", extraModules = {}, archiveBytes = null,
+    tarPaddingBytes = 0, seedOverrides = {}, mutateArchiveAfterManifest = null, ...carrierOverrides } = options;
   const resourcesPath = path.join(root, "Resources");
   const resourceRoot = path.join(resourcesPath, "opl-studio-full-runtime");
   const staging = path.join(root, "staging-runtime");
@@ -65,7 +66,8 @@ function createOfflineSeedPayload(root, options = {}) {
       maxBuffer: 32 * 1024 * 1024
     });
     assert.equal(tar.status, 0, tar.stderr?.toString("utf8"));
-    payloadBytes = zlib.zstdCompressSync(tar.stdout);
+    const tarBytes = tarPaddingBytes ? Buffer.concat([tar.stdout, Buffer.alloc(tarPaddingBytes)]) : tar.stdout;
+    payloadBytes = zlib.zstdCompressSync(tarBytes, { params: { [zlib.constants.ZSTD_c_checksumFlag]: 1 } });
   }
   fs.rmSync(staging, { recursive: true, force: true });
   fs.writeFileSync(archivePath, payloadBytes);
@@ -601,6 +603,7 @@ test("packaged Full bootstraps from opl-offline-seed.tar.zst without external zs
   const { resourcesPath, manifestSha256 } = (() => {
     const built = createOfflineSeedPayload(root, {
       version: "0.4.0",
+      tarPaddingBytes: 8 * 1024 * 1024,
       runtime_install_root_template: "~/Library/Application Support/OPL/runtime/current"
     });
     const manifestPath = path.join(built.resourcesPath, "opl-studio-full-runtime", "manifest", "full-package-manifest.json");
@@ -692,6 +695,17 @@ test("packaged Full offline seed fails closed on tamper, size drift, traversal, 
     ensureStudioDesktopRuntime({ isPackaged: true, resourcesPath: corrupt.resourcesPath, homeDir: corruptHome, env: { PATH: "/usr/bin:/bin" }, platform: "linux" })
   );
   assert.deepEqual(fs.readdirSync(path.join(corruptHome, "Library", "Application Support", "opl-studio", "runtime")), []);
+
+  const padded = createOfflineSeedPayload(path.join(root, "padded"), { tarPaddingBytes: 8 * 1024 * 1024 });
+  const tailHome = path.join(root, "h6");
+  const invalidChecksum = fs.readFileSync(padded.archivePath);
+  invalidChecksum[invalidChecksum.length - 1] ^= 0xff;
+  const badTail = createOfflineSeedPayload(path.join(root, "bad-tail"), { archiveBytes: invalidChecksum });
+  await assert.rejects(
+    ensureStudioDesktopRuntime({ isPackaged: true, resourcesPath: badTail.resourcesPath, homeDir: tailHome, env: { PATH: "/usr/bin:/bin" }, platform: "linux" }),
+    { code: "ZSTD_error_checksum_wrong" }
+  );
+  assert.deepEqual(fs.readdirSync(path.join(tailHome, "Library", "Application Support", "opl-studio", "runtime")), []);
 });
 
 test("Full offline seed upgrade preserves newer pending Framework and discards older pending Framework", async (t) => {
