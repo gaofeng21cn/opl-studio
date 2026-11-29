@@ -283,6 +283,39 @@ function authError(res, result) {
   });
 }
 
+function parseForwardedConsoleUrl(headers) {
+  const raw = headers?.["x-opl-console-url"];
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s\u0000-\u001f\u007f?#]/.test(trimmed)) return undefined;
+  const schemeEnd = trimmed.indexOf("://");
+  if (schemeEnd === -1) return undefined;
+  const authority = trimmed.slice(schemeEnd + 3).split("/")[0] || "";
+  if (!authority || authority.includes("@")) return undefined;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname || !parsed.host) {
+    return undefined;
+  }
+  if (parsed.username !== "" || parsed.password !== "" || parsed.search !== "" || parsed.hash !== "") {
+    return undefined;
+  }
+  const path = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${path}`;
+}
+
+function parseForwardedWorkspaceId(headers) {
+  const raw = headers?.["x-opl-console-workspace-id"];
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s\u0000-\u001f\u007f/?#]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 export function registerOplHttpRoutes(webServer, hostCore, {
   webAuth,
   stagedInputs,
@@ -366,7 +399,15 @@ export function registerOplHttpRoutes(webServer, hostCore, {
         if (req.method !== "GET") return json(res, 405, { error: { code: "method_not_allowed", message: "GET required", details: {} } });
         const result = webAuth.requireSession(req);
         if (!result.ok) return authError(res, result);
-        json(res, 200, { authenticated: true, username: result.session.username, csrfToken: result.session.csrfToken });
+        const consoleUrl = parseForwardedConsoleUrl(req.headers);
+        const workspaceId = parseForwardedWorkspaceId(req.headers);
+        json(res, 200, {
+          authenticated: true,
+          username: result.session.username,
+          csrfToken: result.session.csrfToken,
+          ...(consoleUrl ? { consoleUrl } : {}),
+          ...(workspaceId ? { workspaceId } : {})
+        });
       }
     }),
     webServer.register({
