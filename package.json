@@ -204,7 +204,7 @@
     "node-addon-require-builtin": "0.1.10",
     "pdfjs-dist": "6.5.438",
     "plist": "5.1.2",
-    "pnpm": "11.28.5",
+    "pnpm": "12.23.0",
     "proper-lockfile": "4.1.2",
     "qrcode.react": "4.2.0",
     "react": "19.3.1",
