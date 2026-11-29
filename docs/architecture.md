@@ -151,6 +151,15 @@ ledger, or dynamic-tool coordination layer.
 - **Turn wait window:** Studio's 300-second inactivity window bounds an
   individual `waitForTurn` caller, never interrupting the underlying Codex turn
   or releasing active runs without terminal confirmation or App Server exit.
+- **HTTP turn acknowledgement:** An authenticated client may send one
+  `POST /api/send-message?waitFor=accepted` request with the usual session,
+  CSRF token, and message body. HTTP 202 returns the App Server's accepted
+  `threadId` and `turnId` with `executor: "codex_app_server"` and
+  `transport: "stdio_json_rpc"`. The client reads that exact turn through
+  `POST /api/threads/read` with the returned `threadId` and `includeTurns: true`
+  to confirm completion. A lost acknowledgement leaves the submission
+  unconfirmed. Plain `POST /api/send-message` returns HTTP 200 after terminal
+  readback.
 - **Disclosures:** Protocol-typed tool/process output, subagent activity, and
   assistant `commentary` items default to collapsed unmounted disclosures with
   session-scoped expand state; final answers and failure summaries remain

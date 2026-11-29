@@ -841,6 +841,7 @@ export class OplHostCore extends EventEmitter {
       case "setLogDirectory": return this.carrierDiagnostics.setLogDirectory?.(payload)
         ?? unsupportedLogDirectoryUpdate();
       case "sendMessage": return this.transport.sendMessage(payload);
+      case "acceptMessage": return this.transport.acceptMessage(payload);
       case "listPendingServerRequests": return this.transport.listPendingServerRequests();
       case "respondToServerRequest": return this.transport.respondToServerRequest(payload?.id, payload?.response ?? {});
       case "steerTurn": return this.transport.steerMessage(payload);

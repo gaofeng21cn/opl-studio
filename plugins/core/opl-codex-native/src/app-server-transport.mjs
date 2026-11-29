@@ -564,7 +564,11 @@ export class CodexAppServerTransport extends EventEmitter {
     return this.withActivity(() => this.#sendMessage(request));
   }
 
-  async #sendMessage({ autoReview = false, timeContext = false, prompt, inputs, threadId, agentSelection, turnAgentSelection, additionalInstructions, model, reasoningEffort, permissions = DEFAULT_PERMISSION_PROFILE, cwd }) {
+  async acceptMessage(request) {
+    return this.withActivity(() => this.#sendMessage(request, { waitForCompletion: false }));
+  }
+
+  async #sendMessage({ autoReview = false, timeContext = false, prompt, inputs, threadId, agentSelection, turnAgentSelection, additionalInstructions, model, reasoningEffort, permissions = DEFAULT_PERMISSION_PROFILE, cwd }, { waitForCompletion = true } = {}) {
     if (typeof autoReview !== "boolean" || typeof timeContext !== "boolean") {
       throw new AppServerTransportError("invalid_request", "Execution preferences must be booleans");
     }
@@ -611,9 +615,17 @@ export class CodexAppServerTransport extends EventEmitter {
       } : {})
     });
     const turnId = startedTurn.turn?.id;
-    if (!turnId) {
+    if (typeof turnId !== "string" || !turnId.trim()) {
       throw new AppServerTransportError("invalid_app_server_response", "turn/start returned no turn id");
     }
+    const acceptance = {
+      executor: "codex_app_server",
+      transport: "stdio_json_rpc",
+      threadId: activeThreadId,
+      turnId
+    };
+    if (!waitForCompletion) return acceptance;
+
     const completed = await this.waitForTurn(turnId);
     const canonicalThreadReadback = await this.readThread(activeThreadId, true);
     const rawCanonicalThread = canonicalThreadReadback?.thread;
@@ -636,10 +648,7 @@ export class CodexAppServerTransport extends EventEmitter {
     }
     const canonicalThread = projectCodexThread(rawCanonicalThread);
     return {
-      executor: "codex_app_server",
-      transport: "stdio_json_rpc",
-      threadId: activeThreadId,
-      turnId,
+      ...acceptance,
       finalMessage: completed.finalMessage,
       eventCount: completed.events.length,
       completed: completed.notification,
