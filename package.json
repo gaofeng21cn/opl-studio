@@ -242,7 +242,7 @@
     "@gaofeng21cn/opl-host-kit": "file:packages/host-kit",
     "@gaofeng21cn/opl-plugin-ui-kit": "file:packages/opl-plugin-ui-kit",
     "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/use-sync-external-store": "1.7.0",
     "@vitejs/plugin-react": "4.7.0",
