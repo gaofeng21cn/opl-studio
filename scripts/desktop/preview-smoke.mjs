@@ -386,9 +386,9 @@ async function runUiInteractions({ evaluate, capture, timeoutMs }) {
     const waitForGone=(selector,ms=${uiTimeoutMs})=>new Promise((resolve)=>{const deadline=Date.now()+ms; const tick=()=>{if(!document.querySelector(selector)) return resolve(true); if(Date.now()>=deadline) return resolve(false); setTimeout(tick,100);}; tick();});
     const result={
       root:!!document.getElementById("root"),
-      studioRoot:!!document.querySelector('[data-testid="opl-studio-root"]'),
+      studioRoot:false,
       startupReadiness:!!document.querySelector('[data-testid="opl-startup-readiness"]'),
-      sessionHeader:!!document.querySelector('[data-testid="opl-session-header"]'),
+      sessionHeader:false,
       composerRunState:false,
       onboarding:{visible:!!document.querySelector('.opl-first-run'),dismissed:false},
       settings:{opened:false,panel:false,account:false,about:false},
@@ -418,8 +418,14 @@ async function runUiInteractions({ evaluate, capture, timeoutMs }) {
     result.runtime.panel=await waitFor('[data-testid="opl-runtime-overview-page"]',Math.min(${uiTimeoutMs},5000));
     const chatButton=clickButton("新建任务")||clickButton("New task")||clickButton("新建会话")||clickButton("New session");
     result.runtime.returnedToConversation=chatButton && await waitFor('[data-testid="opl-context-inspector-trigger"]');
-    // The first-run dialog can precede the conversation composer mount.
-    result.composerRunState=!!result.runtime.returnedToConversation && await waitFor('[data-testid="opl-composer-run-state"]');
+    // The first-run surface can precede the conversation layout mount.
+    if(result.runtime.returnedToConversation){
+      [result.studioRoot,result.sessionHeader,result.composerRunState]=await Promise.all([
+        waitFor('[data-testid="opl-studio-root"]'),
+        waitFor('[data-testid="opl-session-header"]'),
+        waitFor('[data-testid="opl-composer-run-state"]')
+      ]);
+    }
     result.inspector.opened=click('[data-testid="opl-context-inspector-trigger"]');
     if(result.inspector.opened){
       const menuItemReady=await waitFor('[role="menu"] [role="menuitem"]');
