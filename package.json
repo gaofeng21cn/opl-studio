@@ -184,7 +184,7 @@
     "dsh-superagent": "file:plugins/extensions/opl-superagent-engine",
     "electron-updater": "6.8.11",
     "immer": "11.2.10",
-    "js-yaml": "4.3.2",
+    "js-yaml": "5.5.0",
     "katex": "^0.19.1",
     "lexical": "0.53.0",
     "lucide-react": "1.72.0",
