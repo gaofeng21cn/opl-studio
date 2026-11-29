@@ -1,11 +1,22 @@
 <p align="center">
+  <img src="assets/branding/opl-studio.png" alt="OPL Studio logo" width="128" />
+</p>
+
+<p align="center">
   <a href="./README.md"><strong>English</strong></a> | <a href="./README.zh-CN.md">中文</a>
 </p>
 
 <h1 align="center">OPL Studio</h1>
 
-<p align="center"><strong>The first-party, Codex-native application host for One Person Lab</strong></p>
-<p align="center">A DeepSeek Harness/Cordis workbench for persistent conversations, OPL Packages, project progress, files, results, and runtime operations.</p>
+<p align="center"><strong>The first-party, Codex-native Application Host for One Person Lab</strong></p>
+<p align="center">A DeepSeek Harness / Cordis workbench uniting persistent Codex conversations, OPL Packages, project progress, files &amp; results, and runtime controls across Desktop and WebUI.</p>
+
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 License" /></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/node-%5E24.22.3%20%7C%20%3E%3D26.13.1-339933.svg" alt="Node.js Engine" /></a>
+  <a href="./packages/dsh-adapters/deepseekHarnessSourceManifest.json"><img src="https://img.shields.io/badge/DSH-v0.2.3--alpha.2-4D6BFE.svg" alt="Pinned DSH Cohort" /></a>
+  <a href="./docs/architecture.md"><img src="https://img.shields.io/badge/carriers-Desktop%20%C2%B7%20WebUI%20%C2%B7%20Docker-0f172a.svg" alt="Supported Carriers" /></a>
+</p>
 
 <p align="center">
   <a href="https://github.com/gaofeng21cn/one-person-lab-app/releases/latest"><strong>Download One Person Lab</strong></a>
@@ -23,78 +34,74 @@ Machine boundary: Human-readable Studio entry. App product and adoption truth st
 
 ## Overview
 
-OPL Studio is the current first-party Application Host for One Person Lab. It
-combines a persistent Codex backend, the OPL App product model, Framework-owned
-runtime and Package projections, and a shared desktop/WebUI renderer in one
-workbench.
+OPL Studio is the current first-party Application Host for **One Person Lab**. It combines a persistent Codex App Server backend, the OPL App product model, Framework-owned runtime and Package projections, and one shared React renderer across Electron Desktop, standalone WebUI, and Docker carriers.
 
-Studio is built on a pinned DeepSeek Harness (DSH) `v0.2.3-alpha.2` application
-skeleton and GUI source cohort. DSH supplies the Cordis application host,
-plugin lifecycle, layout system, UI primitives, and interaction foundations.
-OPL supplies the product identity, Codex integration, Framework bridge, product
-policy, and first-party plugins.
+Studio builds on a pinned DeepSeek Harness (DSH) `v0.2.3-alpha.2` application skeleton and GUI source cohort. DSH provides the Cordis application host, plugin lifecycle, layout system, UI primitives, and interaction foundations; OPL provides the product identity, Codex integration, Framework bridge, product policy, and first-party plugins.
 
-This repository is not a second OPL Framework implementation. The product
-boundary remains:
+This repository is not a second OPL Framework implementation:
 
 ```text
 OPL Base        runtime and Package authority
 OPL App         product, GUI contract, adoption, and release authority
 OPL Studio      Application Host, Codex backend, renderer, and plugin host
-OPL Packages    professional Agents, Skills, Tools, Plugins, and Workflows
+OPL Packages    specialized Agents, Skills, Tools, Plugins, and Workflows
 OPL Cloud       optional online workspaces and hosted services
 ```
 
-## Desktop Distribution
+## Get Started
 
-The ordinary product is **One Person Lab App**, distributed through the
-[App Latest Release](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest).
-macOS Stable uses Studio, retaining `cn.onepersonlab.opl`,
-the `One Person Lab.app` installation and the App update feed. The
-[App installation guide](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/install/README.md)
-owns platform selection and trusted installation.
+### Looking to use One Person Lab?
 
-App releases offer two payload densities on macOS arm64; read the exact release
-assets for availability:
+Install **[One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest)** directly — OPL Studio is already built in.
+
+macOS Stable runs Studio with the `cn.onepersonlab.opl` identity, `One Person Lab.app` bundle, and App update feed; Windows and Linux Desktop assets publish under the same App release tags. See the [App installation guide](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/install/README.md) for platform selection and trusted verification.
 
 | Package | Intended use | Payload |
 | --- | --- | --- |
-| **Standard** | Upgrades or connected first installs | Smaller app package; managed setup prepares OPL Base and the Official Profile |
-| **Full** | First-time installation | Offline runtime and Package seeds for the same Official Profile, reducing first-launch downloads |
+| **Standard** | Upgrades or connected first installs | Smaller bundle; managed setup prepares OPL Base and the Official Profile |
+| **Full** | First-time macOS arm64 installs | Includes offline runtime and Package seeds for the Official Profile, reducing first-launch downloads |
 
-Standard and Full are two payloads of one version, not separate product
-versions or update channels. Studio resolves the external or Framework-managed
-Codex executable through the App-owned launch and qualification contract.
+> **Note:** Standard and Full are two payload densities of the same version, not separate channels. Standalone OPL Studio desktop releases are retired (see [Desktop distribution](./docs/delivery/desktop-distribution.md)).
 
-> **Existing Preview installations:** standalone OPL Studio desktop releases are
-> retired. The final Preview feed remains only as a migration bridge to the
-> [One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest).
-> New installations and Stable updates use the App repository. See [Desktop
-> distribution](./docs/delivery/desktop-distribution.md).
+### Developers & Self-Hosting
 
-Windows and Linux Desktop assets are published through the App's same-tag
-platform routes; installed acceptance remains platform-specific. Studio also
-implements standalone WebUI and the App's independent Docker WebUI line.
-OCI Preview uses a separate publication workflow and immutable Cloud
-handoff; see [OCI distribution](./docs/oci-distribution.md). Read the release
-assets and handoff for the current platform and digest rather than inferring
-publication from source support.
+Requires Node.js `^24.22.3 || >=26.13.1` (`package.json#engines.node`; source CI and the Docker carrier run Node.js 26).
+
+1. **Install dependencies:**
+
+   ```bash
+   npm ci
+   ```
+
+2. **Start a local carrier:**
+
+   ```bash
+   # Electron Desktop
+   npm run dev:desktop
+
+   # Standalone WebUI (http://127.0.0.1:4178)
+   npm run dev
+
+   # Local Docker candidate (http://127.0.0.1:4178)
+   npm run build:docker && docker compose up --no-build
+   ```
+
+3. **Run repository source verification:**
+
+   ```bash
+   npm test
+   ```
+
+> For direct local Desktop or WebUI runs, set `OPL_CODEX_BIN` and `OPL_APP_OPL_BIN` if `codex` and `opl` are not on `PATH`. For App-managed Preview launches, run `npm run gui -- --shell opl-studio` from the sibling `one-person-lab-app` checkout.
 
 ## Core Capabilities
 
-- Persistent Codex threads, turns, approvals, streaming events, and history.
-- One project and conversation directory backed by canonical Codex App Server
-  thread APIs rather than a copied Native conversation store.
-- Dynamic OPL Agent and capability discovery from App/Framework projections,
-  without a hard-coded roster of Package brands.
-- Project progress, files and results, and Agents and capabilities in an
-  on-demand task inspector.
-- App-owned Settings, Gateway account configuration, model selection,
-  permission controls, runtime status, and update status.
-- DSH-native tool plugins exposed to Codex through an authenticated loopback
-  MCP bridge.
-- One renderer and Host contract across Electron and the standalone WebUI
-  carrier.
+- **Persistent Codex threads:** Threads, turns, approvals, streaming events, and history backed by canonical Codex App Server thread APIs — no copied conversation store.
+- **Dynamic capability discovery:** Surfaces OPL Agents and capabilities directly from App and Framework projections without a hard-coded Package roster.
+- **On-demand task inspector:** Inspect project progress, input files & deliverable results, and active Agents & capabilities in one collapsible panel.
+- **App-owned controls:** Unified Settings, Gateway account configuration, model & reasoning selection, permission controls, runtime status, and update status.
+- **Loopback DSH tool bridge:** Exposes DSH-native tool plugins to Codex through an authenticated stateful loopback MCP bridge.
+- **One renderer across carriers:** Shared React UI and Host contract across Electron Desktop, standalone Node WebUI, and Docker WebUI.
 
 ## Architecture
 
@@ -113,17 +120,9 @@ OPL Studio DSH/Cordis Application Host
                            runtime and Package authority
 ```
 
-Studio runs the `opl-studio` profile without `dsh-base`. Ordinary conversations
-retain Codex ownership. Official DSH Session, AgentLoop, Subagent and Team
-services own collaboration state; OPL plugins bind each member to a continuing
-thread in the same Codex App Server. Superagent is an optional independent
-profile with its own model, accounts, Sources, Policy and Tickets. `opl-codex-native` is the only
-owner of the persistent Codex App Server, canonical threads and turns,
-approvals, and live turn events inside Studio.
+Studio runs the `opl-studio` profile without `dsh-base`. Ordinary conversations remain owned by Codex; official DSH Session, AgentLoop, Subagent, and Team services own collaboration state while OPL plugins bind each member to a continuing thread in the same Codex App Server. Superagent runs as an optional independent profile with its own model, credentials, Sources, Policy, and Tickets.
 
-`opl-framework-bridge` consumes only the App/Framework public state, action,
-authentication, and channel callback contracts. Framework remains the owner of
-runtime currentness, Package discovery, installation, and Package state.
+`opl-codex-native` is the single owner of the persistent Codex App Server inside Studio, while `opl-framework-bridge` consumes only public App/Framework state, action, authentication, and channel callback contracts.
 
 | Concern | Authority |
 | --- | --- |
@@ -131,28 +130,27 @@ runtime currentness, Package discovery, installation, and Package state.
 | Studio Host, DSH profile, renderer, plugin lifecycle, and Codex integration | This repository |
 | Runtime and Package graph | [`one-person-lab`](https://github.com/gaofeng21cn/one-person-lab) / OPL Framework |
 | Thread identity, history, approvals, and turns | Codex App Server through `opl-codex-native` |
-| Professional quality, artifacts, and delivery decisions | The corresponding OPL Package/domain owner |
+| Professional quality, artifacts, and delivery decisions | The corresponding OPL Package / domain owner |
 
-See [Implementation and authority architecture](./docs/architecture.md) for the
-complete boundary.
+See [Implementation and authority architecture](./docs/architecture.md) for the complete boundary.
 
-## Develop Locally
+<details>
+<summary>Developer, DSH Upstream &amp; Packaging Reference</summary>
 
-Install dependencies and start the Electron development carrier:
+### Headless, OCI & Retired Desktop Preview Carriers
 
-```bash
-npm ci
-npm run dev:desktop
-```
+- **Standalone Node Host:** Build and launch locally with:
+  ```bash
+  npm run build:webui
+  npm run start:headless
+  ```
+  Managed user-level service scripts (`npm run headless:install`, `status`, `start`, `stop`, `restart`, `update`, `rollback`, `uninstall`) are also available for macOS/Linux.
+- **OCI & Cloud Boundary:** Local Docker routes bind to loopback (`127.0.0.1:${OPL_APP_PORT:-4178}`). Cloud deployments use password authentication, signed sessions, and CSRF protection described in [OCI distribution](./docs/oci-distribution.md), while TLS termination and tenant isolation remain Cloud owner responsibilities.
+- **Retired Desktop Preview Feed:** Standalone OPL Studio desktop releases (`cn.onepersonlab.opl.studio.preview`) are retired; the final Preview feed remains solely as a migration bridge to [One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest). See [Desktop distribution](./docs/delivery/desktop-distribution.md).
 
-Start the standalone WebUI carrier at `http://127.0.0.1:4178`:
+### App-Managed Preview Launches
 
-```bash
-npm run dev
-```
-
-For App-managed Preview launch and environment injection, use the sibling
-`one-person-lab-app` repository:
+From the sibling `one-person-lab-app` repository, launch Studio with full App profile and runtime environment injection:
 
 ```bash
 npm run gui -- --shell opl-studio
@@ -160,105 +158,39 @@ npm run gui -- --shell opl-studio --rebuild
 npm run gui -- --shell opl-studio --allow-actions
 ```
 
-The App-managed route supplies the product profile and external runtime inputs.
-Directly opening a locally built bundle is useful for development, but it is
-not equivalent to the App-owned launch or release qualification path.
-For direct Desktop or WebUI runs, set `OPL_CODEX_BIN` and `OPL_APP_OPL_BIN`
-when the corresponding `codex` and `opl` executables are not discoverable on
-`PATH`.
+Directly opening a locally built bundle is useful for iteration, but it is not equivalent to the App-owned launch or release qualification path.
 
-### Headless And Docker Carriers
+### DSH Upstream Maintenance (Pinned `v0.2.3-alpha.2`)
 
-Build and run the standalone Node Host:
+The DSH source ref, package cohort, vendored GUI roots, and file inventory are pinned in [`deepseekHarnessSourceManifest.json`](./packages/dsh-adapters/deepseekHarnessSourceManifest.json) so upstream alignment stays explicit and replayable rather than an untracked fork.
 
-```bash
-npm run build:webui
-npm run start:headless
-```
+1. Inspect the current binding and produce a no-write upgrade plan from a clean upstream checkout:
+   ```bash
+   npm run dsh:status
+   npm run dsh:preflight -- --source /absolute/path/to/clean/deepseek-harness
+   ```
+   Preflight reads each cohort package version (including independently versioned Cordis packages) and stops if packages or GUI roots are missing.
+2. After updating the manifest, Studio profile, exact dependency cohort, and lockfile together, replay and validate:
+   ```bash
+   npm run dsh:replay -- --source /absolute/path/to/clean/deepseek-harness
+   ```
+   Replay checks upstream byte parity, builds OPL plugins, generates and validates Desktop/Web profile schemas through official DSH APIs, boots packed plugins through native DSH inventory/lifecycle tests, verifies Client Cordis composition and Settings lifecycle, builds WebUI, and runs renderer deep-link, type, Host, headless, and candidate gates. It never installs or publishes the App.
+3. To verify adapter edits without regenerating vendor sources:
+   ```bash
+   npm run dsh:verify -- --source /absolute/path/to/clean/deepseek-harness
+   ```
+   Remove adapters superseded by official DSH capabilities on every upgrade.
 
-Build the local Docker image:
+### Verification & Local Candidate Packaging
 
-```bash
-npm run build:docker
-docker compose up --no-build
-```
+- **Source gate (`npm test`):** Runs `test:source` (`test:ownership`, `typecheck`, `test:node-suite`, `test:bun-suites`, and `validate:candidate`). It does not build or certify a public Release.
+- **Three-carrier candidate evidence:** From a committed, tracked-clean Studio checkout:
+  ```bash
+  OPL_APP_REPO_ROOT=/absolute/path/to/one-person-lab-app npm run package
+  ```
+  Produces local Electron, standalone WebUI, and Docker candidate evidence. Signing, notarization, publication, clean-VM qualification, and Stable App adoption remain App-owned release operations. Read [Verification and evidence boundaries](./docs/verification.md) before interpreting any test or package result.
 
-Both local routes default to loopback. Cloud deployment uses the password,
-signed-session, and CSRF boundary described in [OCI distribution](./docs/oci-distribution.md),
-with TLS and tenant isolation supplied by the Cloud owner. Desktop distribution
-and qualification are described in [desktop distribution](./docs/delivery/desktop-distribution.md).
-
-## DSH Upstream Maintenance
-
-The DSH source ref, package cohort, vendored GUI roots, and file inventory are
-pinned in
-[`deepseekHarnessSourceManifest.json`](./packages/dsh-adapters/deepseekHarnessSourceManifest.json).
-The binding is designed to follow upstream through an explicit replay rather
-than an untracked fork.
-
-Read the current binding and produce a no-write upgrade plan with:
-
-```bash
-npm run dsh:status
-npm run dsh:preflight -- --source /absolute/path/to/clean/deepseek-harness
-```
-
-Preflight requires a clean checkout of the official repository. It reads the
-version of each existing cohort package from that source, including independently
-versioned Cordis packages. An optional `--version` or `--branch` must match that
-checkout; missing packages or GUI roots stop the operation.
-
-Review and update the existing source manifest, Studio profile, exact dependency
-cohort and lockfile together. After installing the reviewed lockfile, replay the
-selected source and run compatibility checks with:
-
-```bash
-node scripts/dsh-upgrade.mjs replay --source /absolute/path/to/clean/deepseek-harness
-```
-
-Replay accepts only the exact pinned source ref and package cohort. It uses the
-existing vendor command, then checks upstream byte parity, builds the OPL plugins,
-generates and validates both Host profile schemas through the official DSH APIs,
-and boots packed plugins through native DSH inventory and lifecycle tests. It
-checks Client Cordis composition, native slots and Settings lifecycle through the
-existing UI contribution tests, builds the WebUI, and runs the renderer deep-link
-navigation tests before the existing type, Host, headless and candidate gates.
-Installed package versions and OPL plugin metadata must pass the official DSH
-compatibility reader before replay starts. Native schema transform diagnostics
-remain visible and are followed by actual Host boot tests. A failed step stops
-execution for a focused repair; this command never installs or publishes the App.
-
-To verify a reviewed adapter change without regenerating vendor sources, run
-`node scripts/dsh-upgrade.mjs verify`. Add `--source` to also check the pinned
-upstream bytes. Review profile/overlay API changes and remove adapters superseded
-by official capabilities on every upgrade. These source gates do not replace
-App-owned carrier build and live acceptance or release qualification.
-
-## Verification
-
-Run the repository source gate:
-
-```bash
-npm test
-```
-
-`npm test` covers type checking, Desktop/headless/OCI contracts, the DSH Host
-and MCP bridge, thread and workspace services, product projections, Client
-Cordis composition, and candidate invariants. It does not construct or certify
-a public Release.
-
-For App-contract-driven local carrier evidence from a committed, tracked-clean
-Studio checkout:
-
-```bash
-OPL_APP_REPO_ROOT=/absolute/path/to/one-person-lab-app npm run package
-```
-
-That command produces local Electron, standalone WebUI, and Docker candidate
-evidence. Signing, notarization, publication, clean-VM qualification, and
-Stable App adoption remain App-owned release operations. See
-[Verification and evidence boundaries](./docs/verification.md) before
-interpreting a test or package result.
+</details>
 
 ## Documentation
 
@@ -267,10 +199,9 @@ interpreting a test or package result.
 - [Current state and remaining gaps](./docs/active/current-state-vs-ideal-gap.md)
 - [Verification and evidence boundaries](./docs/verification.md)
 - [Desktop distribution](./docs/delivery/desktop-distribution.md)
+- [OCI distribution](./docs/oci-distribution.md)
 - [Historical candidate baseline](./docs/history/README.md)
 
 ## License
 
-OPL Studio is licensed under the [Apache License 2.0](./LICENSE). Vendored and
-runtime third-party components retain their own licenses and notices in
-[`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
+OPL Studio is licensed under the [Apache License 2.0](./LICENSE). Vendored and runtime third-party components retain their own licenses and notices in [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
