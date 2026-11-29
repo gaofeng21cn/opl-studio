@@ -247,7 +247,7 @@
     "@types/use-sync-external-store": "1.7.0",
     "@vitejs/plugin-react": "4.7.0",
     "chrome-remote-interface": "0.34.0",
-    "electron": "45.2.3",
+    "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "happy-dom": "21.0.4",
