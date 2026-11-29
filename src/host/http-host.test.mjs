@@ -550,13 +550,14 @@ test("loopback HTTP host sends model credentials only through the dedicated stdi
 
 test("cloud-shaped HTTP host protects renderer, APIs, uploads, and SSE with the OPL Studio session ABI", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "opl-webui-cloud-auth-"));
+  const appServerLog = path.join(directory, "app-server.jsonl");
   await writeFile(path.join(directory, "index.html"), "<!doctype html><title>Cloud Studio</title>", "utf8");
   await writeFile(path.join(directory, "workspace-note.md"), "# Workspace note\n", "utf8");
   const transport = new CodexAppServerTransport({
     command: process.execPath,
     args: [fixture],
     cwd: directory,
-    env: process.env,
+    env: { ...process.env, FAKE_APP_SERVER_LOG: appServerLog, FAKE_APP_SERVER_PENDING_APPROVAL: "1" },
     requestTimeoutMs: 2_000,
     turnTimeoutMs: 2_000
   });
@@ -634,6 +635,45 @@ test("cloud-shaped HTTP host protects renderer, APIs, uploads, and SSE with the 
   });
   assert.equal(noCsrf.status, 403);
   const mutationHeaders = { cookie, "x-csrf-token": loginBody.csrfToken };
+  const postJson = (route, payload, headers = mutationHeaders) => fetch(host.url + route, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(4_000)
+  });
+  const acceptanceRoute = "/api/send-message?waitFor=accepted";
+  const message = { prompt: "Complete the accepted conversation", permissions: ":workspace" };
+  assert.equal((await postJson(acceptanceRoute, message, {})).status, 401);
+  assert.equal((await postJson(acceptanceRoute, message, { cookie })).status, 403);
+  const pendingApproval = once(transport, "serverRequest").then(([request]) => request);
+  const accepted = await postJson(acceptanceRoute, message);
+  assert.equal(accepted.status, 202);
+  const approvalRequest = await pendingApproval;
+  const { threadId, turnId } = approvalRequest.params;
+  assert.deepEqual(await accepted.json(), {
+    executor: "codex_app_server", transport: "stdio_json_rpc", threadId, turnId
+  });
+  const readTurn = async () => {
+    const response = await postJson("/api/threads/read", { threadId, includeTurns: true });
+    assert.equal(response.status, 200);
+    const thread = await response.json();
+    assert.equal(thread.id, threadId);
+    return thread.turns.find(turn => turn.id === turnId);
+  };
+  assert.equal((await readTurn()).status, "inProgress");
+  assert.equal(transport.activeTurns.has(turnId), true);
+  assert.equal((await transport.runWhenIdle(() => assert.fail("accepted turn still owns the transport"))).status, "deferred");
+  assert.equal((await postJson("/api/codex/respond-request", {
+    id: approvalRequest.id, response: { result: { decision: "decline" } }
+  })).status, 200);
+  await transport.whenIdle();
+  assert.equal(transport.activeTurns.has(turnId), false);
+  const turn = await readTurn();
+  assert.equal(turn.status, "completed");
+  assert.equal(turn.items.at(-1).text, `completed ${turnId}`);
+  const rpcCalls = (await readFile(appServerLog, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(rpcCalls.filter(call => call.direction === "client_to_server" && call.method === "turn/start").length, 1);
+
   const workspaceAction = (request) => fetch(`${host.url}/api/opl/action`, {
     method: "POST", headers: { ...mutationHeaders, "content-type": "application/json" },
     body: JSON.stringify({ actionId: "workspace_root_set", ...request })

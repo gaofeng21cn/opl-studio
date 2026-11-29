@@ -179,7 +179,12 @@ async function dispatchApi(req, res, hostCore) {
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/send-message") {
-    json(res, 200, await hostCore.invoke("sendMessage", await body(req)));
+    const request = await body(req);
+    if (url.searchParams.get("waitFor") === "accepted") {
+      json(res, 202, await hostCore.invoke("acceptMessage", request));
+    } else {
+      json(res, 200, await hostCore.invoke("sendMessage", request));
+    }
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/codex/pending-requests") {
