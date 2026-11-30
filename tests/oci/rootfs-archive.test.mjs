@@ -7,6 +7,7 @@ import test from "node:test";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const normalizer = path.join(root, "scripts/oci/normalize-android-rootfs.py");
+const verifier = path.join(root, "scripts/oci/verify-android-rootfs.py");
 
 function writeFixture(file, hardLinkTarget) {
   execFileSync("python3", ["-c", `
@@ -61,4 +62,38 @@ with tarfile.open(sys.argv[1], "w") as archive:
     archive.addfile(device)
 `, source]);
   assert.throws(() => execFileSync("python3", [normalizer, source, normalized]), /unsupported filesystem entry/);
+});
+
+test("rootfs verifier checks required paths without returning a full entry listing", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rootfs-verify-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const valid = path.join(directory, "valid.tar.gz");
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+required = [
+    "usr/local/bin/opl-android-studio", "usr/local/bin/node",
+    "app/scripts/headless/run.mjs", "opt/codex/bin/codex",
+    "etc/debian_version"
+]
+with tarfile.open(sys.argv[1], "w:gz") as archive:
+    for name in required:
+        entry = tarfile.TarInfo(name)
+        entry.size = 1
+        archive.addfile(entry, io.BytesIO(b"x"))
+    link = tarfile.TarInfo("usr/local/bin/node-current")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "node"
+    archive.addfile(link)
+`, valid]);
+  const result = execFileSync("python3", [verifier, valid], { encoding: "utf8" });
+  assert.equal(result, "");
+  const missing = path.join(directory, "missing.tar.gz");
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+entry = tarfile.TarInfo("usr/bin/node")
+entry.size = 1
+with tarfile.open(sys.argv[1], "w:gz") as archive:
+    archive.addfile(entry, io.BytesIO(b"x"))
+`, missing]);
+  assert.throws(() => execFileSync("python3", [verifier, missing]), /Rootfs archive is missing/);
 });

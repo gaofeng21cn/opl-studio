@@ -26,35 +26,7 @@ function requireCleanStudioSource() {
 }
 
 function verifyRootfsArchive(file) {
-  const entries = JSON.parse(execFileSync("python3", ["-c", `
-import json, pathlib, sys, tarfile
-names = []
-with tarfile.open(sys.argv[1], 'r:gz') as source:
-    for entry in source.getmembers():
-        name = pathlib.PurePosixPath(entry.name)
-        if name.is_absolute() or '..' in name.parts:
-            raise SystemExit('Archive contains a path outside rootfs')
-        if not (entry.isfile() or entry.isdir() or entry.issym()):
-            raise SystemExit('Archive contains an unsupported filesystem entry')
-        if entry.islnk():
-            raise SystemExit('Archive contains a hard link')
-        if entry.issym():
-            link = pathlib.PurePosixPath(entry.linkname)
-            depth = 0 if link.is_absolute() else len(name.parent.parts)
-            for part in link.parts:
-                if part in ('', '.', '/'):
-                    continue
-                if part == '..':
-                    depth -= 1
-                    if depth < 0: raise SystemExit('Archive contains an escaping symbolic link')
-                else:
-                    depth += 1
-        names.append(entry.name)
-print(json.dumps(names))
-`, file], { encoding: "utf8" }));
-  for (const name of ["usr/local/bin/opl-android-studio", "usr/bin/node", "app/scripts/headless/run.mjs", "opt/codex/bin/codex", "etc/debian_version"]) {
-    if (!entries.includes(name)) throw new Error(`Rootfs archive is missing ${name}.`);
-  }
+  execFileSync("python3", [path.join(root, "scripts/oci/verify-android-rootfs.py"), file], { stdio: "inherit" });
 }
 
 function exportRootfs(image, archive, manifest, inputs) {
