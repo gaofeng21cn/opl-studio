@@ -65,6 +65,9 @@ updates:
       - dependency-name: "vite"
         update-types:
           - version-update:semver-major
+      - dependency-name: "@vitejs/plugin-react"
+        update-types:
+          - version-update:semver-major
     # Security updates and ungrouped compiler/runtime majors remain independent.
     open-pull-requests-limit: 10
 
