@@ -3,7 +3,7 @@ import { loopbackRequestSchema } from "../../../../vendor/dsh-remote/loopback.mj
 import { RpcError } from "../../../../vendor/dsh-remote/host.mjs";
 
 export const LINK_VIRTUAL_PORT = 43177;
-const SAFE_HEADERS = new Set(["authorization", "content-type", "accept", "if-match"]);
+const SAFE_HEADERS = new Set(["authorization", "content-type", "accept", "if-match", "accept-encoding"]);
 const MAX_READ = 64 * 1024;
 
 class LinkResponse extends PassThrough {

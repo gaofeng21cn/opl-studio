@@ -3,16 +3,19 @@ import os from "node:os";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { gzipSync } from "node:zlib";
 import { writeFileAtomic } from "@deepseek-ai/dsh-atomic-write";
 import { pipeline } from "node:stream/promises";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
 import { createWebUiAuth } from "@gaofeng21cn/opl-host-kit/webui-auth";
 import { createStagedInputService } from "@gaofeng21cn/opl-host-kit/staged-inputs";
 import { createLinkUploads, LINK_CHUNK_BYTES } from "./link-uploads.mjs";
+import { projectThreadForLink, readSingleThreadItem, validateThreadProjectionOptions } from "./link-thread-projection.mjs";
 
 export const LINK_SCHEMA = "opl_link_studio_wire.v2";
-export const LINK_METHODS = Object.freeze(["listThreads", "readThread", "startTurn", "steerTurn", "interruptTurn", "listPendingServerRequests", "respondToServerRequest", "readCodexModels", "listThreadWorkspace", "readThreadWorkspaceFile", "readThreadWorkspaceGit", "renameThread", "setArchived"]);
-const READ_METHODS = new Set(["listThreads", "readThread", "listPendingServerRequests", "readCodexModels", "listThreadWorkspace", "readThreadWorkspaceFile", "readThreadWorkspaceGit"]);
+export const LINK_METHODS = Object.freeze(["listThreads", "readThread", "startTurn", "steerTurn", "interruptTurn", "listPendingServerRequests", "respondToServerRequest", "readCodexModels", "listThreadWorkspace", "readThreadWorkspaceFile", "readThreadWorkspaceGit", "renameThread", "setArchived", "readThreadItem"]);
+const READ_METHODS = new Set(["listThreads", "readThread", "listPendingServerRequests", "readCodexModels", "listThreadWorkspace", "readThreadWorkspaceFile", "readThreadWorkspaceGit", "readThreadItem"]);
+const LINK_FEATURES = ["readThreadWindow", "readThreadSlim", "gzipResponse"];
 const PAIR_TTL = 120_000;
 const DEVICE_TTL = 30 * 24 * 60 * 60 * 1_000;
 const MAX_BODY = 70 * 1024 * 1024;
@@ -38,9 +41,18 @@ function endpointUrl(value, allowLoopback) {
   url.pathname = url.pathname.replace(/\/+$/, "") + "/";
   return url.href;
 }
-function sendJson(res, status, value) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-  res.end(JSON.stringify(value));
+function sendJson(res, status, value, req) {
+  const json = Buffer.from(JSON.stringify(value), "utf8");
+  const encoding = req?.headers?.["accept-encoding"];
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  if (json.length > 1024 && typeof encoding === "string" && /\bgzip\b/i.test(encoding)) {
+    const compressed = gzipSync(json, { level: 6 });
+    res.writeHead(status, { ...headers, "content-encoding": "gzip", vary: "Accept-Encoding" });
+    res.end(compressed);
+    return;
+  }
+  res.writeHead(status, headers);
+  res.end(json);
 }
 async function readJson(req, limit = MAX_CONTROL_BODY) {
   const chunks = []; let size = 0;
@@ -299,10 +311,26 @@ export async function createLinkCompanion({ hostCore, env = process.env, webAuth
     if (method === "steerTurn") return steerTurn(payload, device);
     if (method === "respondToServerRequest") return respond(payload);
     const allowedKeys = {
-      listThreads: ["archived", "limit", "searchTerm", "workspace", "projectKey"], readThread: ["threadId", "includeTurns"], interruptTurn: ["threadId", "turnId"], listPendingServerRequests: [], readCodexModels: [], listThreadWorkspace: ["threadId", "relativePath"], readThreadWorkspaceFile: ["threadId", "relativePath"], readThreadWorkspaceGit: ["threadId"], renameThread: ["threadId", "name"], setArchived: ["threadId", "archived", "confirmed"]
+      listThreads: ["archived", "limit", "searchTerm", "workspace", "projectKey"],
+      readThread: ["threadId", "includeTurns", "slim", "tailTurns", "beforeTurnId", "afterTurnId", "ifRevision"],
+      readThreadItem: ["threadId", "turnId", "itemId"],
+      interruptTurn: ["threadId", "turnId"], listPendingServerRequests: [], readCodexModels: [], listThreadWorkspace: ["threadId", "relativePath"], readThreadWorkspaceFile: ["threadId", "relativePath"], readThreadWorkspaceGit: ["threadId"], renameThread: ["threadId", "name"], setArchived: ["threadId", "archived", "confirmed"]
     }[method];
     if (!allowedKeys || Object.keys(payload).some(key => !allowedKeys.includes(key))) throw fail("link_method_payload_rejected", "Unsupported method payload");
-    return hostCore.invoke(method, method === "readThread" ? { ...payload, includeTurns: true } : payload);
+    if (method === "readThread") {
+      validateThreadProjectionOptions(payload);
+      const threadId = string(payload.threadId, "threadId", 200);
+      const thread = await hostCore.invoke("readThread", { threadId, includeTurns: true });
+      return projectThreadForLink(thread, payload);
+    }
+    if (method === "readThreadItem") {
+      const threadId = string(payload.threadId, "threadId", 200);
+      const turnId = string(payload.turnId, "turnId", 200);
+      const itemId = string(payload.itemId, "itemId", 200);
+      const thread = await hostCore.invoke("readThread", { threadId, includeTurns: true });
+      return readSingleThreadItem(thread, { turnId, itemId });
+    }
+    return hostCore.invoke(method, payload);
   }
   async function invoke(device, { method, payload = {}, requestId }) {
     if (!LINK_METHODS.includes(method) || !record(payload)) throw fail("link_method_rejected", "This action is not available to OPL Link", 403);
@@ -349,38 +377,42 @@ export async function createLinkCompanion({ hostCore, env = process.env, webAuth
   };
   hostCore.on("event", onEvent);
   async function handle(req, res) {
+    let suffix;
     try {
       if (closed) throw fail("link_host_closed", "The desktop App is closing", 503);
       const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-      const suffix = pathname.slice("/api/link".length);
+      suffix = pathname.slice("/api/link".length);
       if (securePeers.has(req) && (suffix === "/pair" || suffix === "/devices" || suffix.startsWith("/devices/"))) throw fail("link_remote_management_rejected", "Manage devices in the desktop App", 403);
-      if (suffix === "/pair" && req.method === "POST") { requireDesktop(req, true); return sendJson(res, 200, await createPairing(await readJson(req))); }
-      if (suffix === "/devices" && req.method === "GET") { requireDesktop(req); return sendJson(res, 200, readDevices()); }
-      if (suffix.startsWith("/devices/") && req.method === "DELETE") { requireDesktop(req, true); return sendJson(res, 200, await revokeDevice({ id: decodeURIComponent(suffix.slice(9)) })); }
-      if (suffix === "/claim" && req.method === "POST") { assertSecure(req); assertOrigin(req); return sendJson(res, 200, await claim(await readJson(req), securePeers.get(req))); }
+      if (suffix === "/pair" && req.method === "POST") { requireDesktop(req, true); return sendJson(res, 200, await createPairing(await readJson(req)), req); }
+      if (suffix === "/devices" && req.method === "GET") { requireDesktop(req); return sendJson(res, 200, readDevices(), req); }
+      if (suffix.startsWith("/devices/") && req.method === "DELETE") { requireDesktop(req, true); return sendJson(res, 200, await revokeDevice({ id: decodeURIComponent(suffix.slice(9)) }), req); }
+      if (suffix === "/claim" && req.method === "POST") { assertSecure(req); assertOrigin(req); return sendJson(res, 200, await claim(await readJson(req), securePeers.get(req)), req); }
       if (suffix === "/account/claim" && req.method === "POST") {
         const context = securePeers.get(req);
         if (!context) throw fail("link_secure_channel_required", "Authenticated desktop channel required", 403);
-        return sendJson(res, 200, await accountClaim(await readJson(req), context));
+        return sendJson(res, 200, await accountClaim(await readJson(req), context), req);
       }
       const device = requireDevice(req);
-      if (suffix === "/bootstrap" && req.method === "GET") return sendJson(res, 200, { schema: LINK_SCHEMA, host, cwd: hostCore.transport?.cwd, device: projectDevice(device), capabilities: LINK_METHODS.filter(method => !method.includes("Workspace") || Boolean(hostCore.threadWorkspace)) });
-      if (suffix === "/invoke" && req.method === "POST") return sendJson(res, 200, { result: await invoke(device, await readJson(req, MAX_BODY)) });
+      if (suffix === "/bootstrap" && req.method === "GET") {
+        const methods = LINK_METHODS.filter(method => !method.includes("Workspace") || Boolean(hostCore.threadWorkspace));
+        return sendJson(res, 200, { schema: LINK_SCHEMA, host, cwd: hostCore.transport?.cwd, device: projectDevice(device), capabilities: [...methods, ...LINK_FEATURES] }, req);
+      }
+      if (suffix === "/invoke" && req.method === "POST") return sendJson(res, 200, { result: await invoke(device, await readJson(req, MAX_BODY)) }, req);
       // Acknowledge local invalidation through the current Noise connection;
       // the phone then revokes its Relay token through the authenticated REST owner.
-      if (suffix === "/disconnect" && req.method === "POST") return sendJson(res, 200, await revokeDevice({ id: device.id }, { revokeRelay: false }));
-      if (suffix === "/uploads" && req.method === "POST") return sendJson(res, 200, await uploads.create(device, await readJson(req)));
+      if (suffix === "/disconnect" && req.method === "POST") return sendJson(res, 200, await revokeDevice({ id: device.id }, { revokeRelay: false }), req);
+      if (suffix === "/uploads" && req.method === "POST") return sendJson(res, 200, await uploads.create(device, await readJson(req)), req);
       if (suffix.startsWith("/uploads/")) {
         const id = decodeURIComponent(suffix.slice(9));
-        if (req.method === "PUT") return sendJson(res, 200, await uploads.append(device, id, await readJson(req, 720 * 1024)));
-        if (req.method === "GET") return sendJson(res, 200, uploads.inspect(device, id));
-        if (req.method === "DELETE") return sendJson(res, 200, await uploads.remove(device, id));
+        if (req.method === "PUT") return sendJson(res, 200, await uploads.append(device, id, await readJson(req, 720 * 1024)), req);
+        if (req.method === "GET") return sendJson(res, 200, uploads.inspect(device, id), req);
+        if (req.method === "DELETE") return sendJson(res, 200, await uploads.remove(device, id), req);
       }
       if (suffix === "/events" && req.method === "GET") {
         res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "connection": "keep-alive", "x-accel-buffering": "no" });
         const timer = setInterval(() => { if (!availableDevice(device.id)) { closeStream(res); res.end(); } else writeFrame(res, ": heartbeat\n\n"); }, heartbeatMs);
         timer.unref?.(); clients.set(res, { deviceId: device.id, timer, events: true, bytes: 0 });
-        writeFrame(res, `data: ${JSON.stringify({ method: "host/ready", params: { host, capabilities: LINK_METHODS } })}\n\n`);
+        writeFrame(res, `data: ${JSON.stringify({ method: "host/ready", params: { host, capabilities: [...LINK_METHODS, ...LINK_FEATURES] } })}\n\n`);
         req.once("close", () => closeStream(res)); res.once("close", () => closeStream(res)); return;
       }
       if (suffix === "/download" && req.method === "GET") {
@@ -405,7 +437,7 @@ export async function createLinkCompanion({ hostCore, env = process.env, webAuth
       throw fail("link_endpoint_not_found", "Unknown companion endpoint", 404);
     } catch (error) {
       if (res.headersSent) { res.destroy(error); return; }
-      sendJson(res, error.httpStatus ?? 500, { error: { code: error.code ?? "link_host_error", message: error.httpStatus ? error.message : "The desktop could not complete this request", details: {} } });
+      sendJson(res, error.httpStatus ?? 500, { error: { code: error.code ?? "link_host_error", message: error.httpStatus ? error.message : "The desktop could not complete this request", details: {} } }, suffix === "/events" || suffix === "/download" ? undefined : req);
     }
   }
   function register(webServer) {
