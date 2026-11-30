@@ -4,10 +4,13 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { EventEmitter, once } from "node:events";
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { createLinkCompanion, LINK_SCHEMA } from "../../plugins/core/opl-host-core/src/link-companion.mjs";
+import { createLinkHostClient } from "../../plugins/core/opl-host-core/src/link-host-client.mjs";
+import { OplHostCore } from "../../plugins/core/opl-host-core/src/service.mjs";
 import { LinkLoopback, LINK_VIRTUAL_PORT } from "../../plugins/core/opl-host-core/src/link-loopback.mjs";
 import { projectThreadForLink, slimTimelineItem } from "../../plugins/core/opl-host-core/src/link-thread-projection.mjs";
 import { CodexAppServerTransport } from "../../plugins/core/opl-codex-native/src/app-server-transport.mjs";
@@ -15,6 +18,207 @@ import { createWebUiHost } from "./http-host.mjs";
 import { createWebUiAuth } from "../../packages/host-kit/webui-auth.mjs";
 
 const fixture = new URL("./fixtures/fake-app-server.mjs", import.meta.url).pathname;
+
+async function hostWithLinkOwner(t, { linkHostClient, linkInternetFactory }) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-owner-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const lifecycle = { start: async () => {}, close: async () => {}, capabilities: () => ({}) };
+  const core = new OplHostCore({
+    codex: Object.assign(new EventEmitter(), lifecycle, { threads: { readThread: async () => ({}) } }),
+    framework: lifecycle,
+    mcpApps: { dispose() {} },
+    linkHostClient, linkInternetFactory,
+    env: { OPL_DATA_DIR: root, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" }
+  });
+  const webServer = { register: () => () => {} };
+  core.attachHostContext({ get: name => name === "webServer" ? webServer : undefined });
+  t.after(() => core.close());
+  await core.start();
+  return core;
+}
+
+const noInstallation = () => ({ menuBarInstalled: false, cliAvailable: false, serviceInstalled: false });
+
+test("standalone Link owns management and relay at Studio startup", async t => {
+  const calls = [];
+  const status = { running: true, remoteEnabled: true, relay: { status: "ready" } };
+  const requests = {
+    status,
+    enableRemote: status,
+    disableRemote: { remoteEnabled: false, relay: { status: "disabled" } },
+    reconnectRemote: { remoteEnabled: true, relay: { status: "reconnecting" } },
+    pair: { schema: LINK_SCHEMA, code: "fixture-code" },
+    revoke: {},
+    setHarnesses: { harnesses: [{ id: "codex" }], enabledHarnesses: ["codex"] },
+    setPreferences: { config: { singleIconCooperation: false } }
+  };
+  const core = await hostWithLinkOwner(t, {
+    linkHostClient: createLinkHostClient({
+      appPaths: [],
+      invokeControl: async (_directory, request) => {
+        calls.push(request);
+        return requests[request.command];
+      }
+    }),
+    linkInternetFactory: () => assert.fail("The embedded Relay must not start while the standalone host owns Link")
+  });
+  assert.equal(core.standaloneLinkHost, true);
+  const devices = await core.invoke("readLinkDevices");
+  assert.equal(devices.hostMode, "standalone");
+  assert.deepEqual(devices.internet, { status: "ready", enabled: true });
+  assert.deepEqual(await core.invoke("enableLinkInternet"), { status: "ready", enabled: true });
+  assert.deepEqual(await core.invoke("disableLinkInternet"), { status: "disabled", enabled: false });
+  assert.deepEqual(await core.invoke("reconnectLinkInternet"), { status: "reconnecting", enabled: true });
+  assert.deepEqual(await core.invoke("createLinkPairing"), requests.pair);
+  assert.deepEqual(await core.invoke("revokeLinkDevice", { id: "phone" }), { id: "phone", revoked: true });
+  assert.deepEqual(await core.invoke("setLinkHarnesses", { harnesses: ["codex"] }), requests.setHarnesses);
+  assert.deepEqual(await core.invoke("setLinkPreferences", { singleIconCooperation: false }), requests.setPreferences);
+  assert.deepEqual(calls.filter(request => request.command !== "status"), [
+    { command: "enableRemote" },
+    { command: "disableRemote" },
+    { command: "reconnectRemote" },
+    { command: "pair" },
+    { command: "revoke", id: "phone" },
+    { command: "setHarnesses", harnesses: ["codex"] },
+    { command: "setPreferences", singleIconCooperation: false }
+  ]);
+});
+
+test("Studio retains embedded Link offline and stops it before delegating to a newly online host", async t => {
+  const events = [];
+  const status = { running: true };
+  let standalone;
+  const linkHostClient = {
+    probeStatus: async () => standalone,
+    detectInstallation: noInstallation,
+    readDevices: async () => { events.push("standalone-read"); return { hostMode: "standalone" }; }
+  };
+  const core = await hostWithLinkOwner(t, {
+    linkHostClient,
+    linkInternetFactory: async () => {
+      const disabled = { status: "disabled", enabled: false };
+      let internet = disabled;
+      return {
+        startAccountLifecycle: () => events.push("embedded-start"),
+        close: async () => events.push("embedded-close"),
+        status: () => internet,
+        enable: async () => internet = { status: "ready", enabled: true },
+        disable: async () => internet = disabled,
+        reconnect: async () => internet
+      };
+    }
+  });
+  assert.deepEqual(events, ["embedded-start"]);
+  const embedded = await core.invoke("readLinkDevices");
+  assert.equal(embedded.hostMode, "embedded");
+  assert.equal(embedded.standaloneAvailable, false);
+  assert.deepEqual(embedded.internet, { status: "disabled", enabled: false });
+  assert.deepEqual(await core.invoke("enableLinkInternet"), { status: "ready", enabled: true });
+  assert.deepEqual(await core.invoke("reconnectLinkInternet"), { status: "ready", enabled: true });
+  assert.deepEqual(await core.invoke("disableLinkInternet"), { status: "disabled", enabled: false });
+  const pair = await core.invoke("createLinkPairing", { endpoint: "http://127.0.0.1:8765" });
+  assert.equal(pair.endpoint, "http://127.0.0.1:8765/");
+  assert.deepEqual(await core.invoke("revokeLinkDevice", { id: "phone" }), { id: "phone", revoked: true });
+  await assert.rejects(core.invoke("setLinkHarnesses", { harnesses: [] }), { code: "link_standalone_required", httpStatus: 503 });
+
+  standalone = status;
+  const [first, second] = await Promise.all([core.invoke("readLinkDevices"), core.invoke("readLinkDevices")]);
+  assert.deepEqual([first.hostMode, second.hostMode], ["standalone", "standalone"]);
+  assert.deepEqual(events, ["embedded-start", "embedded-close", "standalone-read", "standalone-read"]);
+  standalone = null;
+  assert.equal((await core.invoke("readLinkDevices")).hostMode, "embedded");
+  assert.equal(events.at(-1), "embedded-start");
+});
+
+test("Studio fences the embedded relay around standalone service installation and shutdown", async t => {
+  const events = [];
+  let running = false;
+  let installed = false;
+  let embeddedEnabled = true;
+  const status = () => running ? { running, service: { installed, active: installed } } : null;
+  const core = await hostWithLinkOwner(t, {
+    linkHostClient: {
+      probeStatus: async () => status(),
+      detectInstallation: async () => ({ ...noInstallation(), serviceInstalled: installed }),
+      startStandaloneDaemon: async ({ installService }) => {
+        assert.equal(installService, true);
+        events.push("standalone-start");
+        running = installed = true;
+      },
+      serviceAction: async ({ action }) => {
+        assert.equal(action, "uninstall");
+        events.push("standalone-uninstall");
+        installed = false;
+      },
+      shutdown: async () => { events.push("standalone-stop"); running = false; },
+      waitForStatus: async () => status(),
+      readDevices: async () => ({ hostMode: "standalone", service: status().service })
+    },
+    linkInternetFactory: async () => ({
+      startAccountLifecycle: () => events.push("embedded-start"),
+      close: async () => events.push("embedded-close"),
+      async disable() { embeddedEnabled = false; events.push("embedded-unpublish"); },
+      async enable() { embeddedEnabled = true; events.push("embedded-enable"); },
+      status: () => ({ status: embeddedEnabled ? "ready" : "disabled", enabled: embeddedEnabled })
+    })
+  });
+  assert.deepEqual(await core.invoke("setLinkBackgroundService", { enabled: true }), {
+    hostMode: "standalone", service: { installed: true, active: true }
+  });
+  const embedded = await core.invoke("setLinkBackgroundService", { enabled: false });
+  assert.equal(embedded.hostMode, "embedded");
+  assert.deepEqual(embedded.internet, { status: "ready", enabled: true });
+  assert.deepEqual(embedded.service, { installed: false, active: false });
+  assert.deepEqual(events, [
+    "embedded-start", "embedded-unpublish", "embedded-close", "standalone-start",
+    "standalone-uninstall", "standalone-stop", "embedded-start", "embedded-enable"
+  ]);
+});
+
+test("Link Host client uses the private JSON-line control socket and rejects unsafe paths", { skip: process.platform === "win32" }, async t => {
+  const dataDir = await mkdtemp("/tmp/opl-link-");
+  const privatePath = path.join(dataDir, "daemon.sock");
+  const socketPath = path.join(dataDir, "control.sock");
+  const client = createLinkHostClient({ dataDir, appPaths: [] });
+  const requests = [];
+  const server = createServer(socket => {
+    socket.once("data", data => {
+      const request = JSON.parse(data);
+      requests.push(request);
+      socket.end(JSON.stringify(request.command === "status"
+        ? { ok: true, value: { running: true, hostName: "Link computer", devices: [], remoteEnabled: false, config: { singleIconCooperation: false } } }
+        : { ok: false, code: "link_account_required", message: "Sign in" }));
+    });
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  await writeFile(socketPath, "regular file", { mode: 0o600 });
+  assert.equal(await client.probeStatus(), null);
+  await rm(socketPath);
+  server.listen(privatePath);
+  await once(server, "listening");
+  await chmod(privatePath, 0o600);
+  await symlink(privatePath, socketPath);
+  assert.equal(await client.probeStatus(), null);
+  assert.deepEqual(requests, []);
+  await new Promise(resolve => server.close(resolve));
+  await rm(socketPath);
+  server.listen(socketPath);
+  await once(server, "listening");
+  await chmod(socketPath, 0o644);
+  assert.equal(await client.probeStatus(), null);
+  await chmod(socketPath, 0o600);
+  assert.equal((await client.probeStatus()).running, true);
+  const readback = await client.readDevices();
+  assert.deepEqual(readback.host, { id: "Link computer", name: "Link computer" });
+  assert.deepEqual(readback.internet, { status: "disabled", enabled: false });
+  assert.equal(readback.menuBar.singleIconCooperation, false);
+  await assert.rejects(client.enableInternet(), { code: "link_account_required", message: "Sign in" });
+  assert.deepEqual(requests, [{ command: "status" }, { command: "status" }, { command: "enableRemote" }]);
+});
+
 async function post(url, route, body, token, headers = {}) {
   return fetch(`${url}${route}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body: JSON.stringify(body) });
 }

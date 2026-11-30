@@ -12,6 +12,7 @@ export type {
   DshPluginUpdateResult,
   LinkPairedDevice,
   LinkInternetStatus,
+  LinkHarnessStatus,
   LinkDeviceReadback,
   LinkPairing,
   LinkCompanionManagement,

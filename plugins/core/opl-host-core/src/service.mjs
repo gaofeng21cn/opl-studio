@@ -15,9 +15,21 @@ import { EventEmitter } from "node:events";
 import { createNativeAppUpdaterFromEnvironment } from "./native-app-updater.mjs";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
 import { createLinkCompanion } from "./link-companion.mjs";
+import { createLinkHostClient } from "./link-host-client.mjs";
 import { createLinkInternet, readLinkGatewayAccount } from "./link-internet.mjs";
 import { createThreadWorkspaceService } from "./thread-workspace-service.mjs";
 import { Peer } from "@deepseek-ai/dsh-client-connection";
+
+const linkOperations = new Map([
+  ["enableLinkInternet", ["enableInternet", "linkInternet", "enable"]],
+  ["disableLinkInternet", ["disableInternet", "linkInternet", "disable"]],
+  ["reconnectLinkInternet", ["reconnectInternet", "linkInternet", "reconnect"]],
+  ["createLinkPairing", ["createPairing", "linkCompanion", "createPairing"]],
+  ["revokeLinkDevice", ["revokeDevice", "linkCompanion", "revokeDevice"]],
+  ["setLinkHarnesses", ["setHarnesses"]],
+  ["setLinkPreferences", ["setPreferences"]]
+]);
+const linkUnavailable = () => new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
 
 function unavailablePlatformCapability(capability) {
   return async () => {
@@ -168,6 +180,7 @@ export class OplHostCore extends EventEmitter {
       ? createSettingsSearchLog({ dshHome: options.dshHome, allowOpen: options.settingsSearchLogOpenAllowed === true })
       : async () => ({ status: 503, body: JSON.stringify({ ok: false, reason: "dsh-home-unavailable" }) });
     this.linkOptions = { env, webAuth: options.webAuth, stagedInputs: options.stagedInputs };
+    this.linkHostClient = options.linkHostClient ?? createLinkHostClient({ env: this.linkOptions.env });
     this.linkInternetFactory = options.linkInternetFactory ?? createLinkInternet;
     this.readLinkAccount = options.readLinkAccount ?? (options.linkInternetFactory || env.NODE_TEST_CONTEXT
       ? undefined
@@ -213,19 +226,159 @@ export class OplHostCore extends EventEmitter {
     // A disabled native plugin keeps channel ownership so that the old Framework
     // Package cannot silently resume polling after a disable/restart.
     await this.framework.start(studioWeixin ?? (disabledAtBoot.includes("opl-channel-weixin") ? null : undefined));
+    const standalone = await this.linkHostClient.probeStatus().catch(() => null);
+    this.standaloneLinkHost = standalone?.running === true;
     const webServer = this.hostContext?.get("webServer");
     if (webServer) {
-      this.linkInternet = await this.linkInternetFactory({
-        env: this.linkOptions.env, handle: (...args) => this.linkCompanion.handleAuthenticatedPeer(...args),
-        gatewayClient: this.framework.client,
-        readAccount: this.readLinkAccount,
-        onAccountChanged: options => this.linkCompanion.clearRemoteDevices(options)
-      });
-      this.linkCompanion = await createLinkCompanion({ hostCore: this, ...this.linkOptions, internet: this.linkInternet });
+      // Keep the same local device and HTTP owner when the Relay owner changes.
+      const internet = {
+        status: () => this.linkInternet?.status() ?? { status: "disabled" },
+        isRemoteAccessEnabled: () => this.linkInternet?.isRemoteAccessEnabled?.() ?? false,
+        createInvitation: () => {
+          if (!this.linkInternet) throw linkUnavailable();
+          return this.linkInternet.createInvitation();
+        },
+        verifyAccountGrant: request => {
+          if (!this.linkInternet) throw linkUnavailable();
+          return this.linkInternet.verifyAccountGrant(request);
+        },
+        revoke: id => this.linkInternet?.revoke(id)
+      };
+      this.linkCompanion = await createLinkCompanion({ hostCore: this, ...this.linkOptions, internet });
       this.disposeLinkRoutes = this.linkCompanion.register(webServer);
-      this.linkInternet.startAccountLifecycle?.();
+      if (!this.standaloneLinkHost) await this.startEmbeddedLinkInternet();
+      // Also observe Link started externally while Settings is closed.
+      this.linkOwnershipTimer = setInterval(() => {
+        if (!this.linkOperation) void this.runLinkOperation(() => this.resolveActiveStandaloneLink()).catch(() => {});
+      }, 3_000);
+      this.linkOwnershipTimer.unref();
     }
     return this.capabilities();
+  }
+
+  async startEmbeddedLinkInternet() {
+    if (!this.linkCompanion || this.linkInternet || this.closePromise) return;
+    this.linkInternet = await this.linkInternetFactory({
+      env: this.linkOptions.env, handle: (...args) => this.linkCompanion.handleAuthenticatedPeer(...args),
+      gatewayClient: this.framework.client,
+      readAccount: this.readLinkAccount,
+      onAccountChanged: options => this.linkCompanion.clearRemoteDevices(options)
+    });
+    if (!this.closePromise) this.linkInternet.startAccountLifecycle?.();
+  }
+
+  async stopEmbeddedLinkInternet() {
+    if (!this.linkInternet) return;
+    await this.linkInternet.close?.();
+    this.linkInternet = undefined;
+  }
+
+  async restoreEmbeddedLinkInternet() {
+    await this.startEmbeddedLinkInternet();
+    if (this.resumeEmbeddedLink && this.linkInternet) {
+      this.resumeEmbeddedLink = false;
+      await this.linkInternet.enable().catch(() => {});
+    }
+  }
+
+  runLinkOperation(operation) {
+    const pending = (this.linkOperation ?? Promise.resolve()).catch(() => {}).then(() => {
+      if (this.closePromise) throw linkUnavailable();
+      return operation();
+    }).finally(() => {
+      if (this.linkOperation === pending) this.linkOperation = undefined;
+    });
+    this.linkOperation = pending;
+    return pending;
+  }
+
+  async resolveActiveStandaloneLink() {
+    const status = await this.linkHostClient.probeStatus();
+    this.standaloneLinkHost = status?.running === true;
+    if (this.standaloneLinkHost) {
+      await this.stopEmbeddedLinkInternet();
+      return status;
+    }
+    await this.startEmbeddedLinkInternet();
+    return null;
+  }
+
+  async readEmbeddedLinkDevices() {
+    const info = await this.linkHostClient.detectInstallation();
+    const readback = this.linkCompanion?.readDevices() ?? { schema: "opl_link_studio_wire.v2", devices: [], unavailable: true };
+    return {
+      ...readback,
+      hostMode: "embedded",
+      standaloneAvailable: Boolean(info.menuBarInstalled || info.cliAvailable || info.serviceInstalled),
+      menuBar: { installed: Boolean(info.menuBarInstalled), active: false, singleIconCooperation: true },
+      service: { installed: Boolean(info.serviceInstalled), active: false }
+    };
+  }
+
+  async setLinkBackgroundService({ enabled }) {
+    if (typeof enabled !== "boolean") {
+      throw new ThreadAdapterError("invalid_request", "Link background service requires a boolean enabled value", {}, 400);
+    }
+    const standalone = await this.linkHostClient.probeStatus();
+    if (enabled) {
+      try {
+        if (this.linkInternet?.status().enabled) {
+          this.resumeEmbeddedLink = true;
+          await this.linkInternet.disable();
+        }
+        await this.stopEmbeddedLinkInternet();
+        let status;
+        if (!standalone) {
+          await this.linkHostClient.startStandaloneDaemon({ installService: true });
+          status = await this.linkHostClient.waitForStatus();
+        } else {
+          status = standalone.ready === false ? await this.linkHostClient.waitForStatus() : standalone;
+          if (status && !status.service?.installed) {
+            await this.linkHostClient.serviceAction({ action: "install" });
+            status = await this.linkHostClient.waitForStatus();
+          }
+        }
+        if (!status) throw new ThreadAdapterError("link_standalone_start_timeout", "OPL Link Host did not come online", {}, 503);
+        this.standaloneLinkHost = true;
+        return this.linkHostClient.readDevices(status);
+      } catch (error) {
+        // Only restore the embedded owner once the control socket is offline.
+        try {
+          if (!await this.resolveActiveStandaloneLink()) await this.restoreEmbeddedLinkInternet();
+        } catch {}
+        throw error;
+      }
+    }
+    const installation = await this.linkHostClient.detectInstallation();
+    const serviceInstalled = standalone?.service?.installed || installation.serviceInstalled;
+    const uninstall = serviceInstalled ? await this.linkHostClient.serviceAction({ action: "uninstall" }) : null;
+    if (standalone || uninstall?.accepted) {
+      await this.linkHostClient.shutdown();
+      if (await this.linkHostClient.waitForStatus(3_000, { running: false, serviceUninstalled: Boolean(uninstall?.accepted) }) !== null) {
+        throw new ThreadAdapterError("link_standalone_stop_timeout", "OPL Link Host is still running", {}, 503);
+      }
+    }
+    this.standaloneLinkHost = false;
+    await this.restoreEmbeddedLinkInternet();
+    return this.readEmbeddedLinkDevices();
+  }
+
+  invokeLink(method, payload) {
+    return this.runLinkOperation(async () => {
+      if (method === "setLinkBackgroundService") return this.setLinkBackgroundService(payload);
+      const standalone = await this.resolveActiveStandaloneLink();
+      if (method === "readLinkDevices") {
+        return standalone ? this.linkHostClient.readDevices(standalone) : this.readEmbeddedLinkDevices();
+      }
+      if (method === "openLinkMenuBar") return this.linkHostClient.launchMenuBarApp();
+      const [standaloneMethod, embeddedOwner, embeddedMethod] = linkOperations.get(method);
+      if (standalone) return this.linkHostClient[standaloneMethod](payload);
+      if (!embeddedOwner) {
+        throw new ThreadAdapterError("link_standalone_required", "Start the standalone OPL Link Host first", {}, 503);
+      }
+      if (!this[embeddedOwner]) throw linkUnavailable();
+      return this[embeddedOwner][embeddedMethod](payload);
+    });
   }
 
   attachHostContext(context) {
@@ -722,28 +875,10 @@ export class OplHostCore extends EventEmitter {
       throw new ThreadAdapterError("invalid_request", "Host payload must be an object", {}, 400);
     }
 
+    if (linkOperations.has(method) || ["readLinkDevices", "setLinkBackgroundService", "openLinkMenuBar"].includes(method)) {
+      return this.invokeLink(method, payload);
+    }
     switch (method) {
-      case "readLinkDevices": return this.linkCompanion?.readDevices() ?? { schema: "opl_link_studio_wire.v2", devices: [], unavailable: true };
-      case "enableLinkInternet": {
-        if (!this.linkInternet) throw new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
-        return this.linkInternet.enable();
-      }
-      case "disableLinkInternet": {
-        if (!this.linkInternet) throw new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
-        return this.linkInternet.disable();
-      }
-      case "reconnectLinkInternet": {
-        if (!this.linkInternet) throw new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
-        return this.linkInternet.reconnect();
-      }
-      case "createLinkPairing": {
-        if (!this.linkCompanion) throw new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
-        return this.linkCompanion.createPairing(payload);
-      }
-      case "revokeLinkDevice": {
-        if (!this.linkCompanion) throw new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
-        return this.linkCompanion.revokeDevice(payload);
-      }
       case "requestSettingsSearchLog": return this.settingsSearchLog(payload);
       case "beginWindowDrag": return this.platform.beginWindowDrag();
       case "readHostPluginInventory": return this.readHostPluginInventory();
@@ -878,8 +1013,10 @@ export class OplHostCore extends EventEmitter {
     if (!this.managedByDsh) this.mcpApps.dispose();
     this.closePromise ??= (async () => {
       this.framework.off?.("event", this.onFrameworkEvent);
+      clearInterval(this.linkOwnershipTimer);
       this.disposeLinkRoutes?.();
-      await this.linkInternet?.close();
+      await this.linkOperation?.catch(() => {});
+      await this.stopEmbeddedLinkInternet();
       await this.linkCompanion?.close();
       await this.updateMaintenance?.close();
       await Promise.allSettled([...this.manualUpdateOperations]);

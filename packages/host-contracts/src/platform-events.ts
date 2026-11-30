@@ -159,7 +159,30 @@ export type DshPluginUpdateResult = Record<string, unknown> & {
 
 export type LinkPairedDevice = { id: string; name: string; createdAt: string; lastSeenAt: string; expiresAt: string };
 export type LinkInternetStatus = { status: "disabled" | "account_required" | "connecting" | "reconnecting" | "ready" | "error"; enabled?: boolean; reasonCode?: string };
-export type LinkDeviceReadback = { schema: "opl_link_studio_wire.v2"; host?: { id: string; name: string }; endpoint?: string | null; internet?: LinkInternetStatus; devices: LinkPairedDevice[]; unavailable?: boolean };
+export type LinkHarnessStatus = {
+  id: string;
+  kind?: string;
+  name: string;
+  mode: "readwrite" | "readonly";
+  online: boolean;
+  enabled?: boolean;
+  statusDetail?: string;
+  capabilities?: string[];
+};
+export type LinkDeviceReadback = {
+  schema: "opl_link_studio_wire.v2";
+  host?: { id: string; name: string };
+  endpoint?: string | null;
+  internet?: LinkInternetStatus;
+  devices: LinkPairedDevice[];
+  unavailable?: boolean;
+  hostMode?: "standalone" | "embedded";
+  standaloneAvailable?: boolean;
+  harnesses?: LinkHarnessStatus[];
+  service?: { installed: boolean; active: boolean };
+  menuBar?: { installed: boolean; active: boolean; singleIconCooperation: boolean; hidden?: boolean };
+  account?: { signedIn: boolean; email?: string };
+};
 export type LinkPairing = { schema: "opl_link_studio_wire.v2"; endpoint?: string; serverUrl?: string; accountScope?: string; hostDeviceId?: string; hostIdentityKey?: string; hostFingerprint?: string; code: string; expiresAt: string; pairingURL: string };
 export type LinkCompanionManagement = {
   readDevices(): Promise<LinkDeviceReadback>;
@@ -168,6 +191,10 @@ export type LinkCompanionManagement = {
   reconnectInternet(): Promise<LinkInternetStatus>;
   createPairing(request?: { endpoint?: string }): Promise<LinkPairing>;
   revokeDevice(request: { id: string }): Promise<{ id: string; revoked: boolean }>;
+  setHarnesses?(request: { harnesses: string[] }): Promise<{ harnesses: LinkHarnessStatus[]; enabledHarnesses?: string[] }>;
+  setBackgroundService?(request: { enabled: boolean }): Promise<LinkDeviceReadback>;
+  setPreferences?(request: { singleIconCooperation?: boolean }): Promise<{ config: Record<string, unknown> }>;
+  openMenuBar?(): Promise<{ launched: boolean }>;
 };
 
 export type DshPluginTier = "optional_product" | "external_plugin" | "core_runtime";
