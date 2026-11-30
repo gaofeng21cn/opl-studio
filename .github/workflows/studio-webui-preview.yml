@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/gaofeng21cn/opl-studio-webui
+  # GHCR requires a lowercase owner (gaofeng21cn and gflab are lowercase).
+  IMAGE: ghcr.io/${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/opl-studio-webui
 
 jobs:
   source-gate:
@@ -144,6 +145,8 @@ jobs:
             OPL_SOURCE_REVISION=${{ github.sha }}
             OPL_FRAMEWORK_REF=${{ needs.source-gate.outputs.framework_ref }}
             OPL_APP_REF=${{ needs.source-gate.outputs.app_ref }}
+            ${{ (vars.OPL_FAMILY_OWNER || github.repository_owner) != 'gaofeng21cn' && format('OPL_FRAMEWORK_REPOSITORY=https://github.com/{0}/one-person-lab.git', vars.OPL_FAMILY_OWNER || github.repository_owner) || '' }}
+            ${{ (vars.OPL_FAMILY_OWNER || github.repository_owner) != 'gaofeng21cn' && format('OPL_APP_REPOSITORY=https://github.com/{0}/one-person-lab-app.git', vars.OPL_FAMILY_OWNER || github.repository_owner) || '' }}
             OPL_CODEX_NPM_SPEC=${{ needs.source-gate.outputs.codex_npm_spec }}
 
       - name: Smoke exact pushed child
@@ -295,12 +298,13 @@ jobs:
       - name: Sign and verify index and native children
         shell: bash
         env:
+          OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
           INDEX_DIGEST: ${{ steps.index.outputs.index_digest }}
           AMD64_DIGEST: ${{ steps.index.outputs.amd64_digest }}
           ARM64_DIGEST: ${{ steps.index.outputs.arm64_digest }}
         run: |
           set -euo pipefail
-          identity="https://github.com/gaofeng21cn/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main"
+          identity="https://github.com/$OPL_FAMILY_OWNER/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main"
           issuer="https://token.actions.githubusercontent.com"
           for digest in "$INDEX_DIGEST" "$AMD64_DIGEST" "$ARM64_DIGEST"; do
             cosign sign --yes "$IMAGE@$digest"
@@ -407,6 +411,7 @@ jobs:
       - name: Generate Cloud workspace handoff
         shell: bash
         env:
+          OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
           VERSION: ${{ needs.source-gate.outputs.version }}
           APP_REF: ${{ needs.source-gate.outputs.app_ref }}
           FRAMEWORK_REF: ${{ needs.source-gate.outputs.framework_ref }}

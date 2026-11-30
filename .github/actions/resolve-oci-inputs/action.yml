@@ -31,7 +31,7 @@ runs:
     - name: Check out pinned Framework cohort
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        repository: gaofeng21cn/one-person-lab
+        repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab
         ref: ${{ steps.pinned-cohort.outputs.framework_ref }}
         path: .cohort/framework
         persist-credentials: false
@@ -39,7 +39,7 @@ runs:
     - name: Check out pinned App cohort
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        repository: gaofeng21cn/one-person-lab-app
+        repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
         ref: ${{ steps.pinned-cohort.outputs.app_ref }}
         path: .cohort/app
         persist-credentials: false

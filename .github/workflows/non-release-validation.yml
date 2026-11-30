@@ -43,7 +43,7 @@ jobs:
       - name: Checkout pinned App product contract
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           ref: ${{ steps.app-cohort.outputs.sha }}
           path: app-product
           persist-credentials: false
@@ -51,7 +51,7 @@ jobs:
       - name: Checkout App's Tier 1 DevKit schema
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           # This App revision introduces the settings_form contract exercised by the DevKit.
           ref: 4a05abe5e90f3120232462399d780856a0864a6c
           path: app-devkit-contract

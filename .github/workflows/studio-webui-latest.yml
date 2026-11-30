@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/gaofeng21cn/opl-studio-webui
+  # GHCR requires a lowercase owner (gaofeng21cn and gflab are lowercase).
+  IMAGE: ghcr.io/${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/opl-studio-webui
 
 jobs:
   promote:
@@ -40,12 +41,14 @@ jobs:
       - name: Resolve and verify current Preview digest
         id: target
         shell: bash
+        env:
+          OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
         run: |
           set -euo pipefail
           digest="$(docker buildx imagetools inspect "$IMAGE:preview" --format '{{json .Manifest.Digest}}' | tr -d '"')"
           test "${digest#sha256:}" != "$digest"
           cosign verify \
-            --certificate-identity "https://github.com/gaofeng21cn/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main" \
+            --certificate-identity "https://github.com/$OPL_FAMILY_OWNER/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "$IMAGE@$digest" > /dev/null
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"

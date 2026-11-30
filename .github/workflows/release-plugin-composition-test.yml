@@ -55,7 +55,7 @@ jobs:
       - name: Checkout App product source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           ref: ${{ inputs.app_ref || 'main' }}
           path: app-product
           persist-credentials: false

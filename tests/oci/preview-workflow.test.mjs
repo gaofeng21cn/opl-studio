@@ -22,8 +22,8 @@ test("Preview OCI workflow publishes only signed native amd64/arm64 Preview tags
     ref: step.with.ref,
     path: step.with.path
   })), [
-    { repository: "gaofeng21cn/one-person-lab", ref: "${{ steps.pinned-cohort.outputs.framework_ref }}", path: ".cohort/framework" },
-    { repository: "gaofeng21cn/one-person-lab-app", ref: "${{ steps.pinned-cohort.outputs.app_ref }}", path: ".cohort/app" }
+    { repository: "${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab", ref: "${{ steps.pinned-cohort.outputs.framework_ref }}", path: ".cohort/framework" },
+    { repository: "${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app", ref: "${{ steps.pinned-cohort.outputs.app_ref }}", path: ".cohort/app" }
   ]);
   const sourceValidation = sourceGate.steps.find((step) => step.name === "Install and validate source");
   assert.match(sourceValidation.run, /validate:client-conformance -- --pinned-cohort/);
