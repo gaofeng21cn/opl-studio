@@ -62,7 +62,7 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(androidEntrypoint, /OPL_WEBUI_AUTH_MODE=password/);
   assert.match(androidEntrypoint, /OPL_WEBUI_PASSWORD_FILE/);
   assert.match(androidEntrypoint, /OPL_WEBUI_SESSION_SECRET_FILE/);
-  assert.match(dockerfile, /COPY scripts\/headless\/android-runtime-entrypoint\.sh \/usr\/local\/bin\/opl-android-studio/);
+  assert.match(dockerfile, /COPY --chmod=755 scripts\/headless\/android-runtime-entrypoint\.sh \/usr\/local\/bin\/opl-android-studio/);
   assert.ok(dockerignore.split(/\r?\n/).includes("!.opl-frozen-inputs/npm-lock-cache.tar.gz"));
   assert.ok(dockerignore.split(/\r?\n/).includes("!.opl-frozen-inputs/bun-linux-aarch64.tgz"));
   assert.doesNotMatch(runtime, /electron|aionui|aioncore/i);

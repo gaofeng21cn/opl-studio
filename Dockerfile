@@ -180,5 +180,4 @@ CMD ["node", "scripts/headless/run.mjs"]
 
 # Android PRoot entrypoint. Android creates private WebUI secrets in /data
 # before starting Studio, which listens only on Android loopback.
-COPY scripts/headless/android-runtime-entrypoint.sh /usr/local/bin/opl-android-studio
-RUN chmod 755 /usr/local/bin/opl-android-studio
+COPY --chmod=755 scripts/headless/android-runtime-entrypoint.sh /usr/local/bin/opl-android-studio
