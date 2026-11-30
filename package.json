@@ -245,7 +245,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/use-sync-external-store": "1.7.0",
-    "@vitejs/plugin-react": "4.7.0",
+    "@vitejs/plugin-react": "6.3.0",
     "chrome-remote-interface": "0.34.0",
     "electron": "45.2.3",
     "electron-builder": "26.18.0",
