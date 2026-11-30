@@ -17,14 +17,35 @@ import { McpAppHost } from "../../plugins/core/opl-mcp-apps/src/service.mjs";
 const fixture = new URL("./fixtures/fake-app-server.mjs", import.meta.url).pathname;
 const dshHome = await mkdtemp(path.join(os.tmpdir(), "opl-host-test-dsh-"));
 after(() => rm(dshHome, { recursive: true, force: true }));
-const createOplHostCore = (options) => createHostCore({ ...options, dshHome });
+const offlineLinkHostClient = {
+  probeStatus: async () => null,
+  detectInstallation: async () => ({ menuBarInstalled: false, cliAvailable: false, serviceInstalled: false }),
+  disableInternet: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  enableInternet: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  reconnectInternet: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  serviceAction: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  startStandaloneDaemon: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  shutdown: async () => assert.fail("host-core unit test must not contact the standalone Link Host"),
+  launchMenuBarApp: async () => assert.fail("host-core unit test must not contact the standalone Link Host")
+};
+const createOplHostCore = (options = {}) => createHostCore({
+  ...options,
+  dshHome,
+  linkHostClient: options.linkHostClient ?? offlineLinkHostClient
+});
 // Production composition is owned by Cordis. Focused service tests construct
 // the same providers explicitly without adding runtime sibling dependencies.
 function createStandaloneHostCore(options = {}) {
   const codex = options.codex ?? new OplCodexNative(options);
   const framework = options.framework ?? new OplFrameworkBridge({ ...options, codex });
   const mcpApps = options.mcpApps ?? new McpAppHost(codex.transport);
-  return new OplHostCore({ ...options, codex, framework, mcpApps });
+  return new OplHostCore({
+    ...options,
+    codex,
+    framework,
+    mcpApps,
+    linkHostClient: options.linkHostClient ?? offlineLinkHostClient
+  });
 }
 
 test("Host Core requires the providers owned by its Cordis profile", () => {
@@ -521,7 +542,12 @@ test("shared Host attaches after App Server start and tears the provider down be
     opl: { readState: async () => ({}) },
     client: { on() {}, off() {}, connect: async () => {}, close: async () => { calls.push("bridge:close"); } }
   });
-  const core = new OplHostCore({ codex, framework, mcpApps: new McpAppHost(transport) });
+  const core = new OplHostCore({
+    codex,
+    framework,
+    mcpApps: new McpAppHost(transport),
+    linkHostClient: offlineLinkHostClient
+  });
   core.attachHostContext({
     get: (key) => (key === "oplWeixinChannel" ? {
       async connect(adapter) {
