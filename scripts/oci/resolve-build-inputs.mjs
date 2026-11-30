@@ -9,6 +9,7 @@ import { resolveAppRepoRoot } from "../resolve-app-repo-root.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const exactCommit = /^[a-f0-9]{40}$/;
+const bunLinuxArm64Sha256 = "97631ecfb616c248a4662599c555a59e2a18140a2ec1c0038a89bff08b815169";
 
 function snapshot(repository, localRepo, revision, directory) {
   fs.mkdirSync(directory, { recursive: true });
@@ -138,8 +139,10 @@ export function buildLocalDockerImage(image, inputs) {
   const frozenDirectory = path.join(root, ".opl-frozen-inputs");
   const frozenArchive = path.join(frozenDirectory, "codex-cli.tgz");
   const frozenNpmCache = path.join(frozenDirectory, "npm-lock-cache.tar.gz");
+  const frozenBunArchive = path.join(frozenDirectory, "bun-linux-aarch64.tgz");
   let stagedArchive = false;
   let stagedNpmCache = false;
+  let stagedBunArchive = false;
   try {
     if (inputs.codexPlatformArchive && inputs.codexPlatform) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
@@ -158,6 +161,18 @@ export function buildLocalDockerImage(image, inputs) {
       const digest = execFileSync("shasum", ["-a", "256", frozenNpmCache], { encoding: "utf8" }).trim().split(/\s+/)[0];
       npmCacheArgs = ["--build-arg", `OPL_NPM_LOCK_CACHE_SHA256=${digest}`];
     }
+    const bunArchiveSource = process.env.OPL_BUN_LINUX_ARM64_ARCHIVE;
+    let bunArchiveArgs = [];
+    if (bunArchiveSource) {
+      if (!fs.statSync(bunArchiveSource).isFile()) throw new Error("OPL_BUN_LINUX_ARM64_ARCHIVE must name a regular file.");
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      if (fs.existsSync(frozenBunArchive)) throw new Error("Refusing to replace an existing frozen Bun ARM64 input.");
+      fs.copyFileSync(bunArchiveSource, frozenBunArchive, fs.constants.COPYFILE_EXCL);
+      stagedBunArchive = true;
+      const digest = execFileSync("shasum", ["-a", "256", frozenBunArchive], { encoding: "utf8" }).trim().slice(0, 64);
+      if (digest !== bunLinuxArm64Sha256) throw new Error("The Bun Linux ARM64 archive does not match the pinned npm package digest.");
+      bunArchiveArgs = ["--build-arg", `OPL_BUN_LINUX_ARM64_SHA256=${bunLinuxArm64Sha256}`];
+    }
     const platformArgs = stagedArchive ? [
       ["OPL_CODEX_PLATFORM_VERSION", inputs.codexPlatform.version],
       ["OPL_CODEX_PLATFORM_SHA256", inputs.codexPlatform.sha256],
@@ -171,11 +186,12 @@ export function buildLocalDockerImage(image, inputs) {
       "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
       "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
       "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`,
-      ...platformArgs, ...npmCacheArgs, "."
+      ...platformArgs, ...npmCacheArgs, ...bunArchiveArgs, "."
     ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
   } finally {
     if (stagedArchive) fs.rmSync(frozenArchive, { force: true });
     if (stagedNpmCache) fs.rmSync(frozenNpmCache, { force: true });
+    if (stagedBunArchive) fs.rmSync(frozenBunArchive, { force: true });
     try { fs.rmdirSync(frozenDirectory); } catch { /* Preserve any unrelated file in the ignored staging directory. */ }
   }
 }

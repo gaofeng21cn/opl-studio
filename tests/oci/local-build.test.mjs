@@ -81,9 +81,12 @@ test("the verified Codex ARM64 cache archive is staged only for its Docker build
   const capture = path.join(bin, "args.json");
   const archive = path.join(bin, "codex-platform.tgz");
   const npmCacheArchive = path.join(bin, "npm-lock-cache.tar.gz");
+  const bunArchive = path.join(bin, "bun-linux-aarch64.tgz");
   const npmCacheBytes = "verified lockfile npm cache";
   await writeFile(archive, "verified archive bytes");
   await writeFile(npmCacheArchive, npmCacheBytes);
+  await writeFile(bunArchive, "verified bun archive bytes");
+  await writeFile(path.join(bin, "shasum"), ["#!/bin/sh", "case \"$3\" in *bun-linux-aarch64.tgz) printf '97631ecfb616c248a4662599c555a59e2a18140a2ec1c0038a89bff08b815169  %s\\n' \"$3\" ;; *) /usr/bin/shasum \"$@\" ;; esac", ""].join("\n"), { mode: 0o755 });
   await writeFile(path.join(bin, "docker"), `#!/usr/bin/env node
 const fs=require("node:fs");
 const path=require("node:path");
@@ -92,14 +95,18 @@ const staged=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/codex-cli.tg
 if (fs.readFileSync(staged, "utf8") !== "verified archive bytes") process.exit(3);
 const npmCache=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/npm-lock-cache.tar.gz");
 if (fs.readFileSync(npmCache, "utf8") !== ${JSON.stringify(npmCacheBytes)}) process.exit(4);
+const bun=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/bun-linux-aarch64.tgz");
+if (fs.readFileSync(bun, "utf8") !== "verified bun archive bytes") process.exit(5);
 fs.writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringify(process.argv.slice(2)));
 `, { mode: 0o755 });
   const previousPath = process.env.PATH;
   const previousCapture = process.env.ARGUMENT_CAPTURE;
   const previousNpmCache = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
+  const previousBunArchive = process.env.OPL_BUN_LINUX_ARM64_ARCHIVE;
   process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
   process.env.ARGUMENT_CAPTURE = capture;
   process.env.OPL_NPM_LOCK_CACHE_ARCHIVE = npmCacheArchive;
+  process.env.OPL_BUN_LINUX_ARM64_ARCHIVE = bunArchive;
   try {
     buildLocalDockerImage("opl-android-runtime:test", {
       appRef: "a".repeat(40),
@@ -122,13 +129,16 @@ fs.writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringify(process.argv.slice
     else process.env.ARGUMENT_CAPTURE = previousCapture;
     if (previousNpmCache === undefined) delete process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
     else process.env.OPL_NPM_LOCK_CACHE_ARCHIVE = previousNpmCache;
+    if (previousBunArchive === undefined) delete process.env.OPL_BUN_LINUX_ARM64_ARCHIVE;
+    else process.env.OPL_BUN_LINUX_ARM64_ARCHIVE = previousBunArchive;
   }
   const command = JSON.parse(await readFile(capture, "utf8"));
   for (const value of [
     "OPL_CODEX_PLATFORM_VERSION=0.172.0-linux-arm64",
     `OPL_CODEX_PLATFORM_SHA256=${"b".repeat(64)}`,
     "OPL_CODEX_PLATFORM_INTEGRITY=sha512-YWJjZA==",
-    `OPL_NPM_LOCK_CACHE_SHA256=${createHash("sha256").update(npmCacheBytes).digest("hex")}`
+    `OPL_NPM_LOCK_CACHE_SHA256=${createHash("sha256").update(npmCacheBytes).digest("hex")}`,
+    "OPL_BUN_LINUX_ARM64_SHA256=97631ecfb616c248a4662599c555a59e2a18140a2ec1c0038a89bff08b815169"
   ]) assert.ok(command.includes(value), `missing build input ${value}`);
   await assert.rejects(() => access(path.join(root, ".opl-frozen-inputs")));
 });

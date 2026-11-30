@@ -24,3 +24,4 @@ src/host/fixtures
 **/*.tgz
 !.opl-frozen-inputs/codex-cli.tgz
 !.opl-frozen-inputs/npm-lock-cache.tar.gz
+!.opl-frozen-inputs/bun-linux-aarch64.tgz

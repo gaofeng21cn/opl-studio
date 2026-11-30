@@ -24,6 +24,7 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.ok(rendererBuilder.indexOf("COPY vendor ./vendor") < rendererBuilder.indexOf("RUN npm run build:webui"), "the plugin build must receive the unmodified Superagent source");
   assert.match(rendererBuilder, /npm ci --offline --cache=\/tmp\/opl-npm-cache --logs-max=0 --ignore-scripts/);
   assert.match(rendererBuilder, /OPL_NPM_LOCK_CACHE_SHA256[\s\S]*sha256sum --check --status/);
+  assert.match(rendererBuilder, /OPL_BUN_LINUX_ARM64_SHA256[\s\S]*sha256sum --check --status[\s\S]*bun-linux-aarch64\.tgz[\s\S]*bun --version/);
   assert.match(dockerfile, /ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e/);
   assert.match(dockerfile, /ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000/);
   const frameworkBuilder = dockerfile.slice(dockerfile.indexOf("AS framework-builder"), dockerfile.indexOf("AS codex-builder"));
@@ -63,6 +64,7 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(androidEntrypoint, /OPL_WEBUI_SESSION_SECRET_FILE/);
   assert.match(dockerfile, /COPY scripts\/headless\/android-runtime-entrypoint\.sh \/usr\/local\/bin\/opl-android-studio/);
   assert.ok(dockerignore.split(/\r?\n/).includes("!.opl-frozen-inputs/npm-lock-cache.tar.gz"));
+  assert.ok(dockerignore.split(/\r?\n/).includes("!.opl-frozen-inputs/bun-linux-aarch64.tgz"));
   assert.doesNotMatch(runtime, /electron|aionui|aioncore/i);
   assert.match(compose, /127\.0\.0\.1:\$\{OPL_APP_PORT:-4178\}/);
   assert.match(compose, /opl-data:\/data/);

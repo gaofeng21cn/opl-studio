@@ -59,13 +59,22 @@ RUN node --experimental-strip-types --input-type=module -e "import { materialize
 
 FROM ${NODE_IMAGE} AS renderer-builder
 ARG OPL_BUN_VERSION=1.3.14
+ARG OPL_BUN_LINUX_ARM64_SHA256=97631ecfb616c248a4662599c555a59e2a18140a2ec1c0038a89bff08b815169
 WORKDIR /app
 ENV OPL_APP_REPO_ROOT=/app/one-person-lab-app
 COPY package.json package-lock.json ./
 COPY plugins ./plugins
 COPY vendor ./vendor
 COPY packages ./packages
-RUN npm install --global "bun@${OPL_BUN_VERSION}" \
+RUN --mount=type=bind,target=/mnt/build-context \
+  if [ -s /mnt/build-context/.opl-frozen-inputs/bun-linux-aarch64.tgz ]; then \
+    echo "${OPL_BUN_LINUX_ARM64_SHA256}  /mnt/build-context/.opl-frozen-inputs/bun-linux-aarch64.tgz" | sha256sum --check --status \
+    && tar -xzf /mnt/build-context/.opl-frozen-inputs/bun-linux-aarch64.tgz --strip-components=2 -C /usr/local/bin package/bin/bun \
+    && chmod 0755 /usr/local/bin/bun \
+    && test "$(/usr/local/bin/bun --version)" = "${OPL_BUN_VERSION}"; \
+  else \
+    npm install --global "bun@${OPL_BUN_VERSION}"; \
+  fi \
   && npm cache clean --force
 ARG OPL_NPM_LOCK_CACHE_SHA256
 RUN --mount=type=bind,target=/mnt/build-context \
