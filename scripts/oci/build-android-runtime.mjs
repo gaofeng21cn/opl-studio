@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildLocalDockerImage, resolveDockerBuildInputs } from "./resolve-build-inputs.mjs";
+import { requireLinuxArm64Image } from "./docker-image-platform.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
@@ -61,10 +62,7 @@ function exportRootfs(image, archive, manifest, inputs) {
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
   try {
-    const imageInfo = JSON.parse(execFileSync("docker", ["image", "inspect", image], { encoding: "utf8" }));
-    if (imageInfo.Os !== "linux" || imageInfo.Architecture !== "arm64") {
-      throw new Error("The Android runtime image must be linux/arm64.");
-    }
+    const imageInfo = requireLinuxArm64Image(JSON.parse(execFileSync("docker", ["image", "inspect", image], { encoding: "utf8" })));
     container = execFileSync("docker", ["create", image], { encoding: "utf8" }).trim();
     execFileSync("docker", ["export", "--output", rawArchive, container]);
     execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", rawArchive, archive]);
