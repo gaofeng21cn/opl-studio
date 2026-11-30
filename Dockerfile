@@ -32,12 +32,12 @@ ARG OPL_CODEX_PLATFORM_VERSION
 ARG OPL_CODEX_PLATFORM_SHA256
 ARG OPL_CODEX_PLATFORM_INTEGRITY
 RUN node -e 'if (!/^@openai\/codex@\d+\.\d+\.\d+$/.test(process.argv[1]) || !/^\d+\.\d+\.\d+$/.test(process.argv[2])) throw new Error("Missing exact Framework-resolved Codex version")' "${OPL_CODEX_NPM_SPEC}" "${OPL_CODEX_PACKAGE_VERSION}"
-RUN --mount=type=bind,source=.opl-frozen-inputs/codex-cli.tgz,target=/tmp/codex-linux-arm64.tgz,required=false \
-  if [ -s /tmp/codex-linux-arm64.tgz ]; then \
-    node -e 'const fs=require("fs");const c=require("crypto");const b=fs.readFileSync(process.argv[1]);const sha=c.createHash("sha256").update(b).digest("hex");const sri=`sha512-${c.createHash("sha512").update(b).digest("base64")}`;if(sha!==process.argv[2]||sri!==process.argv[3])throw new Error("Frozen Codex ARM64 archive identity mismatch")' /tmp/codex-linux-arm64.tgz "${OPL_CODEX_PLATFORM_SHA256}" "${OPL_CODEX_PLATFORM_INTEGRITY}" \
+RUN --mount=type=bind,target=/mnt/build-context \
+  if [ -s /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz ]; then \
+    node -e 'const fs=require("fs");const c=require("crypto");const b=fs.readFileSync(process.argv[1]);const sha=c.createHash("sha256").update(b).digest("hex");const sri=`sha512-${c.createHash("sha512").update(b).digest("base64")}`;if(sha!==process.argv[2]||sri!==process.argv[3])throw new Error("Frozen Codex ARM64 archive identity mismatch")' /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz "${OPL_CODEX_PLATFORM_SHA256}" "${OPL_CODEX_PLATFORM_INTEGRITY}" \
     && npm install --global --omit=optional --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" \
     && mkdir -p /opt/codex/lib/node_modules/@openai/codex-linux-arm64 \
-    && tar -xzf /tmp/codex-linux-arm64.tgz --strip-components=1 -C /opt/codex/lib/node_modules/@openai/codex-linux-arm64 \
+    && tar -xzf /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz --strip-components=1 -C /opt/codex/lib/node_modules/@openai/codex-linux-arm64 \
     && node -e 'const fs=require("fs");const p="/opt/codex/lib/node_modules/@openai/codex-linux-arm64/package.json";const x=JSON.parse(fs.readFileSync(p));if(x.name!=="@openai/codex"||x.version!==process.argv[1]||x.os?.[0]!=="linux"||x.cpu?.[0]!=="arm64")throw new Error("Unexpected Codex ARM64 package identity")' "${OPL_CODEX_PLATFORM_VERSION}"; \
   else \
     npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" "@openai/codex-linux-arm64@npm:@openai/codex@${OPL_CODEX_PACKAGE_VERSION}-linux-arm64"; \

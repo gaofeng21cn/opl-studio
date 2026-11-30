@@ -26,7 +26,8 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(frameworkBuilder, /npm install --global --prefix \/opt\/opl-framework --omit=dev --ignore-scripts --offline \./);
   const codexBuilder = dockerfile.slice(dockerfile.indexOf("AS codex-builder"), dockerfile.indexOf("AS app-product-profile"));
   assert.match(codexBuilder, /ARG OPL_CODEX_PACKAGE_VERSION/);
-  assert.match(codexBuilder, /source=\.opl-frozen-inputs\/codex-cli\.tgz[\s\S]*required=false/);
+  assert.match(codexBuilder, /--mount=type=bind,target=\/mnt\/build-context/);
+  assert.match(codexBuilder, /\.opl-frozen-inputs\/codex-cli\.tgz/);
   assert.match(codexBuilder, /codex-linux-arm64@npm:@openai\/codex@\$\{OPL_CODEX_PACKAGE_VERSION\}-linux-arm64/);
   assert.match(codexBuilder, /\/opt\/codex\/bin\/codex --version/);
   const productionDependencies = dockerfile.slice(
