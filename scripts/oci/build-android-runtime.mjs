@@ -61,11 +61,13 @@ function exportRootfs(image, archive, manifest, inputs) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-android-rootfs-"));
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
+  const normalizedArchive = path.join(staging, "rootfs-normalized.tar");
   try {
     const imageInfo = requireLinuxArm64Image(JSON.parse(execFileSync("docker", ["image", "inspect", image], { encoding: "utf8" })));
     container = execFileSync("docker", ["create", image], { encoding: "utf8" }).trim();
     execFileSync("docker", ["export", "--output", rawArchive, container]);
-    execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", rawArchive, archive]);
+    execFileSync("python3", [path.join(root, "scripts/oci/normalize-android-rootfs.py"), rawArchive, normalizedArchive]);
+    execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", normalizedArchive, archive]);
     verifyRootfsArchive(archive);
     const archiveBytes = fs.statSync(archive).size;
     const sha256 = execFileSync("shasum", ["-a", "256", archive], { encoding: "utf8" }).trim().split(/\s+/)[0];
