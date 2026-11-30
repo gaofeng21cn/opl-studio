@@ -3,9 +3,13 @@ import test from "node:test";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { createLinkCompanion, LINK_SCHEMA } from "../../plugins/core/opl-host-core/src/link-companion.mjs";
+import { LinkLoopback, LINK_VIRTUAL_PORT } from "../../plugins/core/opl-host-core/src/link-loopback.mjs";
+import { projectThreadForLink, slimTimelineItem } from "../../plugins/core/opl-host-core/src/link-thread-projection.mjs";
 import { CodexAppServerTransport } from "../../plugins/core/opl-codex-native/src/app-server-transport.mjs";
 import { createWebUiHost } from "./http-host.mjs";
 import { createWebUiAuth } from "../../packages/host-kit/webui-auth.mjs";
@@ -47,6 +51,271 @@ async function directHost(t, { now, secure = true, auth, core } = {}) {
   return { root, service, hostCore, base };
 }
 
+async function threadHost(t, thread) {
+  const calls = [];
+  const core = Object.assign(new EventEmitter(), {
+    async invoke(method, payload) { calls.push({ method, payload }); return thread; }
+  });
+  const host = await directHost(t, { core });
+  const { claim } = await pairing(host.base);
+  const request = (method, payload) => post(host.base, "/api/link/invoke", { method, payload: { threadId: thread.id, ...payload } }, claim.token);
+  const read = async options => {
+    const response = await request("readThread", options);
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  };
+  return { ...host, calls, request, read, token: claim.token };
+}
+
+test("slim Link reads preserve messages and execution metadata while reducing multi-megabyte tool output", async t => {
+  const output = "日志".repeat(350_000);
+  const diff = "+新增\n".repeat(150_000);
+  const reasoning = "分析".repeat(160_000);
+  const items = [
+    { id: "user", type: "userMessage", content: [{ type: "text", text: "user text ".repeat(250) }] },
+    { id: "agent", type: "agentMessage", text: "agent text ".repeat(250) },
+    { id: "command", type: "commandExecution", command: "make check", status: "failed", exitCode: 1, aggregatedOutput: output },
+    { id: "change", type: "fileChange", status: "completed", changes: [{ path: "report.md", kind: { type: "update" }, diff }] },
+    { id: "reasoning", type: "reasoning", summary: ["Reasoning summary"], content: [reasoning, reasoning] },
+    { id: "mcp", type: "mcpToolCall", server: "test", tool: "search", arguments: { query: "results ".repeat(300) },
+      result: { content: [{ type: "text", text: "result ".repeat(400) }], isError: false } },
+    { id: "plan", type: "plan", text: "stage ".repeat(400) },
+    { id: "tool", type: "futureTool", output: "output ".repeat(400) }
+  ];
+  const thread = { id: "thread-1", workspace: "/workspace", updatedAt: 42, status: { type: "idle" },
+    turns: [{ id: "turn-1", status: "completed", items }] };
+  const { read, calls } = await threadHost(t, thread);
+  const legacy = await read({ includeTurns: true });
+  assert.match(legacy.revision, /^[0-9a-f]{24}$/);
+  assert.deepEqual(legacy, { ...thread, revision: legacy.revision });
+  const slim = await read({ slim: true });
+  assert.equal(slim.revision, legacy.revision);
+  assert.ok(Buffer.byteLength(JSON.stringify(legacy)) > 4 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(slim)) < Buffer.byteLength(JSON.stringify(legacy)) / 100);
+  assert.deepEqual(slim.turns[0].items.slice(0, 2), items.slice(0, 2));
+  const [, , command, change, thought, mcp, plan, tool] = slim.turns[0].items;
+  assert.equal(command.command, "make check");
+  assert.equal(command.status, "failed");
+  assert.equal(command.exitCode, 1);
+  const inlineCommand = "python3 - <<'PY'\n" + "print('line')\n".repeat(400) + "PY";
+  const slimmedInline = slimTimelineItem({ id: "cmd2", type: "commandExecution", status: "completed", command: inlineCommand, commandActions: [{ type: "unknown", command: inlineCommand }], aggregatedOutput: "ok" });
+  assert.equal(slimmedInline.truncated, true);
+  assert.equal(slimmedInline.commandActions, undefined);
+  assert.ok(slimmedInline.command.length < 1600);
+  const omittedBytes = Buffer.byteLength(output.slice(600, -900));
+  assert.equal(command.aggregatedOutput, output.slice(0, 600) + "\n… [已省略 " + omittedBytes + " 字节，点按可查看完整内容] …\n" + output.slice(-900));
+  assert.equal(command.fullBytes, Buffer.byteLength(output));
+  assert.equal(change.fullBytes, Buffer.byteLength(diff));
+  assert.deepEqual({ ...change.changes[0], diff }, items[3].changes[0]);
+  assert.deepEqual(thought.summary, items[4].summary);
+  assert.equal(thought.fullBytes, Buffer.byteLength(reasoning) * 2);
+  assert.ok(thought.content.every(entry => entry.length < 900));
+  assert.equal(mcp.tool, "search");
+  assert.equal(mcp.result.content[0].type, "text");
+  assert.equal(mcp.result.isError, false);
+  for (const item of [command, change, thought, mcp, plan, tool]) {
+    assert.equal(item.truncated, true);
+    assert.ok(item.fullBytes > 1500);
+  }
+  assert.deepEqual(calls, Array.from({ length: 2 }, () => ({ method: "readThread", payload: { threadId: thread.id, includeTurns: true } })));
+});
+
+test("slim projection preserves approval diffs through the 65,536 UTF-8 byte boundary", () => {
+  const diff = "界".repeat(21845) + "!";
+  assert.equal(Buffer.byteLength(diff), 65536);
+  const oversized = diff + "!";
+  const changes = (id, status, ...diffs) => ({
+    id, type: "fileChange", status,
+    changes: diffs.map((value, index) => ({ path: index + ".md", kind: { type: "update" }, diff: value }))
+  });
+  const active = changes("active", "completed", diff, diff);
+  const pending = changes("pending", "pending", diff);
+  const progressing = changes("progressing", "inProgress", diff);
+  const mixed = changes("mixed", "pending", diff, oversized);
+  const historical = changes("historical", "completed", diff);
+  const thread = { id: "thread-1", turns: [
+    { id: "past", status: "completed", items: [historical, pending, progressing] },
+    { id: "active", status: "inProgress", items: [active, mixed] }
+  ] };
+  const [past, current] = projectThreadForLink(thread, { slim: true }).turns;
+  assert.deepEqual(past.items.slice(1), [pending, progressing]);
+  assert.deepEqual(current.items[0], active);
+  assert.equal(past.items[0].truncated, true);
+  assert.ok(past.items[0].changes[0].diff.length < diff.length);
+  assert.equal(current.items[1].truncated, true);
+  assert.equal(current.items[1].fullBytes, 65536 + 65537);
+  assert.equal(current.items[1].changes[0].diff, diff);
+  assert.ok(current.items[1].changes[1].diff.length < oversized.length);
+});
+
+test("the message guard preserves text at the character limit and caps larger messages", () => {
+  const limit = 524288;
+  const atLimit = { id: "agent", type: "agentMessage", text: "📄".repeat(limit / 2) };
+  assert.equal(slimTimelineItem(atLimit), atLimit);
+  const overLimit = atLimit.text + "!";
+  const agent = slimTimelineItem({ ...atLimit, text: overLimit });
+  const user = slimTimelineItem({ id: "user", type: "userMessage", content: [{ type: "text", text: overLimit }] });
+  for (const [item, preview] of [[agent, agent.text], [user, user.content[0].text]]) {
+    assert.equal(item.truncated, true);
+    assert.equal(item.fullBytes, Buffer.byteLength(overLimit));
+    assert.ok(preview.length <= limit);
+    assert.ok(preview.isWellFormed());
+  }
+});
+
+test("Link windows keep older workspace artifacts and revisions detect streaming changes", async t => {
+  const thread = { id: "thread-1", cwd: "/workspace", updatedAt: 42, status: { type: "active", activeFlags: [] },
+    turns: Array.from({ length: 20 }, (_, i) => ({ id: "turn-" + i, status: "completed", items: [] })) };
+  thread.turns[0].items.push(
+    { id: "old-agent", type: "agentMessage", text: [
+      "[Changed](./src/changed.mjs)", "[Report](/workspace/docs/report%20one.md#L2)",
+      "[Relative](<./docs/report two.md>)", "[Parentheses](docs/report(3).md)", "[Sibling](/workspace-other/private.txt)",
+      "[Traversal](/workspace/%2e%2e/private.txt)", "[Remote](https://example.test/file)",
+      "[Drive](C%3A%5Cfile)", "[Bad escape](docs/%XX)", "[Backslash](docs%5Cfile)",
+      "[NUL](docs/%00file)", "[Anchor](#heading)"
+    ].join("\n") },
+    { id: "old-change", type: "fileChange", changes: [{ path: "/workspace/src/changed.mjs", diff: "+text" }] }
+  );
+  const last = thread.turns.at(-1);
+  const agent = { id: "live", type: "agentMessage", text: "Streaming A" };
+  last.status = "inProgress";
+  last.items.push(agent);
+  const { read, request, calls } = await threadHost(t, thread);
+  const tail = await read({ slim: true, tailTurns: 2 });
+  assert.deepEqual(tail.turns.map(turn => turn.id), ["turn-18", "turn-19"]);
+  assert.equal(tail.totalTurns, 20);
+  assert.equal(tail.hasOlderTurns, true);
+  assert.equal(tail.oldestTurnId, "turn-18");
+  assert.deepEqual(tail.artifactsSummary, [
+    { relativePath: "src/changed.mjs", kind: "changed" },
+    { relativePath: "docs/report one.md", kind: "referenced" },
+    { relativePath: "docs/report two.md", kind: "referenced" },
+    { relativePath: "docs/report(3).md", kind: "referenced" }
+  ]);
+  assert.deepEqual(await read({ tailTurns: 2, ifRevision: tail.revision }), {
+    id: thread.id, threadId: thread.id, totalTurns: 20, revision: tail.revision, unchanged: true
+  });
+  const page = await read({ beforeTurnId: tail.oldestTurnId, tailTurns: 2, ifRevision: tail.revision });
+  assert.deepEqual(page.turns.map(turn => turn.id), ["turn-16", "turn-17"]);
+  assert.equal(page.oldestTurnId, "turn-16");
+  assert.equal(page.hasOlderTurns, true);
+  assert.deepEqual(page.artifactsSummary, tail.artifactsSummary);
+  assert.equal((await read({ beforeTurnId: "turn-19" })).turns.length, 15);
+  const first = await read({ beforeTurnId: "turn-0" });
+  assert.deepEqual(first.turns, []);
+  assert.equal(first.oldestTurnId, null);
+  assert.equal(first.hasOlderTurns, false);
+  const missed = await request("readThread", { beforeTurnId: "compacted" });
+  assert.equal(missed.status, 409);
+  assert.equal((await missed.json()).error.code, "link_turn_not_found");
+  const fallback = await read({ afterTurnId: "compacted" });
+  assert.equal(fallback.oldestTurnId, "turn-5");
+  assert.equal(fallback.turns.length, 15);
+  assert.equal(fallback.hasOlderTurns, true);
+  assert.equal((await read({ afterTurnId: "compacted", tailTurns: 200 })).hasOlderTurns, false);
+
+  agent.text = "Streaming B";
+  const live = await read({ afterTurnId: "turn-19", ifRevision: tail.revision });
+  assert.notEqual(live.revision, tail.revision);
+  assert.deepEqual(live.turns, [last]);
+  last.items.push({ id: "next", type: "commandExecution", status: "inProgress", aggregatedOutput: "AB" });
+  const updated = await read({ afterTurnId: "turn-19", ifRevision: live.revision });
+  assert.notEqual(updated.revision, live.revision);
+  last.items[1].status = "completed";
+  const completed = await read({ afterTurnId: "turn-19", ifRevision: updated.revision });
+  assert.notEqual(completed.revision, updated.revision);
+
+  const before = calls.length;
+  for (const options of [
+    { slim: 1 }, { tailTurns: 0 }, { tailTurns: 201 }, { tailTurns: 1.5 }, { tailTurns: "2" },
+    { beforeTurnId: "" }, { afterTurnId: "x".repeat(201) }, { ifRevision: "x".repeat(129) },
+    { beforeTurnId: "turn-18", afterTurnId: "turn-19" }
+  ]) {
+    const response = await request("readThread", options);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, "invalid_link_request");
+  }
+  assert.equal(calls.length, before);
+});
+
+test("readThreadItem returns the canonical item in its own turn and caps extreme JSON by byte size", async t => {
+  const normal = { id: "command", type: "commandExecution", aggregatedOutput: "logs ".repeat(800), status: "completed" };
+  const huge = { id: "huge", type: "futureTool", blob: "界\0".repeat(1_000_000) };
+  const thread = { id: "thread-1", turns: [{ id: "turn-0", items: [normal, huge] }, { id: "turn-1", items: [] }] };
+  const { request } = await threadHost(t, thread);
+  const response = await request("readThreadItem", { turnId: "turn-0", itemId: normal.id });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).result, {
+    threadId: thread.id, turnId: "turn-0", item: normal, fullBytes: Buffer.byteLength(JSON.stringify(normal)), truncated: false
+  });
+  for (const ids of [{ turnId: "turn-1", itemId: normal.id }, { turnId: "turn-0", itemId: "missing" }]) {
+    const missing = await request("readThreadItem", ids);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error.code, "link_item_not_found");
+  }
+  assert.equal((await request("readThreadItem", { turnId: "", itemId: normal.id })).status, 400);
+  const capped = await request("readThreadItem", { turnId: "turn-0", itemId: huge.id });
+  assert.equal(capped.status, 200);
+  const { result } = await capped.json();
+  assert.equal(result.truncated, true);
+  assert.equal(result.item.id, huge.id);
+  assert.equal(result.item.type, huge.type);
+  assert.equal(result.fullBytes, Buffer.byteLength(JSON.stringify(huge)));
+  assert.ok(result.fullBytes > 8 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(result.item)) <= 8 * 1024 * 1024);
+  assert.equal(huge.blob.length, 2_000_000);
+});
+
+test("Link serves identical JSON through HTTP gzip and bounded binary Loopback reads", async t => {
+  const thread = { id: "thread-1", turns: [{ id: "turn-1", items: [
+    { id: "agent", type: "agentMessage", text: randomBytes(100 * 1024).toString("base64") }
+  ] }] };
+  const { base, service, token } = await threadHost(t, thread);
+  const body = Buffer.from(JSON.stringify({ method: "readThread", payload: { threadId: thread.id, tailTurns: 1 } }));
+  const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
+  const route = "/api/link/invoke";
+  const raw = encoding => new Promise((resolve, reject) => {
+    const req = http.request(base + route, { method: "POST", headers: { ...headers, "accept-encoding": encoding } }, async res => {
+      try {
+        const chunks = [];
+        for await (const bytes of res) chunks.push(bytes);
+        resolve({ status: res.statusCode, headers: res.headers, bytes: Buffer.concat(chunks) });
+      } catch (error) { reject(error); }
+    });
+    req.once("error", reject);
+    req.end(body);
+  });
+  const plain = await raw("identity");
+  assert.equal(plain.status, 200);
+  assert.equal(plain.headers["content-encoding"], undefined);
+  const compressed = await raw("br, GZip");
+  assert.equal(compressed.status, 200);
+  assert.equal(compressed.headers["content-encoding"], "gzip");
+  assert.equal(compressed.headers.vary, "Accept-Encoding");
+  assert.deepEqual(gunzipSync(compressed.bytes), plain.bytes);
+  assert.deepEqual(JSON.parse(plain.bytes).result.turns, thread.turns);
+
+  const context = { connectionId: "connection", peerDeviceId: "phone", peerIdentityKey: "identity" };
+  const loop = new LinkLoopback({ context, handle: service.handleAuthenticatedPeer });
+  t.after(() => loop.closeAll());
+  const id = crypto.randomUUID();
+  const head = await loop.call({ op: "http.open", id, port: LINK_VIRTUAL_PORT, method: "POST", path: route,
+    headers: [...Object.entries(headers), ["accept-encoding", "gzip"]], body: body.toString("base64") });
+  assert.equal(head.status, 200);
+  assert.equal(Object.fromEntries(head.headers)["content-encoding"], "gzip");
+  assert.equal(Object.fromEntries(head.headers).vary, "Accept-Encoding");
+  const chunks = [];
+  for (;;) {
+    const { data, done } = await loop.call({ op: "http.read", id });
+    if (done) break;
+    const chunk = Buffer.from(data, "base64");
+    assert.ok(chunk.length <= 64 * 1024);
+    chunks.push(chunk);
+  }
+  assert.ok(chunks.length > 1);
+  assert.deepEqual(gunzipSync(Buffer.concat(chunks)), plain.bytes);
+});
+
 test("pair codes are one-use; devices persist as hashes; expiry and revoke close existing streams", async t => {
   let clock = Date.now();
   const host = await directHost(t, { now: () => clock });
@@ -57,9 +326,20 @@ test("pair codes are one-use; devices persist as hashes; expiry and revoke close
   assert.ok(!stored.includes(claim.token)); assert.ok(!stored.includes(pair.code)); assert.match(stored, /tokenHash/);
   const devices = await fetch(`${host.base}/api/link/devices`).then(r => r.json());
   assert.equal(devices.devices.length, 1); assert.ok(!JSON.stringify(devices).includes("tokenHash"));
+  const headers = { authorization: `Bearer ${claim.token}`, "accept-encoding": "gzip" };
+  const bootstrap = await fetch(`${host.base}/api/link/bootstrap`, { headers }).then(r => r.json());
+  assert.equal(bootstrap.schema, LINK_SCHEMA);
+  assert.ok(bootstrap.capabilities.includes("readThread"));
+  assert.ok(!bootstrap.capabilities.includes("listThreadWorkspace"));
   const controller = new AbortController(); t.after(() => controller.abort());
-  const stream = await fetch(`${host.base}/api/link/events`, { headers: { authorization: `Bearer ${claim.token}` }, signal: controller.signal });
-  const reader = stream.body.getReader(); assert.equal((await nextFrame(reader)).method, "host/ready");
+  const stream = await fetch(`${host.base}/api/link/events`, { headers, signal: controller.signal });
+  assert.equal(stream.headers.get("content-encoding"), null);
+  const reader = stream.body.getReader(); const ready = await nextFrame(reader);
+  assert.equal(ready.method, "host/ready");
+  for (const capability of ["readThreadItem", "readThreadWindow", "readThreadSlim", "gzipResponse"]) {
+    assert.ok(bootstrap.capabilities.includes(capability));
+    assert.ok(ready.params.capabilities.includes(capability));
+  }
   const revoked = await fetch(`${host.base}/api/link/devices/${claim.device.id}`, { method: "DELETE" });
   assert.equal(revoked.status, 200); assert.equal((await reader.read()).done, true);
   assert.equal((await fetch(`${host.base}/api/link/bootstrap`, { headers: { authorization: `Bearer ${claim.token}` } })).status, 401);
@@ -144,8 +424,9 @@ test("steering stages uploaded bytes in the same turn and rejects runtime settin
 test("real DSH HTTP Host pairs a phone to its single Codex transport, streams and reads the same thread, and confines downloads", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-canonical-"));
   const logPath = path.join(root, "rpc.jsonl");
+  const report = "# Result from the canonical workspace\n".repeat(64);
   await writeFile(path.join(root, "index.html"), "<!doctype html><title>OPL Link source test</title>");
-  await writeFile(path.join(root, "report.md"), "# Result from the canonical workspace\n");
+  await writeFile(path.join(root, "report.md"), report);
   const transport = new CodexAppServerTransport({ command: process.execPath, args: [fixture], cwd: root, env: { ...process.env, FAKE_WORKSPACE: root, FAKE_APP_SERVER_LOG: logPath, FAKE_APP_SERVER_PENDING_APPROVAL: "1" }, requestTimeoutMs: 2000 });
   const host = await createWebUiHost({ transport, dshHome: path.join(root, "dsh"), env: { ...process.env, OPL_DATA_DIR: root, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" }, webRoot: root, opl: { readState: async () => ({}) } });
   t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
@@ -189,7 +470,9 @@ test("real DSH HTTP Host pairs a phone to its single Codex transport, streams an
   assert.ok(turn.params.input.some(item => item.type === "mention" && item.name === "context.md"));
   assert.equal(turn.params.permissions, undefined); assert.equal(turn.params.sandboxPolicy, undefined);
   const files = await invoke("listThreadWorkspace", { threadId: started.threadId }); assert.ok(files.entries.some(item => item.name === "report.md"));
-  const download = await post(host.url, "/api/link/download", { threadId: started.threadId, relativePath: "report.md" }, claim.token); assert.equal(await download.text(), "# Result from the canonical workspace\n");
+  const download = await post(host.url, "/api/link/download", { threadId: started.threadId, relativePath: "report.md" }, claim.token, { "accept-encoding": "gzip" });
+  assert.equal(download.headers.get("content-encoding"), null);
+  assert.equal(await download.text(), report);
   assert.equal((await post(host.url, "/api/link/download", { threadId: started.threadId, relativePath: "../private.txt" }, claim.token)).status, 400);
   abort.abort();
 });
