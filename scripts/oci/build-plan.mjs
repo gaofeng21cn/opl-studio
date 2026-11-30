@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { oplFamilyOwner } from "../opl-family-owner.mjs";
 
 export const multiArchPlatforms = Object.freeze(["linux/amd64", "linux/arm64"]);
 
@@ -34,11 +35,19 @@ export function cohortBuildArgs({ frameworkRef, appRef, codexSpec }) {
   if (!/^@openai\/codex@\d+\.\d+\.\d+$/.test(required(codexSpec, "codexSpec"))) {
     throw new Error("codexSpec must be the exact Framework-resolved @openai/codex version");
   }
-  return [
+  const args = [
     "--build-arg", `OPL_FRAMEWORK_REF=${frameworkRef}`,
     "--build-arg", `OPL_APP_REF=${appRef}`,
     "--build-arg", `OPL_CODEX_NPM_SPEC=${codexSpec}`
   ];
+  const familyOwner = oplFamilyOwner();
+  if (familyOwner !== "gaofeng21cn") {
+    args.push(
+      "--build-arg", `OPL_FRAMEWORK_REPOSITORY=https://github.com/${familyOwner}/one-person-lab.git`,
+      "--build-arg", `OPL_APP_REPOSITORY=https://github.com/${familyOwner}/one-person-lab-app.git`
+    );
+  }
+  return args;
 }
 
 export function createMultiArchBuildPlan({ image, sourceRevision, frameworkRef, appRef, codexSpec, output, platform }) {

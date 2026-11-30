@@ -1,10 +1,13 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { oplFamilyOwner } from "../opl-family-owner.mjs";
 
 const shaPattern = /^[0-9a-f]{40}$/;
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
-const repository = "ghcr.io/gaofeng21cn/opl-studio-webui";
+const familyOwner = oplFamilyOwner();
+// GHCR requires lowercase owners. Both gaofeng21cn and gflab are lowercase.
+const repository = `ghcr.io/${familyOwner}/opl-studio-webui`;
 
 function required(value, name) {
   if (typeof value !== "string" || !value || /[\0\r\n]/.test(value)) throw new Error(`${name} is required`);
@@ -80,7 +83,7 @@ export function createCloudWorkspaceImageHandoff(input) {
       sbom: "spdx_present",
       provenance: "buildkit_mode_max_present",
       cosign: "index_and_child_digests_verified",
-      workflow_identity: "https://github.com/gaofeng21cn/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main",
+      workflow_identity: `https://github.com/${familyOwner}/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main`,
       oidc_issuer: "https://token.actions.githubusercontent.com"
     },
     rollback: { previous_index_digest: previousDigest },

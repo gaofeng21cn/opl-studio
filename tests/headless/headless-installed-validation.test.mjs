@@ -47,14 +47,14 @@ test("hosted macOS qualification installs pinned runtime inputs and reads owner 
   assert.match(cohort.run, /candidateContractEvidence\.json/);
   assert.match(cohort.run, /framework_commit/);
   assert.match(cohort.run, /app_commit/);
-  assert.equal(framework.with.repository, "gaofeng21cn/one-person-lab");
+  assert.equal(framework.with.repository, "${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab");
   assert.equal(framework.with.ref, "${{ steps.runtime-cohort.outputs.framework_sha }}");
   assert.equal(job.env.OPL_APP_OPL_BIN, "${{ github.workspace }}/framework/bin/opl");
   assert.equal(frameworkRuntime["working-directory"], "framework");
   assert.match(frameworkRuntime.run, /npm ci --ignore-scripts/);
   assert.match(frameworkRuntime.run, /npm run build:packages/);
   assert.doesNotMatch(frameworkRuntime.run, /npm run build(?:\s|$)/);
-  assert.equal(app.with.repository, "gaofeng21cn/one-person-lab-app");
+  assert.equal(app.with.repository, "${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app");
   assert.equal(app.with.ref, "${{ steps.runtime-cohort.outputs.app_sha }}");
   assert.equal(bun.uses, "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6");
   assert.equal(bun.with["bun-version"], "1.3.14");

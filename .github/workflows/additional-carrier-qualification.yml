@@ -46,7 +46,7 @@ jobs:
       - name: Checkout App product authority
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           ref: ${{ steps.app-cohort.outputs.sha }}
           path: app-product
           persist-credentials: false
@@ -465,7 +465,7 @@ jobs:
       - name: Checkout Framework Host
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab
           ref: ${{ steps.runtime-cohort.outputs.framework_sha }}
           path: framework
           persist-credentials: false
@@ -473,7 +473,7 @@ jobs:
       - name: Checkout App product authority
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           ref: ${{ steps.runtime-cohort.outputs.app_sha }}
           path: app-product
           persist-credentials: false
@@ -667,7 +667,7 @@ jobs:
       - name: Checkout Framework Host
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab
           ref: ${{ steps.runtime-cohort.outputs.framework_sha }}
           path: framework
           persist-credentials: false
@@ -675,7 +675,7 @@ jobs:
       - name: Checkout App product authority
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gaofeng21cn/one-person-lab-app
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
           ref: ${{ steps.runtime-cohort.outputs.app_sha }}
           path: app-product
           persist-credentials: false
@@ -956,6 +956,7 @@ jobs:
       - name: Build non-public native-architecture OCI layout
         id: build
         env:
+          OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
           FRAMEWORK_REF: ${{ needs.oci-inputs.outputs.framework_ref }}
           APP_REF: ${{ needs.oci-inputs.outputs.app_ref }}
           CODEX_SPEC: ${{ needs.oci-inputs.outputs.codex_npm_spec }}
