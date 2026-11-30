@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { resolveCodexBuildSpec } from "../../scripts/oci/resolve-build-inputs.mjs";
+import { buildLocalDockerImage, resolveCodexBuildSpec, resolveCodexPlatformArtifact } from "../../scripts/oci/resolve-build-inputs.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 
@@ -22,13 +22,20 @@ test("Codex build input follows the Framework resolver's nested npm platform ide
         npm: { version: "0.172.0" },
         npm_platform: {
           version: "0.172.0-linux-arm64",
+          tarball_url: "https://registry.npmjs.org/@openai/codex/-/codex-0.172.0-linux-arm64.tgz",
           tarball_sha256: "b".repeat(64),
-          npm_integrity: "sha512-platform-package-integrity"
+          npm_integrity: "sha512-YWJjZA=="
         }
       }
     }]
   };
   assert.equal(resolveCodexBuildSpec(resolution, "arm64"), "@openai/codex@0.172.0");
+  assert.deepEqual(resolveCodexPlatformArtifact(resolution, "arm64"), {
+    version: "0.172.0-linux-arm64",
+    url: "https://registry.npmjs.org/@openai/codex/-/codex-0.172.0-linux-arm64.tgz",
+    sha256: "b".repeat(64),
+    integrity: "sha512-YWJjZA=="
+  });
   assert.throws(() => resolveCodexBuildSpec(resolution, "x64"));
 });
 
@@ -65,4 +72,52 @@ else require("node:fs").writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringi
   });
   assert.notEqual(invalid.status, 0);
   assert.match(invalid.stderr, /exact @openai\/codex version/);
+});
+
+test("the verified Codex ARM64 cache archive is staged only for its Docker build", { skip: process.platform === "win32" }, async (t) => {
+  const bin = await mkdtemp(path.join(os.tmpdir(), "opl-local-build-frozen-test-"));
+  t.after(() => rm(bin, { recursive: true, force: true }));
+  const capture = path.join(bin, "args.json");
+  const archive = path.join(bin, "codex-platform.tgz");
+  await writeFile(archive, "verified archive bytes");
+  await writeFile(path.join(bin, "docker"), `#!/usr/bin/env node
+const fs=require("node:fs");
+const path=require("node:path");
+if (process.argv[2] !== "build") process.exit(2);
+const staged=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/codex-cli.tgz");
+if (fs.readFileSync(staged, "utf8") !== "verified archive bytes") process.exit(3);
+fs.writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringify(process.argv.slice(2)));
+`, { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  const previousCapture = process.env.ARGUMENT_CAPTURE;
+  process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
+  process.env.ARGUMENT_CAPTURE = capture;
+  try {
+    buildLocalDockerImage("opl-android-runtime:test", {
+      appRef: "a".repeat(40),
+      frameworkRef: "f".repeat(40),
+      sourceRevision: "c".repeat(40),
+      platform: "linux/arm64",
+      codexVersion: "0.172.0",
+      codexSpec: "@openai/codex@0.172.0",
+      codexPlatform: {
+        version: "0.172.0-linux-arm64",
+        sha256: "b".repeat(64),
+        integrity: "sha512-YWJjZA=="
+      },
+      codexPlatformArchive: archive
+    });
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    if (previousCapture === undefined) delete process.env.ARGUMENT_CAPTURE;
+    else process.env.ARGUMENT_CAPTURE = previousCapture;
+  }
+  const command = JSON.parse(await readFile(capture, "utf8"));
+  for (const value of [
+    "OPL_CODEX_PLATFORM_VERSION=0.172.0-linux-arm64",
+    `OPL_CODEX_PLATFORM_SHA256=${"b".repeat(64)}`,
+    "OPL_CODEX_PLATFORM_INTEGRITY=sha512-YWJjZA=="
+  ]) assert.ok(command.includes(value), `missing build input ${value}`);
+  await assert.rejects(() => access(path.join(root, ".opl-frozen-inputs")));
 });

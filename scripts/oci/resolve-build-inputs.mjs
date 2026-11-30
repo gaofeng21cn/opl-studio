@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -36,6 +37,14 @@ function resolveRevision(ref, localRepo) {
   return execFileSync("git", ["-C", localRepo, "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], { encoding: "utf8" }).trim();
 }
 
+function cachedArchivePath(url) {
+  const cacheDir = process.env.OPL_DEPENDENCY_ARCHIVE_CACHE_DIR;
+  if (!cacheDir) return undefined;
+  const name = createHash("sha256").update(url).digest("hex");
+  const file = path.join(cacheDir, `${name}.archive`);
+  return fs.existsSync(file) ? file : undefined;
+}
+
 export function resolveCodexBuildSpec(resolution, architecture) {
   assert.equal(resolution?.schema_version, "opl.resolved-dependency-releases.v1");
   const runtime = resolution.dependencies?.find(value => value.dependency_id === "codex-cli");
@@ -51,6 +60,21 @@ export function resolveCodexBuildSpec(resolution, architecture) {
   assert.match(platform?.npm_integrity ?? "", /^sha512-/);
   assert.match(platform?.tarball_sha256 ?? "", /^[a-f0-9]{64}$/);
   return `@openai/codex@${runtime.version}`;
+}
+
+export function resolveCodexPlatformArtifact(resolution, architecture) {
+  const runtime = resolution?.dependencies?.find(value => value.dependency_id === "codex-cli");
+  const platform = runtime?.install_metadata?.npm_platform;
+  assert.equal(platform?.version, `${runtime?.version}-linux-${architecture}`);
+  assert.match(platform?.tarball_url ?? "", /^https:\/\/registry\.npmjs\.org\//);
+  assert.match(platform?.tarball_sha256 ?? "", /^[a-f0-9]{64}$/);
+  assert.match(platform?.npm_integrity ?? "", /^sha512-[A-Za-z0-9+/]+=*$/);
+  return {
+    version: platform.version,
+    url: platform.tarball_url,
+    sha256: platform.tarball_sha256,
+    integrity: platform.npm_integrity
+  };
 }
 
 export function resolveDockerBuildInputs() {
@@ -77,6 +101,7 @@ export function resolveDockerBuildInputs() {
   assert.ok(!requestedPlatform || ["linux/amd64", "linux/arm64"].includes(requestedPlatform), "unsupported OPL_BUILD_PLATFORM");
   const platform = requestedPlatform ?? (architecture === "x64" ? "linux/amd64" : "linux/arm64");
   let codexSpec = process.env.OPL_CODEX_NPM_SPEC;
+  let codexPlatform;
   if (!codexSpec) {
     const staging = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-docker-inputs-")));
     try {
@@ -92,28 +117,53 @@ export function resolveDockerBuildInputs() {
       ], { cwd: frameworkRepo, stdio: "inherit", timeout: 5 * 60_000 });
       const resolution = JSON.parse(fs.readFileSync(path.join(staging, "resolved-runtimes.json"), "utf8"));
       codexSpec = resolveCodexBuildSpec(resolution, architecture);
+      codexPlatform = resolveCodexPlatformArtifact(resolution, architecture);
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
     }
   }
   const match = /^@openai\/codex@(\d+\.\d+\.\d+)$/.exec(codexSpec);
   assert.ok(match, "OPL_CODEX_NPM_SPEC must be an exact @openai/codex version");
-  return { appRef, frameworkRef, sourceRevision, platform, codexVersion: match[1], codexSpec };
+  return {
+    appRef, frameworkRef, sourceRevision, platform, codexVersion: match[1], codexSpec,
+    codexPlatform,
+    codexPlatformArchive: codexPlatform ? cachedArchivePath(codexPlatform.url) : undefined
+  };
 }
 
 export function buildLocalDockerImage(image, inputs) {
   const repositoryArgs = ["OPL_APP_REPOSITORY", "OPL_FRAMEWORK_REPOSITORY"]
     .filter(name => process.env[name])
     .flatMap(name => ["--build-arg", name]);
-  execFileSync("docker", [
-    "build", "--platform", inputs.platform, "--tag", image,
-    ...repositoryArgs,
-    "--build-arg", `OPL_APP_REF=${inputs.appRef}`,
-    "--build-arg", `OPL_FRAMEWORK_REF=${inputs.frameworkRef}`,
-    "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
-    "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
-    "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`, "."
-  ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
+  const frozenDirectory = path.join(root, ".opl-frozen-inputs");
+  const frozenArchive = path.join(frozenDirectory, "codex-cli.tgz");
+  let stagedArchive = false;
+  try {
+    if (inputs.codexPlatformArchive && inputs.codexPlatform) {
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      if (fs.existsSync(frozenArchive)) throw new Error("Refusing to replace an existing frozen Codex ARM64 input.");
+      fs.copyFileSync(inputs.codexPlatformArchive, frozenArchive, fs.constants.COPYFILE_EXCL);
+      stagedArchive = true;
+    }
+    const platformArgs = stagedArchive ? [
+      ["OPL_CODEX_PLATFORM_VERSION", inputs.codexPlatform.version],
+      ["OPL_CODEX_PLATFORM_SHA256", inputs.codexPlatform.sha256],
+      ["OPL_CODEX_PLATFORM_INTEGRITY", inputs.codexPlatform.integrity]
+    ].flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]) : [];
+    execFileSync("docker", [
+      "build", "--platform", inputs.platform, "--tag", image,
+      ...repositoryArgs,
+      "--build-arg", `OPL_APP_REF=${inputs.appRef}`,
+      "--build-arg", `OPL_FRAMEWORK_REF=${inputs.frameworkRef}`,
+      "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
+      "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
+      "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`,
+      ...platformArgs, "."
+    ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
+  } finally {
+    if (stagedArchive) fs.rmSync(frozenArchive, { force: true });
+    try { fs.rmdirSync(frozenDirectory); } catch { /* Preserve any unrelated file in the ignored staging directory. */ }
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

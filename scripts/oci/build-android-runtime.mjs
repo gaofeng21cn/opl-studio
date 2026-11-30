@@ -61,7 +61,7 @@ function exportRootfs(image, archive, manifest, inputs) {
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
   try {
-    const imageInfo = JSON.parse(execFileSync("docker", ["image", "inspect", image], { encoding: "utf8" })[0]);
+    const imageInfo = JSON.parse(execFileSync("docker", ["image", "inspect", image], { encoding: "utf8" }));
     if (imageInfo.Os !== "linux" || imageInfo.Architecture !== "arm64") {
       throw new Error("The Android runtime image must be linux/arm64.");
     }
