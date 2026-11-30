@@ -137,13 +137,26 @@ export function buildLocalDockerImage(image, inputs) {
     .flatMap(name => ["--build-arg", name]);
   const frozenDirectory = path.join(root, ".opl-frozen-inputs");
   const frozenArchive = path.join(frozenDirectory, "codex-cli.tgz");
+  const frozenNpmCache = path.join(frozenDirectory, "npm-lock-cache.tar.gz");
   let stagedArchive = false;
+  let stagedNpmCache = false;
   try {
     if (inputs.codexPlatformArchive && inputs.codexPlatform) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
       if (fs.existsSync(frozenArchive)) throw new Error("Refusing to replace an existing frozen Codex ARM64 input.");
       fs.copyFileSync(inputs.codexPlatformArchive, frozenArchive, fs.constants.COPYFILE_EXCL);
       stagedArchive = true;
+    }
+    const npmCacheSource = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
+    let npmCacheArgs = [];
+    if (npmCacheSource) {
+      if (!fs.statSync(npmCacheSource).isFile()) throw new Error("OPL_NPM_LOCK_CACHE_ARCHIVE must name a regular file.");
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      if (fs.existsSync(frozenNpmCache)) throw new Error("Refusing to replace an existing frozen npm lock cache archive.");
+      fs.copyFileSync(npmCacheSource, frozenNpmCache, fs.constants.COPYFILE_EXCL);
+      stagedNpmCache = true;
+      const digest = execFileSync("shasum", ["-a", "256", frozenNpmCache], { encoding: "utf8" }).trim().split(/\s+/)[0];
+      npmCacheArgs = ["--build-arg", `OPL_NPM_LOCK_CACHE_SHA256=${digest}`];
     }
     const platformArgs = stagedArchive ? [
       ["OPL_CODEX_PLATFORM_VERSION", inputs.codexPlatform.version],
@@ -158,10 +171,11 @@ export function buildLocalDockerImage(image, inputs) {
       "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
       "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
       "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`,
-      ...platformArgs, "."
+      ...platformArgs, ...npmCacheArgs, "."
     ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
   } finally {
     if (stagedArchive) fs.rmSync(frozenArchive, { force: true });
+    if (stagedNpmCache) fs.rmSync(frozenNpmCache, { force: true });
     try { fs.rmdirSync(frozenDirectory); } catch { /* Preserve any unrelated file in the ignored staging directory. */ }
   }
 }

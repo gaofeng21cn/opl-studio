@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -79,19 +80,26 @@ test("the verified Codex ARM64 cache archive is staged only for its Docker build
   t.after(() => rm(bin, { recursive: true, force: true }));
   const capture = path.join(bin, "args.json");
   const archive = path.join(bin, "codex-platform.tgz");
+  const npmCacheArchive = path.join(bin, "npm-lock-cache.tar.gz");
+  const npmCacheBytes = "verified lockfile npm cache";
   await writeFile(archive, "verified archive bytes");
+  await writeFile(npmCacheArchive, npmCacheBytes);
   await writeFile(path.join(bin, "docker"), `#!/usr/bin/env node
 const fs=require("node:fs");
 const path=require("node:path");
 if (process.argv[2] !== "build") process.exit(2);
 const staged=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/codex-cli.tgz");
 if (fs.readFileSync(staged, "utf8") !== "verified archive bytes") process.exit(3);
+const npmCache=path.join(${JSON.stringify(root)}, ".opl-frozen-inputs/npm-lock-cache.tar.gz");
+if (fs.readFileSync(npmCache, "utf8") !== ${JSON.stringify(npmCacheBytes)}) process.exit(4);
 fs.writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringify(process.argv.slice(2)));
 `, { mode: 0o755 });
   const previousPath = process.env.PATH;
   const previousCapture = process.env.ARGUMENT_CAPTURE;
+  const previousNpmCache = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
   process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
   process.env.ARGUMENT_CAPTURE = capture;
+  process.env.OPL_NPM_LOCK_CACHE_ARCHIVE = npmCacheArchive;
   try {
     buildLocalDockerImage("opl-android-runtime:test", {
       appRef: "a".repeat(40),
@@ -112,12 +120,15 @@ fs.writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringify(process.argv.slice
     else process.env.PATH = previousPath;
     if (previousCapture === undefined) delete process.env.ARGUMENT_CAPTURE;
     else process.env.ARGUMENT_CAPTURE = previousCapture;
+    if (previousNpmCache === undefined) delete process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
+    else process.env.OPL_NPM_LOCK_CACHE_ARCHIVE = previousNpmCache;
   }
   const command = JSON.parse(await readFile(capture, "utf8"));
   for (const value of [
     "OPL_CODEX_PLATFORM_VERSION=0.172.0-linux-arm64",
     `OPL_CODEX_PLATFORM_SHA256=${"b".repeat(64)}`,
-    "OPL_CODEX_PLATFORM_INTEGRITY=sha512-YWJjZA=="
+    "OPL_CODEX_PLATFORM_INTEGRITY=sha512-YWJjZA==",
+    `OPL_NPM_LOCK_CACHE_SHA256=${createHash("sha256").update(npmCacheBytes).digest("hex")}`
   ]) assert.ok(command.includes(value), `missing build input ${value}`);
   await assert.rejects(() => access(path.join(root, ".opl-frozen-inputs")));
 });

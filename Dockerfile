@@ -66,7 +66,18 @@ COPY plugins ./plugins
 COPY vendor ./vendor
 COPY packages ./packages
 RUN npm install --global "bun@${OPL_BUN_VERSION}" \
-  && npm ci --ignore-scripts
+  && npm cache clean --force
+ARG OPL_NPM_LOCK_CACHE_SHA256
+RUN --mount=type=bind,target=/mnt/build-context \
+  if [ -s /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz ]; then \
+    printf '%s  %s\n' "${OPL_NPM_LOCK_CACHE_SHA256}" /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz | sha256sum --check --status \
+    && mkdir -p /tmp/opl-npm-cache \
+    && tar -xzf /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz -C /tmp/opl-npm-cache \
+    && npm ci --offline --cache=/tmp/opl-npm-cache --logs-max=0 --ignore-scripts \
+    && rm -rf /tmp/opl-npm-cache; \
+  else \
+    npm ci --ignore-scripts; \
+  fi
 COPY LICENSE ./LICENSE
 COPY contracts ./contracts
 COPY scripts ./scripts
@@ -81,8 +92,18 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY plugins ./plugins
 COPY packages ./packages
-RUN npm ci --omit=dev --ignore-scripts \
-  && npm cache clean --force
+ARG OPL_NPM_LOCK_CACHE_SHA256
+RUN --mount=type=bind,target=/mnt/build-context \
+  if [ -s /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz ]; then \
+    printf '%s  %s\n' "${OPL_NPM_LOCK_CACHE_SHA256}" /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz | sha256sum --check --status \
+    && mkdir -p /tmp/opl-npm-cache \
+    && tar -xzf /mnt/build-context/.opl-frozen-inputs/npm-lock-cache.tar.gz -C /tmp/opl-npm-cache \
+    && npm ci --offline --cache=/tmp/opl-npm-cache --logs-max=0 --omit=dev --ignore-scripts \
+    && rm -rf /tmp/opl-npm-cache; \
+  else \
+    npm ci --omit=dev --ignore-scripts \
+    && npm cache clean --force; \
+  fi
 
 FROM ${NODE_IMAGE} AS runtime
 ARG OPL_SOURCE_REVISION=local-candidate
