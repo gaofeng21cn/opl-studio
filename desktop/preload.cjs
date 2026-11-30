@@ -87,7 +87,11 @@ contextBridge.exposeInMainWorld("oplStudio", {
     disableInternet: () => invoke("disableLinkInternet"),
     reconnectInternet: () => invoke("reconnectLinkInternet"),
     createPairing: request => invoke("createLinkPairing", request),
-    revokeDevice: request => invoke("revokeLinkDevice", request)
+    revokeDevice: request => invoke("revokeLinkDevice", request),
+    setHarnesses: request => invoke("setLinkHarnesses", request),
+    setBackgroundService: request => invoke("setLinkBackgroundService", request),
+    setPreferences: request => invoke("setLinkPreferences", request),
+    openMenuBar: () => invoke("openLinkMenuBar")
   },
   platformCapabilities: {
     workspaceRootSelection: true,

@@ -162,3 +162,62 @@ test("keeps explicit opt-out after an earlier recovery and status read complete"
   expect(document.body.textContent).toContain("手机访问已关闭");
   expect(button("开启手机访问").disabled).toBe(false);
 });
+
+test("supports standalone background daemon controls, menu bar cooperation, and per-harness toggles", async () => {
+  let hostMode: "embedded" | "standalone" = "embedded";
+  let singleIcon = true;
+  let launchedMenuBar = 0;
+  let enabledHarnesses = new Set(["codex", "antigravity-desktop"]);
+  const readback = (): LinkDeviceReadback => ({
+    schema: "opl_link_studio_wire.v2",
+    host: { id: "mac", name: "Mac mini" },
+    internet: { status: "ready", enabled: true },
+    devices: [],
+    hostMode,
+    standaloneAvailable: true,
+    menuBar: { installed: true, active: hostMode === "standalone", singleIconCooperation: singleIcon },
+    account: { signedIn: true, email: "dev@medopl.com" },
+    harnesses: hostMode === "standalone" ? [
+      { id: "codex", name: "Codex", mode: "readwrite", online: enabledHarnesses.has("codex"), enabled: enabledHarnesses.has("codex") },
+      { id: "antigravity-desktop", name: "Antigravity Desktop", mode: "readonly", online: enabledHarnesses.has("antigravity-desktop"), enabled: enabledHarnesses.has("antigravity-desktop") }
+    ] : []
+  });
+  const bridge = {
+    readDevices: async () => readback(),
+    enableInternet: async () => ({ status: "ready" as const, enabled: true }),
+    disableInternet: async () => ({ status: "disabled" as const, enabled: false }),
+    reconnectInternet: async () => ({ status: "ready" as const, enabled: true }),
+    createPairing: async () => ({ schema: "opl_link_studio_wire.v2" as const, code: "c", expiresAt: new Date(Date.now() + 60_000).toISOString(), pairingURL: "opllink://pair?code=c" }),
+    revokeDevice: async () => ({ id: "", revoked: true }),
+    setBackgroundService: async ({ enabled }: { enabled: boolean }) => { hostMode = enabled ? "standalone" : "embedded"; return readback(); },
+    setPreferences: async ({ singleIconCooperation }: { singleIconCooperation?: boolean }) => {
+      if (typeof singleIconCooperation === "boolean") singleIcon = singleIconCooperation;
+      return { config: { singleIconCooperation: singleIcon } };
+    },
+    setHarnesses: async ({ harnesses }: { harnesses: string[] }) => {
+      enabledHarnesses = new Set(harnesses);
+      return { harnesses: readback().harnesses ?? [], enabledHarnesses: harnesses };
+    },
+    openMenuBar: async () => { launchedMenuBar += 1; return { launched: true }; }
+  };
+  (browser as any).oplStudio = { linkCompanion: bridge };
+  await act(async () => root.render(<LinkCompanionSection locale="zh" />));
+  const bgSwitch = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="退出 OPL App 后保持手机在线"]')!;
+  expect(bgSwitch()).not.toBeNull();
+  expect(bgSwitch().getAttribute("aria-checked")).toBe("false");
+  await act(async () => bgSwitch().click());
+  expect(hostMode).toBe("standalone");
+  expect(document.body.textContent).toContain("dev@medopl.com");
+  expect(document.body.textContent).toContain("Antigravity 桌面（只读）");
+
+  const agySwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Antigravity 桌面（只读）"]')!;
+  await act(async () => agySwitch.click());
+  expect(enabledHarnesses.has("antigravity-desktop")).toBe(false);
+
+  const iconSwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="共用单个状态栏图标"]')!;
+  await act(async () => iconSwitch.click());
+  expect(singleIcon).toBe(false);
+
+  await act(async () => button("打开菜单栏面板").click());
+  expect(launchedMenuBar).toBe(1);
+});

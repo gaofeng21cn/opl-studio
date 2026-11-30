@@ -17,6 +17,7 @@ import { activateInstalledStudioRuntime, ensureStudioDesktopRuntime, ensureDeskt
 import { captureOfficialProfileAdmission, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
 import { createShutdownController } from "./shutdown.mjs";
 import { createDesktopTray } from "./tray.mjs";
+import { createOplAppBridge } from "./opl-app-bridge.mjs";
 import { packagedPreviewPlan, runPreviewHandoff, importPendingHandoff } from "./preview-handoff-runner.mjs";
 import { commitPreparedTarget } from "./handoff-installer.mjs";
 import { atomicJson } from "./preview-handoff.mjs";
@@ -66,6 +67,7 @@ let terminalPreviewBridge = false;
 let hostCore;
 let mainWindow;
 let desktopTray;
+let oplAppBridge;
 let desktopUpdater;
 let desktopHostPromise;
 let desktopHostClosing;
@@ -97,6 +99,7 @@ configureDesktopUpdaterQualificationState({
 });
 const shutdown = createShutdownController({
   close: async () => {
+    await oplAppBridge?.close();
     desktopTray?.destroy();
     desktopTray = null;
     ipcMain.removeHandler("opl:invoke");
@@ -279,6 +282,7 @@ async function createDesktopHost(appLogDirectory) {
     beforeRestart: async ({ quitting }) => {
       const prepare = async () => {
         quittingApplication = true;
+        await oplAppBridge?.close();
         await core?.close();
         ipcMain.removeHandler("opl:invoke");
         installingUpdate = true;
@@ -634,6 +638,7 @@ app.whenReady().then(async () => {
         hostCore,
         prepareShutdown: async () => {
           quittingApplication = true;
+          await oplAppBridge?.close();
           await hostCore?.close();
           ipcMain.removeHandler("opl:invoke");
           installingUpdate = true;
@@ -717,6 +722,19 @@ app.whenReady().then(async () => {
       restart: restartApplication,
       quit: quitApplication
     });
+    if (quittingApplication) {
+      desktopTray?.destroy();
+      desktopTray = null;
+      return;
+    }
+    if (process.platform === "darwin" && desktopTray) {
+      oplAppBridge = createOplAppBridge({
+        invokeHost: async (method, payload) => (await desktopHost(appLogDirectory)).core.invoke(method, payload),
+        getWindow: () => mainWindow,
+        actions: desktopTray.actions,
+        onCooperationChanged: yieldTray => desktopTray?.setSuppressed(yieldTray)
+      });
+    }
   }).catch(() => undefined);
   app.on("activate", () => {
     if (!mainWindow || mainWindow.isDestroyed()) createWindow();

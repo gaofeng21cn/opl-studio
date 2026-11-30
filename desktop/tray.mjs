@@ -25,7 +25,7 @@ export function truncateMenuTitle(value, maxLength = MAX_RECENT_THREAD_TITLE_LEN
   return `${characters.slice(0, maxLength - 1).join("")}…`;
 }
 
-function threadId(thread) {
+export function threadId(thread) {
   for (const candidate of [thread?.id, thread?.threadId, thread?.thread_id]) {
     if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
   }
@@ -54,6 +54,18 @@ export function readProjectedRunningCount(value) {
     cursor = objectRecord(cursor.app_state);
   }
   return null;
+}
+
+export async function readDesktopTrayActivity(invokeHost) {
+  const [threadsResult, stateResult] = await Promise.allSettled([
+    invokeHost("listThreads", { archived: false, limit: 8 }),
+    invokeHost("readState", { profile: "fast" })
+  ]);
+  const recentThreads = threadsResult.status === "fulfilled" && Array.isArray(threadsResult.value?.data)
+    ? threadsResult.value.data
+    : [];
+  const projectedRunningCount = stateResult.status === "fulfilled" ? readProjectedRunningCount(stateResult.value) : null;
+  return { recentThreads, runningCount: projectedRunningCount ?? recentThreads.filter(runningThread).length };
 }
 
 export function buildDesktopTrayMenu({
@@ -150,8 +162,7 @@ export async function createDesktopTray({
   const image = nativeImage.createFromPath(iconPath);
   if (image.isEmpty?.()) throw new Error(`OPL tray icon is unavailable: ${iconPath}`);
   image.setTemplateImage?.(true);
-  const tray = new Tray(image);
-  tray.setToolTip("One Person Lab");
+  let tray = null;
   let destroyed = false;
 
   const showWindow = () => {
@@ -186,6 +197,10 @@ export async function createDesktopTray({
       sendRendererEvent("desktop/new-task", {});
     },
     openRuntime: () => navigate("runtime"),
+    openLinkSettings: () => {
+      showWindow();
+      sendRendererEvent("desktop/deep-link", { action: "navigate", params: { route: "/settings/resources" } });
+    },
     openThread: (id) => {
       showWindow();
       sendRendererEvent("desktop/open-thread", { threadId: id });
@@ -232,38 +247,53 @@ export async function createDesktopTray({
     quit
   };
 
+  let latestMenu;
   const refresh = async () => {
-    const [threadsResult, stateResult] = await Promise.allSettled([
-      invokeHost("listThreads", { archived: false, limit: 8 }),
-      invokeHost("readState", { profile: "fast" })
-    ]);
-    const recentThreads = threadsResult.status === "fulfilled" && Array.isArray(threadsResult.value?.data)
-      ? threadsResult.value.data
-      : [];
-    const projectedRunningCount = stateResult.status === "fulfilled"
-      ? readProjectedRunningCount(stateResult.value)
-      : null;
+    const mounted = tray;
+    const { recentThreads, runningCount } = await readDesktopTrayActivity(invokeHost);
     const menu = Menu.buildFromTemplate(buildDesktopTrayMenu({
-      locale,
-      recentThreads,
-      runningCount: projectedRunningCount ?? recentThreads.filter(runningThread).length,
-      actions
+      locale, recentThreads, runningCount, actions
     }));
-    if (!destroyed) tray.setContextMenu(menu);
+    if (mounted && tray === mounted && !destroyed) {
+      latestMenu = menu;
+      mounted.setContextMenu(menu);
+    }
     return menu;
   };
 
+  function mountTray() {
+    tray = new Tray(image);
+    tray.setToolTip("One Person Lab");
+    if (latestMenu) tray.setContextMenu(latestMenu);
+    tray.on("click", showWindow);
+    tray.on("right-click", () => { void refresh(); });
+  }
+
+  function unmountTray() {
+    tray?.destroy();
+    tray = null;
+  }
+
+  mountTray();
   await refresh();
-  tray.on("click", showWindow);
-  tray.on("right-click", () => { void refresh(); });
   return {
-    tray,
+    get tray() { return tray; },
     refresh,
     showWindow,
     hideWindow,
+    actions,
+    setSuppressed(suppressed) {
+      if (destroyed) return;
+      if (suppressed) unmountTray();
+      else if (!tray) {
+        mountTray();
+        return refresh();
+      }
+    },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
-      tray.destroy();
+      tray?.destroy();
     }
   };
 }

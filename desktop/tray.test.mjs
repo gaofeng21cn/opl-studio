@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
+import { chmod, lstat, mkdtemp, rm } from "node:fs/promises";
+import { createConnection, createServer } from "node:net";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
+import { createOplAppBridge } from "./opl-app-bridge.mjs";
 import {
   buildDesktopTrayMenu,
   createDesktopTray,
@@ -152,6 +157,155 @@ test("tray controller reads recent threads and routes menu actions through exist
   assert.deepEqual(windowCalls, ["dock-show", "show", "focus", "dock-show", "show", "focus"]);
   controller.destroy();
   assert.equal(controller.tray.destroyed, true);
+});
+
+test("tray suppression unmounts once and restores a refreshed menu", async () => {
+  const trays = [];
+  class FakeTray extends EventEmitter {
+    constructor() { super(); trays.push(this); }
+    setToolTip() {}
+    setContextMenu(menu) { this.menu = menu; }
+    destroy() { this.destroyCount = (this.destroyCount ?? 0) + 1; }
+  }
+  let title = "Before suppression";
+  const controller = await createDesktopTray({
+    electron: {
+      Tray: FakeTray,
+      Menu: { buildFromTemplate: template => template },
+      nativeImage: { createFromPath: () => ({}) }
+    },
+    repositoryRoot: "/workspace",
+    invokeHost: async method => method === "listThreads" ? { data: [{ id: "recent", title }] } : {},
+    enabled: true
+  });
+  const original = controller.tray;
+  assert.ok(original.menu.some(item => item.label === title));
+  controller.setSuppressed(true);
+  controller.setSuppressed(true);
+  assert.equal(original.destroyCount, 1);
+  assert.equal(controller.tray, null);
+  title = "After suppression";
+  await controller.setSuppressed(false);
+  controller.setSuppressed(false);
+  assert.equal(trays.length, 2);
+  assert.equal(controller.tray, trays[1]);
+  assert.ok(controller.tray.menu.some(item => item.label === title));
+  controller.destroy();
+  controller.destroy();
+  controller.setSuppressed(false);
+  assert.equal(trays[1].destroyCount, 1);
+  assert.equal(trays.length, 2);
+});
+
+async function waitForBridge(predicate) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await predicate()) return;
+    await delay(15);
+  }
+  assert.fail("Expected OPL App bridge state was not reached");
+}
+
+async function sendBridgeAction(path, request) {
+  const socket = createConnection({ path, signal: AbortSignal.timeout(1_000) });
+  await once(socket, "connect");
+  socket.write(JSON.stringify(request) + "\n");
+  let response = "";
+  for await (const chunk of socket) response += chunk;
+  return JSON.parse(response);
+}
+
+test("OPL App bridge dispatches tray actions, yields to Link, and recovers when the control socket closes", { skip: process.platform === "win32" }, async t => {
+  // Keep Unix paths below macOS sockaddr_un.sun_path even under a long TMPDIR.
+  const dataDir = await mkdtemp("/tmp/opl-app-");
+  const controlPath = join(dataDir, "control.sock");
+  const bridgePath = join(dataDir, "opl-app-bridge.sock");
+  const requests = [];
+  let menuBar = { active: true, singleIconCooperation: true, hidden: false };
+  const control = createServer(socket => {
+    let buffer = "";
+    socket.on("error", () => {});
+    socket.on("data", chunk => {
+      buffer += chunk;
+      if (!buffer.includes("\n")) return;
+      const request = JSON.parse(buffer);
+      requests.push(request);
+      const value = request.command === "status" ? { running: true } : { menuBar };
+      socket.end(JSON.stringify({ ok: true, value }));
+    });
+  });
+  const cooperation = [];
+  const actions = [];
+  const bridge = createOplAppBridge({
+    dataDir, pid: 1234, intervalMs: 20,
+    invokeHost: async (method, payload) => {
+      if (method === "listThreads") {
+        assert.deepEqual(payload, { archived: false, limit: 8 });
+        return { data: [{ id: "thread-1", title: "Recent", name: "Recent work", status: { type: "running" } }] };
+      }
+      assert.equal(method, "readState");
+      assert.deepEqual(payload, { profile: "fast" });
+      return { operator: { workbench: { work_item_projection_v2: { summary: { running_count: 2 } } } } };
+    },
+    getWindow: () => ({ isVisible: () => true }),
+    actions: {
+      showWindow: () => actions.push("showWindow"),
+      openThread: id => actions.push(id),
+      openLinkSettings: () => actions.push("openLinkSettings")
+    },
+    onCooperationChanged: value => cooperation.push(value)
+  });
+  t.after(async () => {
+    await bridge.close();
+    if (control.listening) await new Promise(resolve => control.close(resolve));
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  await assert.rejects(lstat(bridgePath), { code: "ENOENT" });
+  control.listen(controlPath);
+  await once(control, "listening");
+  await chmod(controlPath, 0o600);
+  await waitForBridge(() => cooperation.at(-1) === true);
+  assert.equal((await lstat(bridgePath)).mode & 0o777, 0o600);
+  assert.deepEqual(requests.find(item => item.command === "oplAppHeartbeat"), {
+    command: "oplAppHeartbeat", pid: 1234, runningCount: 2, windowVisible: true,
+    recentThreads: [{ id: "thread-1", title: "Recent", name: "Recent work", status: "running" }],
+    bridgeSocket: bridgePath
+  });
+  for (const request of [{ action: "showWindow" }, { action: "openThread", threadId: "thread-1" }, { action: "openLinkSettings" }]) {
+    assert.deepEqual(await sendBridgeAction(bridgePath, request), { ok: true, value: {} });
+  }
+  assert.equal((await sendBridgeAction(bridgePath, { action: "openThread" })).code, "invalid_opl_app_action");
+  assert.equal((await sendBridgeAction(bridgePath, { action: "constructor" })).code, "invalid_opl_app_action");
+  assert.deepEqual(actions, ["showWindow", "thread-1", "openLinkSettings"]);
+  menuBar = { ...menuBar, hidden: true };
+  await waitForBridge(() => cooperation.at(-1) === false);
+  assert.ok((await lstat(bridgePath)).isSocket());
+  menuBar = { ...menuBar, hidden: false };
+  await waitForBridge(() => cooperation.at(-1) === true);
+  await new Promise(resolve => control.close(resolve));
+  await waitForBridge(() => cooperation.length === 4);
+  assert.deepEqual(cooperation, [true, false, true, false]);
+  await waitForBridge(async () => await lstat(bridgePath).then(() => false, error => error.code === "ENOENT"));
+  control.listen(controlPath);
+  await once(control, "listening");
+  await chmod(controlPath, 0o600);
+  await waitForBridge(() => cooperation.at(-1) === true);
+  await bridge.close();
+  assert.deepEqual(requests.at(-1), { command: "oplAppDisconnect", pid: 1234 });
+  await assert.rejects(lstat(bridgePath), { code: "ENOENT" });
+});
+
+test("OPL App bridge leaves an absent Link data directory untouched", { skip: process.platform === "win32" }, async t => {
+  const parent = await mkdtemp("/tmp/opl-app-");
+  const dataDir = join(parent, "missing");
+  const bridge = createOplAppBridge({
+    env: { OPL_LINK_HOST_DATA_DIR: dataDir }, intervalMs: 10,
+    invokeHost: () => assert.fail("Offline Link must not cause Host reads"),
+    onCooperationChanged: () => assert.fail("Offline Link must not change tray ownership")
+  });
+  t.after(async () => { await bridge.close(); await rm(parent, { recursive: true, force: true }); });
+  await delay(50);
+  await bridge.close();
+  await assert.rejects(lstat(dataDir), { code: "ENOENT" });
 });
 
 test("tray checkForUpdates reports combined plugin updates, catches errors cleanly, and navigates to Software Center updates", async () => {

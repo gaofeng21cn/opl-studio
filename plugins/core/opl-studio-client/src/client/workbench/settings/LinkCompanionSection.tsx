@@ -1,8 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Smartphone, RefreshCw, X } from "lucide-react";
-import type { LinkDeviceReadback, LinkPairing } from "../../bridge/oplBridge-types-platform-events";
+import type { LinkDeviceReadback, LinkHarnessStatus, LinkPairing } from "../../bridge/oplBridge-types-platform-events";
 import { SettingRow, SettingsGroup } from "./primitives";
+
+function harnessTitle(item: LinkHarnessStatus, zh: boolean) {
+  switch (item.id) {
+    case "codex": return "Codex";
+    case "antigravity-cli": return "Antigravity CLI";
+    case "antigravity-desktop": return zh ? "Antigravity 桌面（只读）" : "Antigravity Desktop (Read-only)";
+    case "dsh": return "OPL DSH";
+    default: return item.name;
+  }
+}
+
+function harnessDetail(item: LinkHarnessStatus, zh: boolean) {
+  if (item.enabled === false) return zh ? "已关闭，不对手机暴露" : "Turned off for phone access";
+  if (item.online) return item.mode === "readonly" ? (zh ? "实时只读监控中" : "Live read-only monitoring") : (zh ? "在线，可远程继续对话" : "Online for remote actions");
+  return item.statusDetail ?? (zh ? "未检测到本机运行环境" : "Not detected on this computer");
+}
 
 function needsRecovery(internet: LinkDeviceReadback["internet"]) {
   return internet?.enabled !== false && internet?.reasonCode !== "CONNECTION_REPLACED" && (internet?.status === "error" || internet?.status === "reconnecting");
@@ -125,20 +142,32 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     clearRecoveryTimer();
     setBusy(true); setError("");
     try { await operation(); }
-    catch { setError(zh ? "操作未完成。请查看连接状态后重试。" : "Could not complete the action. Check the connection status and try again."); await refresh().catch(() => {}); }
-    finally {
+    catch (err) {
+      const code = typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code ?? "") : "";
+      if (code === "link_standalone_unavailable") {
+        setError(zh ? "尚未检测到 OPL Link 独立菜单栏程序。请先启动一次 OPL Link，或安装后再开启。" : "OPL Link standalone assistant was not found. Install or open OPL Link once to enable background access.");
+      } else {
+        setError(zh ? "操作未完成。请查看连接状态后重试。" : "Could not complete the action. Check the connection status and try again.");
+      }
+      await refresh().catch(() => {});
+    } finally {
       actionInFlight.current = false;
       setBusy(false);
       scheduleRecovery(recoveryDelay());
     }
   }
+  const standaloneActive = state?.hostMode === "standalone";
+  const showBackgroundControls = Boolean(state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
   const statusText = connectionReplaced
     ? (zh ? "电脑连接已被替换" : "This computer’s connection was replaced")
     : connection
     ? ({ disabled: zh ? "手机访问已关闭" : "Phone access is off", account_required: zh ? "请先登录 OPL 账号" : "Sign in to your OPL account", connecting: zh ? "正在连接" : "Connecting", reconnecting: zh ? "正在自动恢复" : "Automatically recovering", ready: zh ? "手机访问已就绪" : "Phone access is ready", error: zh ? "正在自动恢复" : "Automatically recovering" })[connection]
     : (zh ? "正在读取连接状态" : "Reading connection status");
-  return <SettingsGroup title="OPL Link">
-    <SettingRow label={zh ? "在 iPhone 或 iPad 上继续" : "Continue on iPhone or iPad"} detail={zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。电脑需保持联网并运行 OPL App。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Keep this computer online with OPL App running."}>
+  const primaryDetail = standaloneActive
+    ? (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。当前由独立后台托管，退出 OPL App 后手机仍可保持在线。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Managed by the standalone background host so phone access stays online after OPL App closes.")
+    : (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。电脑需保持联网并运行 OPL App。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Keep this computer online with OPL App running.");
+  return <><SettingsGroup title="OPL Link">
+    <SettingRow label={zh ? "在 iPhone 或 iPad 上继续" : "Continue on iPhone or iPad"} detail={primaryDetail}>
       {remoteEnabled ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => {
         setPairing(null);
         if (bridge.disableInternet) {
@@ -154,11 +183,28 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
           updateStatus(await bridge.enableInternet());
         })}><Smartphone size={14} aria-hidden="true" />{zh ? "开启手机访问" : "Enable phone access"}</button>}
     </SettingRow>
-    <SettingRow label={zh ? "连接状态" : "Connection status"}>
+    <SettingRow label={zh ? "连接状态" : "Connection status"} detail={standaloneActive && state?.account?.signedIn && state.account.email ? (zh ? `已绑定账号：${state.account.email}` : `Account: ${state.account.email}`) : undefined}>
       <span role="status" aria-live="polite">{statusText}</span>
       {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL 账号" : "Open OPL account"}</button> : null}
       {(connectionReplaced || needsRecovery(state?.internet)) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { recoveryAttempt.current = 0; updateStatus(await bridge.reconnectInternet()); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "立即重连" : "Reconnect now"}</button> : null}
     </SettingRow>
+    {showBackgroundControls ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用 Codex、Antigravity 与 DSH。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
+      <Switch label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} checked={standaloneActive} disabled={busy || !bridge.setBackgroundService} onChange={next => {
+        if (!bridge.setBackgroundService) return;
+        void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: next })); });
+      }} />
+    </SettingRow> : null}
+    {standaloneActive && (bridge.setPreferences || (bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active))) ? <SettingRow label={zh ? "右上角状态栏协同" : "Menu bar icon cooperation"} detail={state?.menuBar?.active ? (zh ? "已与 OPL Link 合并为单个右上角状态栏图标；关闭共用或隐藏菜单栏时将自动恢复 OPL 托盘。" : "Sharing one status bar icon with OPL Link; OPL App tray restores automatically if hidden or stopped.") : (zh ? "打开原生菜单栏助手，可直接切换开关、弹出扫码与快捷操控 OPL App。" : "Open the native menu bar assistant to toggle access, show pairing QR, or control OPL App.")}>
+      <span className="runtime-setting-control">
+        {bridge.setPreferences ? <Switch label={zh ? "共用单个状态栏图标" : "Single shared menu bar icon"} checked={state?.menuBar?.singleIconCooperation ?? true} disabled={busy} onChange={next => {
+          void run(async () => {
+            await bridge.setPreferences!({ singleIconCooperation: next });
+            await refresh();
+          });
+        }} /> : null}
+        {bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { await bridge.openMenuBar!(); await refresh(); })}>{zh ? "打开菜单栏面板" : "Open menu bar"}</button> : null}
+      </span>
+    </SettingRow> : null}
     {remoteEnabled && connection === "ready" ? <SettingRow label={zh ? "备用连接方式" : "Fallback connection"}>
       <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { const value = await bridge.createPairing(); setClock(Date.now()); setPairing(value); })}>{zh ? "生成连接码" : "Create pairing code"}</button>
     </SettingRow> : null}
@@ -177,5 +223,21 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     {state && !state.devices.length ? <p className="settings-inline-note">{zh ? "尚未连接手机或平板。" : "No phones or tablets connected."}</p> : null}
     {error ? <p className="settings-inline-note" role="alert">{error}</p> : null}
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
-  </SettingsGroup>;
+  </SettingsGroup>
+  {standaloneActive && state?.harnesses?.length ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
+    {state.harnesses.map(item => <SettingRow key={item.id} label={harnessTitle(item, zh)} detail={harnessDetail(item, zh)}>
+      <Switch label={harnessTitle(item, zh)} checked={item.enabled !== false} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
+        if (!bridge.setHarnesses) return;
+        const current = state.harnesses ?? [];
+        const nextIds = current
+          .filter(entry => entry.id === item.id ? enabled : entry.enabled !== false)
+          .map(entry => entry.id);
+        void run(async () => {
+          await bridge.setHarnesses!({ harnesses: nextIds });
+          await refresh();
+        });
+      }} />
+    </SettingRow>)}
+  </SettingsGroup> : null}
+  </>;
 }
