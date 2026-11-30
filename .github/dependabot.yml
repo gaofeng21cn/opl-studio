@@ -7,6 +7,8 @@ updates:
       day: monday
       time: "03:00"
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 5
     groups:
       github-actions:
         patterns:
@@ -20,6 +22,8 @@ updates:
       day: monday
       time: "03:00"
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 5
     groups:
       # The official DSH source/cohort requires its own compatibility review.
       dsh-runtime-cohort:
@@ -33,6 +37,11 @@ updates:
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
+      vite-toolchain:
+        applies-to: version-updates
+        patterns:
+          - "vite"
+          - "@vitejs/*"
       npm-minor-patch:
         applies-to: version-updates
         patterns:
@@ -43,6 +52,8 @@ updates:
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
+          - "vite"
+          - "@vitejs/*"
           - "typescript"
           - "@types/node"
           - "electron"
@@ -50,6 +61,10 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      - dependency-name: "vite"
+        update-types:
+          - version-update:semver-major
     # Security updates and ungrouped compiler/runtime majors remain independent.
     open-pull-requests-limit: 10
 
