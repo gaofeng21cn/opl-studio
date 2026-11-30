@@ -4,13 +4,18 @@ import test from "node:test";
 import YAML from "yaml";
 
 test("OCI carrier runs only the Node headless host with persistent non-root defaults", async () => {
-  const [dockerfile, compose, distribution, workflow, buildPlan] = await Promise.all([
+  const [dockerfile, dockerignore, compose, distribution, workflow, buildPlan] = await Promise.all([
     readFile(new URL("../../Dockerfile", import.meta.url), "utf8"),
+    readFile(new URL("../../.dockerignore", import.meta.url), "utf8"),
     readFile(new URL("../../compose.yaml", import.meta.url), "utf8"),
     readFile(new URL("../../docker-compose.distribution.yaml", import.meta.url), "utf8"),
     readFile(new URL("../../.github/workflows/additional-carrier-qualification.yml", import.meta.url), "utf8"),
     readFile(new URL("../../scripts/oci/build-plan.mjs", import.meta.url), "utf8")
   ]);
+  for (const generatedPath of [".codegraph", ".playwright-cli", "out", "packaged-runtimes", "resources"]) {
+    assert.ok(dockerignore.split(/\r?\n/).includes(generatedPath), `Docker build context must exclude ${generatedPath}`);
+  }
+  assert.ok(dockerignore.includes("!.opl-frozen-inputs/codex-cli.tgz"), "verified frozen Codex archive must remain available to the Android build stage");
   assert.match(dockerfile, /node:26-bookworm-slim@sha256:[a-f0-9]{64}/);
   const rendererBuilder = dockerfile.slice(dockerfile.indexOf("AS renderer-builder"), dockerfile.indexOf("AS production-dependencies"));
   assert.match(rendererBuilder, /COPY vendor \.\/vendor/);

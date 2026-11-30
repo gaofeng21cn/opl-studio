@@ -2,9 +2,14 @@
 .github
 .worktrees
 .codegraph
+.playwright-cli
+.fallow
+.pytest_cache
 node_modules
 dist
 out
+packaged-runtimes
+resources
 coverage
 *.log
 docs
