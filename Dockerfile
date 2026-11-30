@@ -27,9 +27,11 @@ RUN tar -xzf /tmp/opl-framework-artifact/one-person-lab-framework-*.tar.gz --str
 
 FROM ${NODE_IMAGE} AS codex-builder
 ARG OPL_CODEX_NPM_SPEC
-RUN node -e 'if (!/^@openai\/codex@\d+\.\d+\.\d+$/.test(process.argv[1])) throw new Error("App must supply the Framework-resolved exact Codex npm spec")' "${OPL_CODEX_NPM_SPEC}" \
-  && npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" \
-  && npm cache clean --force
+ARG OPL_CODEX_PACKAGE_VERSION
+RUN node -e 'if (!/^@openai\/codex@\d+\.\d+\.\d+$/.test(process.argv[1]) || !/^\d+\.\d+\.\d+$/.test(process.argv[2])) throw new Error("Missing exact Framework-resolved Codex version")' "${OPL_CODEX_NPM_SPEC}" "${OPL_CODEX_PACKAGE_VERSION}"
+RUN npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" "@openai/codex-linux-arm64@npm:@openai/codex@${OPL_CODEX_PACKAGE_VERSION}-linux-arm64"
+RUN node -e 'const fs=require("fs");const p="/opt/codex/lib/node_modules/@openai/codex-linux-arm64/package.json";if(JSON.parse(fs.readFileSync(p)).version!==process.argv[1]+"-linux-arm64")process.exit(1)' "${OPL_CODEX_PACKAGE_VERSION}" && /opt/codex/bin/codex --version
+RUN npm cache clean --force
 
 FROM source-builder-base AS app-product-profile
 ARG OPL_APP_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab-app.git
@@ -92,7 +94,8 @@ COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
 ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e
 ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000
 ARG OPL_CODEX_NPM_SPEC
-RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
+ARG OPL_CODEX_PACKAGE_VERSION
+RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
   && rm /tmp/image-manifest.mjs
 COPY --from=production-dependencies --chown=node:node /app/package.json ./package.json
 COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
@@ -132,3 +135,8 @@ ENTRYPOINT ["/usr/local/bin/opl-webui-entrypoint"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD ["node", "--input-type=module", "-e", "import { resolveWebBindAddress } from './src/host/dsh/host.mjs'; const host=resolveWebBindAddress(process.env.OPL_HEADLESS_HOST); fetch('http://'+(host.includes(':')?'['+host+']':host)+':'+process.env.OPL_HEADLESS_PORT+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 CMD ["node", "scripts/headless/run.mjs"]
+
+# Android PRoot entrypoint. Android creates private WebUI secrets in /data
+# before starting Studio, which listens only on Android loopback.
+COPY scripts/headless/android-runtime-entrypoint.sh /usr/local/bin/opl-android-studio
+RUN chmod 755 /usr/local/bin/opl-android-studio

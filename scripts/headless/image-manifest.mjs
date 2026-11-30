@@ -18,6 +18,6 @@ write('seed/metadata.json', {
   data_dir: '/data', projects_dir: '/projects', strategy: 'payload_preheated',
   components: [
     { id: 'opl_framework', version: execFileSync('/opt/opl-framework/bin/opl', ['--version'], { encoding: 'utf8' }).trim(), source: 'gaofeng21cn/one-person-lab', source_fingerprint: process.env.OPL_FRAMEWORK_REF, payload_path: '/opt/opl-framework', receipt_kind: 'embedded_runtime' },
-    { id: 'codex_cli', version: execFileSync('/opt/codex/bin/codex', ['--version'], { encoding: 'utf8' }).trim(), source: process.env.OPL_CODEX_NPM_SPEC, source_fingerprint: process.env.OPL_CODEX_NPM_SPEC, payload_path: '/opt/codex', receipt_kind: 'embedded_runtime' },
+    { id: 'codex_cli', version: process.env.OPL_CODEX_PACKAGE_VERSION, source: process.env.OPL_CODEX_NPM_SPEC, source_fingerprint: process.env.OPL_CODEX_NPM_SPEC, payload_path: '/opt/codex', receipt_kind: 'embedded_runtime' },
   ],
 });

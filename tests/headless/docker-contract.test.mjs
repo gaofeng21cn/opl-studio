@@ -24,6 +24,10 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(frameworkBuilder, /WORKDIR \/opt\/opl-framework\/runtime\s+RUN tar -xzf [^\n]+--strip-components=1/);
   assert.match(frameworkBuilder, /npm ci --omit=dev --ignore-scripts/);
   assert.match(frameworkBuilder, /npm install --global --prefix \/opt\/opl-framework --omit=dev --ignore-scripts --offline \./);
+  const codexBuilder = dockerfile.slice(dockerfile.indexOf("AS codex-builder"), dockerfile.indexOf("AS app-product-profile"));
+  assert.match(codexBuilder, /ARG OPL_CODEX_PACKAGE_VERSION/);
+  assert.match(codexBuilder, /codex-linux-arm64@npm:@openai\/codex@\$\{OPL_CODEX_PACKAGE_VERSION\}-linux-arm64/);
+  assert.match(codexBuilder, /\/opt\/codex\/bin\/codex --version/);
   const productionDependencies = dockerfile.slice(
     dockerfile.indexOf("FROM ${NODE_IMAGE} AS production-dependencies"),
     dockerfile.indexOf("FROM ${NODE_IMAGE} AS runtime")
@@ -43,6 +47,12 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(runtime, /VOLUME \["\/data", "\/projects"\]/);
   assert.match(runtime, /HEALTHCHECK[\s\S]*\/healthz/);
   assert.match(runtime, /CMD \["node", "scripts\/headless\/run\.mjs"\]/);
+  const androidEntrypoint = await readFile(new URL("../../scripts/headless/android-runtime-entrypoint.sh", import.meta.url), "utf8");
+  assert.match(androidEntrypoint, /OPL_HEADLESS_HOST:=127\.0\.0\.1/);
+  assert.match(androidEntrypoint, /OPL_WEBUI_AUTH_MODE=password/);
+  assert.match(androidEntrypoint, /OPL_WEBUI_PASSWORD_FILE/);
+  assert.match(androidEntrypoint, /OPL_WEBUI_SESSION_SECRET_FILE/);
+  assert.match(dockerfile, /COPY scripts\/headless\/android-runtime-entrypoint\.sh \/usr\/local\/bin\/opl-android-studio/);
   assert.doesNotMatch(runtime, /electron|aionui|aioncore/i);
   assert.match(compose, /127\.0\.0\.1:\$\{OPL_APP_PORT:-4178\}/);
   assert.match(compose, /opl-data:\/data/);

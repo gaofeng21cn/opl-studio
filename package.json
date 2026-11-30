@@ -301,6 +301,7 @@
     "dist:windows": "npm run build:desktop && npm run materialize:bootstrap && electron-builder --win --config electron-builder.yml --publish never",
     "dist:linux": "npm run build:desktop && npm run materialize:bootstrap && electron-builder --linux --config electron-builder.yml --publish never",
     "build:docker": "node scripts/oci/resolve-build-inputs.mjs",
+    "build:android-runtime": "node scripts/oci/build-android-runtime.mjs",
     "plan:oci:multiarch": "node scripts/oci/build-plan.mjs",
     "smoke:desktop-live": "node scripts/smoke-desktop-live.mjs",
     "smoke:preview": "node scripts/desktop/preview-smoke.mjs",

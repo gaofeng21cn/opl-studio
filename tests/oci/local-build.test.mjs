@@ -4,8 +4,33 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { resolveCodexBuildSpec } from "../../scripts/oci/resolve-build-inputs.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
+
+test("Codex build input follows the Framework resolver's nested npm platform identity", () => {
+  const resolution = {
+    schema_version: "opl.resolved-dependency-releases.v1",
+    dependencies: [{
+      dependency_id: "codex-cli",
+      platform: "linux",
+      architecture: "arm64",
+      version: "0.172.0",
+      archive_sha256: "a".repeat(64),
+      npm_integrity: "sha512-base-package-integrity",
+      install_metadata: {
+        npm: { version: "0.172.0" },
+        npm_platform: {
+          version: "0.172.0-linux-arm64",
+          tarball_sha256: "b".repeat(64),
+          npm_integrity: "sha512-platform-package-integrity"
+        }
+      }
+    }]
+  };
+  assert.equal(resolveCodexBuildSpec(resolution, "arm64"), "@openai/codex@0.172.0");
+  assert.throws(() => resolveCodexBuildSpec(resolution, "x64"));
+});
 
 test("the local Docker command passes the resolved release inputs to the builder", { skip: process.platform === "win32" }, async (t) => {
   const bin = await mkdtemp(path.join(os.tmpdir(), "opl-local-build-test-"));

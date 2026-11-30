@@ -6,6 +6,73 @@ and its Cloud handoff. The App's Studio-based Docker Stable line is separately
 owned by the [App distribution reference](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/distribution-and-install-ssot.md).
 Preview publication does not qualify that line or prove Cloud activation.
 
+## Android Local Node Runtime Input
+
+OPL Link Android consumes the Linux/ARM64 Studio root filesystem for its
+optional local Codex node. The App owns the Android product contract, the
+Android repository owns the installer, and this repository owns the runtime
+image input. An image is exported with `docker export` and `gzip` because the
+Android host supplies its own PRoot process and mounts app-private `/data` and
+`/projects` paths. The output contains no image daemon or Docker data volume.
+
+Build from a tracked-clean Studio commit with an available native ARM64
+BuildKit builder. The existing dependency resolver chooses the currently
+qualified Framework inputs, App product profile, and exact Linux/ARM64 Codex
+package before the image is built.
+
+```bash
+npm run build:android-runtime -- \
+  --output /tmp/opl-studio-android-linux-arm64.tar.gz \
+  --manifest /tmp/opl-studio-android-linux-arm64.tar.gz.json
+```
+
+The adjacent `opl_studio_android_runtime.v1` manifest records the SHA-256 and
+byte length of the exact compressed artifact, Studio/App/Framework source
+commits, resolved Codex version, and the in-rootfs entrypoint. Installers
+verify that manifest before unpacking to a new private runtime directory.
+Normal Debian filesystem symlinks such as `/bin -> usr/bin` target the guest
+root. Installer archive handling must preserve root-relative semantics and
+never follow an entry through the Android host filesystem.
+
+The publisher signs the exact UTF-8 manifest bytes, including the final LF,
+with an OpenSSH Ed25519 SSHSIG detached signature:
+
+```bash
+ssh-keygen -Y sign \
+  -f "$OPL_ANDROID_RUNTIME_SIGNING_KEY" \
+  -n opl-studio-android-runtime-v1 \
+  -O hashalg=sha512 \
+  /tmp/opl-studio-android-0.1.19-linux-arm64.tar.gz.json
+```
+
+OpenSSH writes the adjacent `.sig` file. Android pins the signing public key
+`ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmVHoVORamPHEt9wkflSyh5aY9N3SAvbQ1vPdjrMU8/`
+with fingerprint `SHA256:HqS+CoAU7Hv+cNmevMXfWoUHc86sg7hkycH0UO9JZ5M` and
+verifies the SSHSIG namespace, key, signature, and manifest bytes before
+checking the artifact SHA-256 and length. The signature authenticates the
+manifest; its SHA-256 binds the compressed rootfs.
+
+For a portable verifier fixture, `ssh-keygen -Y verify` accepts the detached
+signature when given an allowed-signers entry for identity `gaofeng21cn` and
+namespace `opl-studio-android-runtime-v1`.
+
+Each Studio runtime uses a signed Git tag named
+`android-runtime-v<studioVersion>` and a matching GitHub Release. The Release
+contains the compressed rootfs, adjacent manifest, and `.sig` file. Verify the
+annotated tag signature through GitHub's tag verification API and read back all
+three immutable asset names and bytes before sharing the download URLs. This
+runtime Release is independent of the Studio OCI Preview and desktop release
+channels.
+
+The entrypoint listens only on `127.0.0.1`. The Android app creates a random
+WebUI password and independent session-signing secret in app-private `/data`
+files before launch. WebUI password authentication stays enabled for its
+loopback Studio workbench, and the persistent signing secret keeps WebView
+sessions stable across service restarts. `/data/codex` holds the independent
+headless Codex state, while `/projects` is the only Codex workspace mount.
+Android SAF and `DocumentsProvider` remain responsible for external user-file
+access.
+
 The publication owner emits an `opl_studio_cloud_workspace_image_handoff.v1`
 receipt containing the immutable index, child identities, verification, and
 rollback input. Read that receipt and registry readback before installation.
