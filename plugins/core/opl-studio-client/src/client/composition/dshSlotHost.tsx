@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
+  bindDocumentViewport,
+  createDocumentPortal,
   createSettingsShellStore,
   createSlotRenderer,
+  type HostObservable,
   IconAlarmClockOutlineRegular,
   IconAppsAddOutlineRegular,
+  isMobileDevice,
   SlotRegistry
 } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
 import type { Context } from "@deepseek-ai/cordis";
@@ -67,6 +71,7 @@ import {
   QueueDockSlot
 } from "./slotHost/composerSlots";
 import {
+  fallbackDocumentPortal,
   SlotCoreContext,
   ClientContext,
   useStudio
@@ -158,6 +163,42 @@ export class OplStudioDshSlotHost {
     this.threadScope = new CodexThreadScope(ctx);
     this.core.installScope("session", this.threadScope);
     this.core.install(createSlotRenderer());
+    const mediaSources = new Map<string, HostObservable<boolean>>();
+    const mediaQuery = (query: string): HostObservable<boolean> => {
+      let source = mediaSources.get(query);
+      if (source === undefined) {
+        const list = typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia(query)
+          : undefined;
+        source = list
+          ? {
+              getSnapshot: () => list.matches,
+              subscribe: (listener) => {
+                list.addEventListener("change", listener);
+                return () => { list.removeEventListener("change", listener); };
+              }
+            }
+          : {
+              getSnapshot: () => false,
+              subscribe: () => () => {}
+            };
+        mediaSources.set(query, source);
+      }
+      return source;
+    };
+    const Portal = typeof document !== "undefined" ? createDocumentPortal(document) : fallbackDocumentPortal;
+    const useDocumentViewport = typeof document !== "undefined"
+      ? bindDocumentViewport(document)
+      : () => ({ width: 1280, height: 800 });
+    const mobile = typeof window !== "undefined" ? isMobileDevice() : false;
+    this.core.provideRoot({
+      keyedHooks: { mediaQuery },
+      props: {
+        useDocumentPortal: () => Portal,
+        useDocumentViewport,
+        useMobile: () => mobile,
+      }
+    });
     ctx.effect(() => this.core.onEntryError((key, entry, error) => console.error("OPL Studio UI slot failed", { slot: key, registrant: entry.registrant, error })));
     this.registerStaticSlots();
     installIconSprite(ctx, undefined);

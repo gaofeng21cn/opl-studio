@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Input, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { readShortcuts, resetShortcuts, shortcutFromEvent, writeShortcut, type ShortcutAction } from '../shortcuts';
 import { SettingRow, SettingsGroup } from './primitives';
 export function ShortcutSettings({ zh }: { zh: boolean }) {

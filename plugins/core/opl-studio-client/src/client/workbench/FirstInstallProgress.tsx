@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, DisclosureRow, StateDot, Tag, IconDownloadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, DisclosureRow, StateDot, Tag, IconDownloadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { PackageOperation } from './packageOperations';
 import { formatBytes } from './settings/presentation';
 import { packageStagePresentation } from './packageOperations';

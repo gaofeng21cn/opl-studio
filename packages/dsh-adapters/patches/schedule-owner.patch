@@ -1,12 +1,18 @@
 --- a/packages/client/ui-schedule/src/client/TaskDetail.tsx
 +++ b/packages/client/ui-schedule/src/client/TaskDetail.tsx
-@@ -43,3 +43,3 @@
+@@ -41,7 +41,7 @@
+    * @param request - task, change, and the `updatedAt` value that the change started from.
+    * @returns `saved`, or the localized reason the edit did not take effect.
     */
 -  readonly edit: (request: ScheduleEditRequest) => Promise<'saved' | { readonly failed: HostEditFailure }>
 +  readonly edit: (request: ScheduleEditRequest, ownerValues?: Readonly<Record<string, unknown>>) => Promise<'saved' | { readonly failed: HostEditFailure }>
    /**
-@@ -57,4 +57,20 @@
-
+    * Queue one run now and refresh the catalog after the Host answers.
+    * @param id - task to run.
+@@ -55,8 +55,24 @@
+ /** The two views of one task's detail: its rule, or its saved delivery records. */
+ export type TaskDetailTab = 'rule' | 'records'
+ 
 +/** Optional owner extension while the upstream task view assumes the Schedule service. */
 +export interface TaskOwnerView {
 +  readonly values: (task: ScheduleCatalogEntry | undefined) => Readonly<Record<string, unknown>>
@@ -26,19 +32,30 @@
  export interface TaskDetailInjected extends DeliveryHistoryInjected {
 +  readonly ownerView?: TaskOwnerView
    /** Host-owned edit, run, and new-Session interval actions. */
-@@ -124,3 +140,3 @@
+   readonly hostActions: HostTaskActions
+   /**
+@@ -122,7 +138,7 @@
+ } | {
+   readonly task?: undefined
    readonly authoritative?: never
 -  readonly onCreateTask: (request: ScheduleCreateRequest) => Promise<TaskCreateOutcome>
 +  readonly onCreateTask: (request: ScheduleCreateRequest, ownerValues?: Readonly<Record<string, unknown>>) => Promise<TaskCreateOutcome>
    readonly onCreated: (task: ScheduleCatalogEntry) => void
-@@ -205,3 +221,5 @@
+ })
+ 
+@@ -203,18 +219,21 @@
+   const initial = stored?.initial ?? seed
+   const changes = useMemo(() => stored?.base === undefined ? undefined : taskDraftPatch(stored.draft, stored.base),
      [stored?.draft, stored?.base])
 -  const storedDirty = changes !== undefined && Object.keys(changes).length > 0
 +  const ownerDirty = stored !== undefined && props.ownerView !== undefined
 +    && JSON.stringify(stored.draft.ownerValues) !== JSON.stringify(props.ownerView.values(stored.base))
 +  const storedDirty = changes !== undefined && Object.keys(changes).length > 0 || ownerDirty
    const cached = stored?.base !== undefined && !storedDirty && !stored.pending && stored.failure === undefined
-@@ -212,7 +230,8 @@
+     && stored.base.updatedAt !== task?.updatedAt ? undefined : stored
+   const base = cached?.base ?? task
+   const input = cached?.draft ?? (task === undefined ? initial : taskDraft(task))
+   const projects = projectChoices(workspaces.items, t('host.defaultProject'))
    // Until a directory is chosen, a new form follows the Workspace list as it arrives.
 -  const draft = task === undefined && input.cwd === '' ? { ...input, cwd: projects.defaultCwd } : input
 +  const projectDraft = task === undefined && input.cwd === '' ? { ...input, cwd: projects.defaultCwd } : input
@@ -50,7 +67,11 @@
 +  const issue = dirty ? taskDraftIssue(draft, changes, props.ownerView?.titleMaxLength) : undefined
 +  const valid = issue === undefined && (props.ownerView?.validate(draft.ownerValues ?? {}) ?? true)
    const [actionPending, setPending] = useState<'toggle' | 'run' | 'delete' | null>(null)
-@@ -276,5 +295,5 @@
+   const [actionFailure, setFailure] = useState<HostEditFailure | HostRunFailure | null>(null)
+   const saving = cached?.pending === true
+@@ -274,9 +293,9 @@
+     const existingBase = base as ScheduleCatalogEntry
+     const outcome = task === undefined
        ? await props.onCreateTask({ title: draft.title.trim(), prompt: draft.prompt.trim(),
 -        timing: timingFromDraft(draft, true), target: draftTarget(draft) })
 -      : await hostActions.edit({ id: task.id, action: 'update', patch: taskDraftPatch(draft, existingBase, true),
@@ -59,7 +80,11 @@
 +      : await hostActions.edit({ id: task.id, action: 'update', patch: { ...taskDraftPatch(draft, existingBase, true), ...(changes?.timing === undefined ? {} : { timing: props.ownerView?.timing(draft) ?? timingFromDraft(draft, true) }) },
 +        expectedUpdatedAt: existingBase.updatedAt ?? null }, draft.ownerValues)
      if (outcome === 'saved' || 'created' in outcome) {
-@@ -391,4 +410,6 @@
+       props.actions.clearDraft(key)
+       if (mounted.current && outcome !== 'saved') props.onCreated?.(outcome.created)
+@@ -389,16 +408,18 @@
+             : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
+           <TaskEditorFields draft={draft} onChange={setDraft}
              disabled={pending || executionActive || deletingTask} held={actionHold}
 -            projects={projects} original={base} t={t} />
 -          {draft.target === 'new'
@@ -68,7 +93,8 @@
 +            onChange: ownerValues => setDraft({ ...draft, ownerValues }) })}
 +          {draft.target === 'new' && props.ownerView === undefined
              && <NewSessionLimit load={hostActions.loadNewSessionInterval} t={t} />}
-@@ -397,6 +418,6 @@
+           {failure === null && issue !== undefined && issue !== 'incomplete'
+             && <p className={css.saveFailure} role="status">{t(issue)}</p>}
          </>}
 -        {tab === 'records' && task !== undefined && <DeliveryHistory id={task.id} latestMessageId={task.lastDelivery?.messageId}
 +        {tab === 'records' && task !== undefined && (props.ownerView !== undefined ? props.ownerView.renderHistory(task) : <DeliveryHistory id={task.id} latestMessageId={task.lastDelivery?.messageId}
@@ -77,14 +103,22 @@
 -          availableSessionIds={sessions.ids.filter(value => sessionLinkState(value, sessions, workspaces) === 'available')} t={t} />}
 +          availableSessionIds={sessions.ids.filter(value => sessionLinkState(value, sessions, workspaces) === 'available')} t={t} />)}
        </div>
+       {task !== undefined && (task.target.kind !== 'new' || linkedId !== undefined) && <footer className={css.hostSessionFooter}>
+         <span>{t(task.target.kind === 'new' ? 'host.latestConversation' : 'detail.session')}</span>
 --- a/packages/client/ui-schedule/src/client/TaskEditorFields.tsx
 +++ b/packages/client/ui-schedule/src/client/TaskEditorFields.tsx
-@@ -30,2 +30,4 @@
+@@ -28,6 +28,8 @@
+   readonly target: 'session' | 'new_once' | 'new'
+   readonly sessionId: string
    readonly cwd: string
 +  /** Optional view-owned values; never interpreted by the Schedule service. */
 +  readonly ownerValues?: Readonly<Record<string, unknown>>
  }
-@@ -67,5 +69,5 @@
+ 
+ /** Registered Workspaces offered as the directory of a created Session. */
+@@ -65,9 +67,9 @@
+  * @param changes - Existing task patch; omitted validates a new timing as well.
+  * @returns First correction key, `incomplete` for missing required fields, or undefined when valid.
   */
 -export function taskDraftIssue(draft: TaskEditorDraft, changes?: SchedulePatch): TaskManagerKey | 'incomplete' | undefined {
 +export function taskDraftIssue(draft: TaskEditorDraft, changes?: SchedulePatch, titleMaxLength = 120): TaskManagerKey | 'incomplete' | undefined {
@@ -92,16 +126,28 @@
 -  if (draft.title.trim().length > 120) return 'rule.invalidTitle'
 +  if (draft.title.trim().length > titleMaxLength) return 'rule.invalidTitle'
    if (draft.frequency !== 'once' && draft.frequency !== 'advanced'
-@@ -109,2 +111,3 @@
+     && (!/^[1-9]\d*$/.test(draft.interval) || !Number.isSafeInteger(Number(draft.interval)))) return 'rule.invalidInterval'
+   if (draft.frequency === 'weekly' && draft.weekdays.length === 0) return 'rule.requiredWeekday'
+@@ -107,6 +109,7 @@
+     title: changes.title === undefined ? latestTitle : title,
+     prompt: changes.prompt === undefined ? latestPrompt : prompt,
      ...(changes.target === undefined ? { target: latestTarget, sessionId: latestSessionId, cwd: latestCwd } : { target, sessionId, cwd }),
 +    ...(draft.ownerValues === undefined ? {} : { ownerValues: draft.ownerValues }),
    }
-@@ -128,3 +131,3 @@
+ }
+ 
+@@ -126,7 +129,7 @@
+  * @param props.disabled - whether the fields reject input.
+  * @param props.held - whether a disabled state keeps the enabled look because it lasts only one brief request.
   */
 -export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, t }: {
 +export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, t, policy }: {
    readonly draft: TaskEditorDraft
-@@ -136,2 +139,10 @@
+   readonly onChange: (draft: TaskEditorDraft) => void
+   readonly projects: ProjectChoices
+@@ -134,6 +137,14 @@
+   readonly held: boolean
+   readonly original?: ScheduleCatalogEntry | undefined
    readonly t: PropsLocale<'schedule.manager'>['t']
 +  readonly policy?: {
 +    readonly targets?: readonly TaskEditorDraft['target'][]
@@ -112,14 +158,22 @@
 +    readonly minutePrecisionRecurrence?: boolean
 +  }
  }): ReactNode {
-@@ -157,4 +168,4 @@
+   const [dateOpen, setDateOpen] = useState(false)
+   const [clockOpen, setClockOpen] = useState(false)
+@@ -155,8 +166,8 @@
+     { id: 'daily', label: t('rule.daily') }, { id: 'hourly', label: t('rule.everyHours') },
+     { id: 'minutely', label: t('rule.everyMinutes') }, { id: 'monthly', label: t('host.frequency.monthly') },
      { id: 'once', label: t('rule.once') }, { id: 'advanced', label: t('host.frequency.advanced') },
 -  ]
 -  const frequencyValue = weekdays ? 'weekdays' : draft.frequency
 +  ].filter(item => policy?.frequencies === undefined || policy.frequencies.includes(item.id))
 +  const frequencyValue = weekdays && frequencyItems.some(item => item.id === 'weekdays') ? 'weekdays' : draft.frequency
    // The directory line tells which folder a Workspace title such as Default workspace stands for.
-@@ -170,6 +181,6 @@
+   const workspaceItems = projects.items.map(choice => ({
+     id: choice.value, label: <span className={css.workspaceMenuItem}><span>{choice.label}</span>
+@@ -168,10 +179,10 @@
+     if (dateOpen) { setDateOpen(false); dateAnchor.current?.focus() }
+     else { setClockOpen(false); clockAnchor.current?.focus() }
    }}>
 -    <label className={css.editorField}>{t('detail.name')}<Input value={draft.title} maxLength={120} aria-required placeholder={t('detail.namePlaceholder')}
 +    <label className={css.editorField}>{t('detail.name')}<Input value={draft.title} maxLength={policy?.titleMaxLength ?? 120} aria-required placeholder={t('detail.namePlaceholder')}
@@ -128,12 +182,16 @@
 -      value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
 +      maxLength={policy?.promptMaxLength} value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
      <div className={css.ruleRows}>
-@@ -182,3 +193,3 @@
+       <RuleSelectRow label={t('host.target')} value={draft.target} current={targetLabel(draft.target)} disabled={disabled}
+         listClassName={css.targetMenu} items={[
+@@ -180,23 +191,26 @@
+             id: value, label: <span className={css.targetMenuItem}><span>{targetLabel(value)}</span>
+               <span className={css.targetMenuDescription}>{t(value === 'new_once' ? 'host.targetNewOnceHelp' : 'host.targetNewHelp')}</span></span>,
            })),
 -        ]}
 +        ].filter(item => policy?.targets === undefined || policy.targets.includes(item.id as TaskEditorDraft['target']))}
          onChange={(value) => { change({ target: value as TaskEditorDraft['target'],
-@@ -186,6 +197,8 @@
+           sessionId: value === 'session' ? currentSessionId : draft.sessionId,
            cwd: value === 'session' ? '' : draft.target === 'session' ? projects.defaultCwd : draft.cwd }) }} />
 -      {draft.target !== 'session' && <RuleSelectRow label={t('host.project')} value={draft.cwd} disabled={disabled}
 +      {draft.target !== 'session' && (policy?.cwdInput === true ? <label className={css.editorField}>{t('host.project')}
@@ -144,7 +202,7 @@
 -          : workspaceItems} onChange={(cwd) => { change({ cwd }) }} />}
 +          : workspaceItems} onChange={(cwd) => { change({ cwd }) }} />)}
      </div>
-@@ -193,8 +206,9 @@
+     <section className={css.editorField} aria-label={t('rule.title')}><h3>{t('rule.title')}</h3><div className={css.ruleRows}>
        <RuleSelectRow label={t('rule.repeat')} value={frequencyValue} disabled={disabled} items={frequencyItems}
 -        current={(frequencyItems.find(item => item.id === frequencyValue) as { label: string }).label} onChange={(value) => {
 +        current={frequencyItems.find(item => item.id === frequencyValue)?.label ?? frequencyValue} onChange={(value) => {
@@ -156,19 +214,31 @@
 -      {draft.frequency !== 'once' && draft.frequency !== 'advanced' && <div className={css.ruleRow}>
 +      {draft.frequency !== 'once' && draft.frequency !== 'advanced' && (policy?.frequencies === undefined || draft.frequency === 'minutely' || draft.frequency === 'hourly') && <div className={css.ruleRow}>
          <label className={css.ruleLabel} htmlFor={rowId('interval')}>{t('host.interval')}</label>
-@@ -231,3 +245,4 @@
+         <RuleStepper id={rowId('interval')} min={1} max={Number.MAX_SAFE_INTEGER} value={Number(draft.interval)} disabled={disabled}
+           increaseLabel={t('timing.intervalIncrease')} decreaseLabel={t('timing.intervalDecrease')}
+@@ -229,7 +243,8 @@
+           aria-haspopup="dialog" aria-expanded={clockOpen} onClick={() => { setClockOpen(true) }}>
+           <span>{clock}</span><IconClockOutlineRegular className={css.pickerIcon} />
          </button>
 -        <ClockPicker open={clockOpen && !disabled} anchorRef={clockAnchor} anchorName={clockAnchorName} value={clock} seconds={draft.frequency !== 'daily'}
 +        <ClockPicker open={clockOpen && !disabled} anchorRef={clockAnchor} anchorName={clockAnchorName} value={clock}
 +          seconds={draft.frequency !== 'daily' && (policy?.minutePrecisionRecurrence !== true || draft.frequency === 'once')}
            onPick={(time) => { change(draft.frequency === 'daily' ? { dailyTime: time.slice(0, 5) }
+             : { start: `${draft.start.slice(0, 10)}T${time}` }) }} onClose={() => { setClockOpen(false) }} t={t} />
+       </div>}
 --- a/packages/client/ui-schedule/src/client/TaskManagerPage.tsx
 +++ b/packages/client/ui-schedule/src/client/TaskManagerPage.tsx
-@@ -9,2 +9,3 @@
- import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+@@ -7,6 +7,7 @@
+   Input, Menu, MenuItemButton, Modal, ReferenceIconRegular, Tooltip,
+ } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 +import type { ReactNode } from 'react'
  import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-@@ -25,2 +26,8 @@
+ import type { ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest } from '@deepseek-ai/dsh-schedule/client'
+ import type { TaskCreateOutcome } from './TaskDetail.tsx'
+@@ -25,6 +26,12 @@
+ 
+ /** Injected catalog and task actions for the management page. */
  export interface TaskManagerInjected extends TaskDetailInjected {
 +  /** Owner may expose manual creation only when a session has no schedule tool. */
 +  readonly manualCreateOnly?: boolean
@@ -177,7 +247,11 @@
 +  /** Owner-specific execution history that does not claim Schedule deliveries. */
 +  readonly catalogFooter?: ReactNode
    /** Host task catalog with its query and deletion state. */
-@@ -41,5 +48,5 @@
+   readonly hooks: { readonly catalog: HostObservable<CatalogSnapshot<ScheduleCatalogEntry>> }
+   /**
+@@ -47,9 +54,9 @@
+    * notice, which is the only place the result is stated.
+    * @returns resolution after the outcome is reported.
     */
 -  readonly onClearEnded: () => Promise<void>
 +  readonly onClearEnded?: () => Promise<void>
@@ -185,12 +259,20 @@
 -  readonly onCreateTask: (request: ScheduleCreateRequest) => Promise<TaskCreateOutcome>
 +  readonly onCreateTask: (request: ScheduleCreateRequest, ownerValues?: Readonly<Record<string, unknown>>) => Promise<TaskCreateOutcome>
  }
-@@ -169,3 +176,3 @@
+ 
+ /** Root-scoped task catalog props derived from the framework and injected actions. */
+@@ -173,7 +180,7 @@
+   const confirmClearEnded = (): void => {
+     // The confirmation button stays focusable while the removal runs, so a
      // second press has to be ignored here instead of by `disabled`.
 -    if (clearing) return
 +    if (clearing || onClearEnded === undefined) return
      setClearing(true)
-@@ -203,5 +210,5 @@
+     void onClearEnded().finally(() => {
+       clearSettled.current = true
+@@ -207,9 +214,9 @@
+               <h1 ref={headingRef} tabIndex={-1}>{t('title')}</h1>
+               <div className={css.creationActions}>
                  <span className={css.createGroup} role="group" aria-label={t('host.create')}>
 -                  <Button variant="primary" size="sm" className={clsx(css.headerAction, css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
 -                    onClick={onNewTask}>{t('new.action')}</Button>
@@ -199,17 +281,31 @@
 +                    onClick={(event) => { if (props.manualCreateOnly) createManually(event.currentTarget); else onNewTask() }}>{t('new.action')}</Button>
 +                  {!props.manualCreateOnly && <Menu open={createMenuOpen} onClose={() => { setCreateMenuOpen(false) }} align="end" portal autoFocus
                      listClassName={css.createMenu}
-@@ -217,3 +224,3 @@
+                     anchor={<Button ref={createTriggerRef} variant="primary" size="sm" className={css.createMore} aria-label={t('host.createMethod')}
+                       aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => { setCreateMenuOpen(value => !value) }}>
+@@ -221,7 +228,7 @@
+                       onSelect={() => { setCreateMenuOpen(false); createManually(createTriggerRef.current) }}>
+                       {t('host.manualCreate')}
                      </MenuItemButton>
 -                  </Menu>
 +                  </Menu>}
                  </span>
-@@ -250,3 +257,3 @@
+               </div>
+             </div>
+@@ -254,7 +261,7 @@
+                   <IconCloseOutlineRegular />
+                 </Button>}
                </div>
 -              {statusFilter !== 'active' && endedCount > 0 && <Menu
 +              {onClearEnded !== undefined && props.allowClearEnded !== false && statusFilter !== 'active' && endedCount > 0 && <Menu
                  open={clearMenu}
-@@ -333,2 +340,3 @@
+                 onClose={() => { setClearMenu(false) }}
+                 align="end"
+@@ -338,6 +345,7 @@
+                 })}
+               </ul>
              </div>
 +            {props.catalogFooter}
            </div>
+         </div>
+       </div>

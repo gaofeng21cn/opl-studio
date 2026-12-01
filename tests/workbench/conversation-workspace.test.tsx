@@ -18,13 +18,13 @@ const sourceSection = (source: string, start: string, end: string) => source.sli
 
 test("native directory picking is a direct pinned cohort dependency", () => {
   // Given the Workspace picker composition and its DSH package binding.
-  const dependency = "@deepseek-ai/dsh-client-ui-directory-picker-native";
-  const version = "0.2.3-alpha.2";
-  const spec = `${dependency}@${version}`;
   const pkg = JSON.parse(readSource("package.json"));
   const lock = JSON.parse(readSource("package-lock.json"));
   const sourceManifest = JSON.parse(readSource("packages/dsh-adapters/deepseekHarnessSourceManifest.json"));
   const evidence = JSON.parse(readSource("src/candidateContractEvidence.json"));
+  const dependency = "@deepseek-ai/dsh-client-ui-directory-picker-native";
+  const version = sourceManifest.upstream.source_package_version;
+  const spec = `${dependency}@${version}`;
 
   // When every packaging owner is inspected.
   // Then the picker is declared directly rather than reached through a transitive install.

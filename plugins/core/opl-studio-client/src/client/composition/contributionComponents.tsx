@@ -1,4 +1,4 @@
-import { Button, Input, Pill, StateDot, Tooltip, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Input, Pill, StateDot, Tooltip, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { PluginErrorBoundary } from "@gaofeng21cn/opl-dsh-adapters/ui-kit";
 import { Boxes, Check, Link2, Pencil, Play, QrCode, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";

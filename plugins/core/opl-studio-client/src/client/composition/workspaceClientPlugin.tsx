@@ -2,7 +2,7 @@ import { useMcpAppsClient } from "./mcpAppsClient";
 import { useEffect, useState, type ReactNode } from "react";
 import { Boxes, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { diffLines } from "diff";
-import type { SlotCore } from "@deepseek-ai/dsh-client-ui-slots";
+import type { SlotCore } from "@deepseek-ai/dsh-client-ui-slots/client";
 import type { OplStudioSurface } from "./oplStudioSurface";
 import { contributionLabel, type OplContributionActionOutcome, type OplContributionSlotOwner, type OplUiContribution, type OplUiContributionCommand } from "./contributionProjection";
 import { declaredItemActions, itemIdentity, itemSummary, itemTitle, parseWorkspaceInput, record, type WorkspaceCollection, type WorkspaceCommandInput, type WorkspaceField } from "./workspaceViewModel";

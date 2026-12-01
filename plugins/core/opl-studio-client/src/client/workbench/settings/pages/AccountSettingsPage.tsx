@@ -1,4 +1,4 @@
-import { SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
+import { SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { AlertCircle, Download, LoaderCircle, LogIn, RotateCcw, Save } from "lucide-react";
 
 import { formatNumber, formatAmount, formatDate, gatewayAccountInitials } from "../presentation";

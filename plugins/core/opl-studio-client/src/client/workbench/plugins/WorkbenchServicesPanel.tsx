@@ -1,5 +1,5 @@
 import "./WorkbenchServicesPanel.css";
-import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsActionRequest } from '../settingsActions';
 import { TaskManagerPage, createEditorStore, scheduleManagerEn, scheduleManagerZh } from '../../integrations/deepseek-harness/scheduleComponents.mjs';

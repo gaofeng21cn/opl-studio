@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Switch } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { Smartphone, RefreshCw, X } from "lucide-react";
 import type { LinkDeviceReadback, LinkHarnessStatus, LinkPairing } from "../../bridge/oplBridge-types-platform-events";
 import { SettingRow, SettingsGroup } from "./primitives";

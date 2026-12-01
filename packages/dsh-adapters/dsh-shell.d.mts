@@ -4,6 +4,8 @@ export { SlotRegistry } from "../../vendor/deepseek-harness/packages/client/ui-r
 export type { UiRendererService } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/index.ts";
 export { createSlotRenderer } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx";
 export { bindSnapshotSelector } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/bind.ts";
+export { createDocumentPortal, type DocumentPortalProps } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/document-portal.tsx";
+export { bindDocumentViewport, type DocumentViewport } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/document-viewport.ts";
 
 export { createNavigationStore } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/navigation-store.ts";
 export { createPluginHeaderRef } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/header-scroll.ts";
@@ -23,7 +25,7 @@ export type {
   SlotScopeAdapter,
   StandardSourceBinding,
   StoreInstanceLike
-} from "@deepseek-ai/dsh-client-ui-slots";
+} from "@deepseek-ai/dsh-client-ui-slots/client";
 
 export const PanelIcon: ComponentType<Record<string, any>>;
 export const HeaderLeadingControls: ComponentType<Record<string, any>>;
@@ -62,5 +64,6 @@ export {
   IconAppsAddOutlineRegular,
   IconGaugeOutlineRegular,
   IconPinOutlineRegular,
+  isMobileDevice,
   MenuItemButton
-} from "@deepseek-ai/dsh-client-ui-primitives";
+} from "@deepseek-ai/dsh-client-ui-primitives/client";

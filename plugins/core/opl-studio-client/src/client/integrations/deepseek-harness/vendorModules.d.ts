@@ -1,6 +1,6 @@
 declare module "@opl-vendor/dsh-app-frame" {
   import type { ReactNode } from "react";
-  import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-ui-slots";
+  import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-ui-slots/client";
   // Studio supplies the presentation face consumed by AppFrame, while its
   // Session and panel owners remain Codex/App. Keep required injected hooks
   // explicit so a DSH upgrade cannot silently mount an undefined callback.
@@ -81,7 +81,7 @@ declare module "@opl-vendor/dsh-settings-root" {
 
 declare module "@opl-vendor/dsh-workspace-browser" {
   import type { ReactNode } from "react";
-  import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-ui-slots";
+  import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-ui-slots/client";
   export interface StudioWorkspaceBrowserProps {
     useRemoteAccess(action: string): boolean;
     useSessionAccess(sessionId: string, action: string): boolean;
@@ -113,7 +113,7 @@ declare module "@opl-vendor/dsh-session-node" {
   export const SessionNodeItem: (props: {
     useSessionAccess(sessionId: string, action: string): boolean;
     useContextMenu(): import("./studioMenus.mjs").ContextMenuBindings;
-    useContextMenuTarget: import("@deepseek-ai/dsh-client-ui-slots").SnapshotSelectorHook<import("./studioMenus.mjs").ContextMenuTarget | null>;
+    useContextMenuTarget: import("@deepseek-ai/dsh-client-ui-slots/client").SnapshotSelectorHook<import("./studioMenus.mjs").ContextMenuTarget | null>;
     openSessionMenu(sessionId: string, title: string, point: { x: number; y: number }, mode?: "toggle"): void;
     onRenameRequest(sessionId: string, title: string): void;
     [prop: string]: unknown;
@@ -133,7 +133,7 @@ declare module "@deepseek-ai/dsh-client-runtime/client" {
     ActionsDecl,
     StoreHandle,
     StoreSpec
-  } from "@deepseek-ai/dsh-client-ui-slots";
+  } from "@deepseek-ai/dsh-client-ui-slots/client";
 
   export type EngineStoreHandle<T, A extends ActionsDecl<T>> = StoreHandle<T, A>;
   export function defineStore<T, A extends ActionsDecl<T>>(spec: StoreSpec<T, A>): StoreHandle<T, A>;

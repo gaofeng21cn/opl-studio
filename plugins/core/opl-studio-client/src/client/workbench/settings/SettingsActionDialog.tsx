@@ -2,7 +2,7 @@ import { PackageDownloadPreview } from '../PackageInstallationProgress';
 import { packageActionVerb, type PackageDisplayInfo } from '../packageOperations';
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { Wrench, LoaderCircle } from "lucide-react";
 import { trapDialogFocus, formatStatus, formatBytes } from "./presentation";
 import type { SettingsPanelProps } from "./types";

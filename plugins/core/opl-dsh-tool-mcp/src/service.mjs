@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { projectToolSchema } from "@deepseek-ai/dsh-tools";
 import pluginPackage from "../package.json" with { type: "json" };
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -186,7 +187,7 @@ export class DshToolMcp {
       }
     };
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: this.tools.schemas().map(mcpToolSchema)
+      tools: this.tools.getAll().map((definition) => mcpToolSchema(projectToolSchema(definition, false)))
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const callId = `mcp:${extra.sessionId ?? "initializing"}:${String(extra.requestId)}`;

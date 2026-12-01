@@ -1,4 +1,4 @@
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import { ArrowRight, Download, Check, CircleAlert, Clock3, X } from 'lucide-react';
 import type { SettingsActionRequest } from './settingsActions';
 import type { DshPluginActivityRecord } from '@gaofeng21cn/opl-host-contracts';

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
-import { Button, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { createVoiceInputController, voiceRecognitionProvider, type VoiceInputState } from "../composition/voiceInputModel";
 
 export { voiceRecognitionProvider } from "../composition/voiceInputModel";

@@ -46,7 +46,7 @@ test("settings confirmation dialog layers above the settings modal", () => {
     "vendor/deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
   );
   const modalCss = read(
-    "vendor/deepseek-harness/packages/client/ui-primitives/src/Modal.module.css",
+    "vendor/deepseek-harness/packages/client/ui-primitives/src/client/Modal.module.css",
   );
 
   const confirmationZ = zIndexOf(styles, ".settings-action-dialog-backdrop");

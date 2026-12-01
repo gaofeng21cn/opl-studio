@@ -2,9 +2,10 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
-      "ES2022",
+      "ES2024",
       "DOM",
-      "DOM.Iterable"
+      "DOM.Iterable",
+      "ESNext.Disposable"
     ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -44,12 +45,6 @@
       ],
       "@opl-vendor/dsh-model-select": [
         "./vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx"
-      ],
-      "@deepseek-ai/dsh-client-ui-primitives": [
-        "./vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts"
-      ],
-      "@deepseek-ai/dsh-client-ui-slots": [
-        "./vendor/deepseek-harness/packages/client/ui-slots/src/index.ts"
       ],
       "@deepseek-ai/dsh-client-ui-plugin-manager/client": [
         "./vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx"
@@ -92,6 +87,12 @@
       ],
       "@deepseek-ai/dsh-util-workspace-path": [
         "./vendor/deepseek-harness/packages/util/workspace-path/src/index.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-primitives/client": [
+        "./vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-slots/client": [
+        "./vendor/deepseek-harness/packages/client/ui-slots/src/client/index.ts"
       ]
     },
     "jsx": "react-jsx",

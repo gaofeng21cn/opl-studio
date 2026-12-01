@@ -94,7 +94,7 @@ const contributionProjection = [
   "remoteCompanionAccessProjection.ts",
   "contributionWireValues.ts"
 ].map(file => read(`plugins/core/opl-studio-client/src/client/composition/${file}`)).join("\n");
-const primitiveIndex = read("vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts");
+const primitiveIndex = read("vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts");
 const scopedSlots = read("vendor/deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx");
 const runtimeShim = read("plugins/core/opl-studio-client/src/client/integrations/deepseek-harness/runtimeShim.ts");
 const rendererBuild = read("scripts/vite-build-renderer-entry.mjs");
@@ -220,7 +220,7 @@ test("Studio exposes one App-owned application management surface", () => {
   assert.match(applicationManagementPage, /KnowledgeSourcesSection/);
   assert.match(applicationManagementPage, /opl-app-management-knowledge-empty/);
   assert.doesNotMatch(applicationManagementPage, /Open owner|查看 Owner|第二套依赖注册表/);
-  assert.match(read("vendor/deepseek-harness/packages/client/ui-primitives/src/SegmentedTabs.tsx"), /ArrowRight|ArrowLeft/);
+  assert.match(read("vendor/deepseek-harness/packages/client/ui-primitives/src/client/SegmentedTabs.tsx"), /ArrowRight|ArrowLeft/);
   assert.match(applicationManagementPage, /opl-app-management-receipt/);
   assert.match(model, /application_management/);
   for (const field of ["authorization", "consumer_count", "grant_count", "security_revision", "observed_at", "readiness"]) assert.match(model, new RegExp(field));
@@ -711,7 +711,7 @@ test("search, composer attachments, and Agent permissions route to real renderer
   assert.match(slotHost, /addFiles=\{studio\.addComposerImages\}/);
   assert.match(slotHost, /resolveDraftAttachments=/);
   assert.match(slotHost, /removeAttachment=\{studio\.removeComposerImage\}/);
-  assert.match(slotHost, /function HeroActionsSlot\(\)/);
+  assert.match(slotHost, /function HeroActionsSlot\(/);
   for (const method of ["readCodexCapabilities", "readCodexPermissionProfiles", "pickFiles", "pickDirectory", "setLogDirectory"]) {
     assert.match(desktopPreload, new RegExp(`${method}:`));
     assert.match(hostCore, new RegExp(`case "${method}"`));
@@ -795,9 +795,9 @@ test("desktop visual shell uses vendored DeepSeek Harness roots and theme tokens
 });
 
 test("DSH controls resolve to the complete pinned source cohort and OPL-owned slots", () => {
-  const primitiveAlias = ["./vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts"];
-  assert.deepEqual(tsconfig.compilerOptions.paths["@deepseek-ai/dsh-client-ui-primitives"], primitiveAlias);
-  assert.deepEqual(typecheckConfig.compilerOptions.paths["@deepseek-ai/dsh-client-ui-primitives"], primitiveAlias);
+  const primitiveAlias = ["./vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts"];
+  assert.deepEqual(tsconfig.compilerOptions.paths["@deepseek-ai/dsh-client-ui-primitives/client"], primitiveAlias);
+  assert.deepEqual(typecheckConfig.compilerOptions.paths["@deepseek-ai/dsh-client-ui-primitives/client"], primitiveAlias);
   assert.match(sourceManifest.upstream.ref, /^[0-9a-f]{40}$/);
   assert.match(sourceManifest.upstream.source_package_version, /^\d+\.\d+\.\d+/);
   assert.equal(sourceManifest.snapshot.file_count, sourceManifest.files.length);
@@ -824,7 +824,7 @@ test("DSH controls resolve to the complete pinned source cohort and OPL-owned sl
     [composerPalette, ["Button", "Input"]],
     [contributionComponents, ["Button", "Pill", "StateDot", "Tooltip"]]
   ]) {
-    assert.match(source, /from "@deepseek-ai\/dsh-client-ui-primitives"/);
+    assert.match(source, /from "@deepseek-ai\/dsh-client-ui-primitives\/client"/);
     for (const primitive of primitives) assert.match(primitiveIndex, new RegExp(`export\\s*\\{[^}]*\\b${primitive}\\b[^}]*\\}`));
   }
 
