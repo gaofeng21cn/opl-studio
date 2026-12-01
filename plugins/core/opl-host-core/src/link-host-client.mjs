@@ -76,7 +76,7 @@ export function createLinkHostClient({
   env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket
 } = {}) {
   const home = env.HOME || homedir();
-  const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(homedir(), ".opl-link-host"));
+  const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(home, ".opl-link-host"));
   const socketPath = join(directory, "control.sock");
   const servicePlist = process.platform === "darwin"
     ? join(home, "Library", "LaunchAgents", "com.onepersonlab.link-host.plist")

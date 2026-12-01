@@ -29,6 +29,7 @@ try {
       OPL_DATA_DIR: directory,
       OPL_STATE_DIR: path.join(directory, "framework-state"),
       OPL_APP_OPL_BIN: path.join(directory, "missing-opl"),
+      OPL_LINK_HOST_DATA_DIR: path.join(directory, "link-host"),
       NODE_TEST_CONTEXT: "packaged-host-smoke"
     },
     dshHome: directory,
