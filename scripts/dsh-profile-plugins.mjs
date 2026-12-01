@@ -67,8 +67,8 @@ export function resolveDesktopAppPath(installAnchor, explicitAppPath) {
   return "/Applications/One Person Lab.app";
 }
 
-function isMacAppRunning(appPath, bundleId, exec = spawnSync) {
-  if (process.platform !== "darwin") return false;
+function isMacAppRunning(appPath, bundleId, exec = spawnSync, platform = process.platform) {
+  if (platform !== "darwin") return false;
   const execPrefix = path.join(path.resolve(appPath), "Contents/MacOS/");
   const pgrep = exec("pgrep", ["-f", execPrefix], { encoding: "utf8" });
   if (pgrep.status === 0 && pgrep.stdout.trim().length > 0) return true;
@@ -93,10 +93,10 @@ export async function restartMacDesktopApp({
     return { status: "skipped", reason: "app_not_found", appPath };
   }
   const escapedId = bundleId.replaceAll('"', '\\"');
-  if (isMacAppRunning(appPath, bundleId, exec)) {
+  if (isMacAppRunning(appPath, bundleId, exec, platform)) {
     exec("osascript", ["-e", `tell application id "${escapedId}" to quit`], { encoding: "utf8" });
     const deadline = Date.now() + waitTimeoutMs;
-    while (isMacAppRunning(appPath, bundleId, exec)) {
+    while (isMacAppRunning(appPath, bundleId, exec, platform)) {
       if (Date.now() >= deadline) {
         return { status: "quit_timeout", appPath, bundleId };
       }

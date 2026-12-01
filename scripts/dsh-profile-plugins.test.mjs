@@ -410,6 +410,11 @@ test("restartMacDesktopApp gracefully quits a running app without force kill and
     exec: (cmd) => (cmd === "pgrep" ? { status: 0, stdout: "123\n", stderr: "" } : { status: 0, stdout: "", stderr: "" })
   });
   assert.equal(timedOut.status, "quit_timeout");
+
+  // Case 3: Non-macOS platform skips cleanly.
+  const nonMac = await restartMacDesktopApp({ appPath: fakeApp, platform: "linux" });
+  assert.equal(nonMac.status, "skipped");
+  assert.equal(nonMac.reason, "unsupported_platform");
 });
 
 test("update-source --changed auto-selects modified plugin without touching real user home", { skip: !pnpmAvailable }, async (t) => {
