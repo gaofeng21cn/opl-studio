@@ -114,6 +114,34 @@ test("packaged Host startup rejects a missing peer supplied only by the source c
 
   await cp(peer, path.join(payload, "node_modules", "opl-packaged-peer-fixture"), { recursive: true });
   assert.match(verifyPackagedHostStartup({ resourcesDir }), /OPL_PACKAGED_HOST_READY/);
+
+  const saved = {
+    ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE,
+    NODE_PATH: process.env.NODE_PATH,
+    NODE_OPTIONS: process.env.NODE_OPTIONS
+  };
+  await writeFile(path.join(host, "packaged-host-smoke.mjs"), [
+    'import assert from "node:assert/strict";',
+    'assert.equal(process.env.ELECTRON_RUN_AS_NODE, "");',
+    'assert.equal(process.env.NODE_PATH, "");',
+    'assert.equal(process.env.NODE_OPTIONS, "");',
+    'console.log("OPL_PACKAGED_HOST_READY");'
+  ].join("\n"));
+  process.env.ELECTRON_RUN_AS_NODE = "1";
+  process.env.NODE_PATH = path.join(checkout, "node_modules");
+  process.env.NODE_OPTIONS = "--require=/nonexistent/preload.cjs";
+  try {
+    assert.match(verifyPackagedHostStartup({ resourcesDir }), /OPL_PACKAGED_HOST_READY/);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  const realSmoke = await readFile(path.join(import.meta.dirname, "../../src/host/packaged-host-smoke.mjs"), "utf8");
+  for (const key of ["HOME", "OPL_DATA_DIR", "OPL_STATE_DIR", "OPL_APP_OPL_BIN", "OPL_LINK_HOST_DATA_DIR"]) {
+    assert.match(realSmoke, new RegExp(`\\b${key}:`), `packaged-host-smoke.mjs must isolate ${key}`);
+  }
 });
 
 test("packaged desktop updater requires transitive dependencies inside its payload", async (t) => {
