@@ -244,6 +244,12 @@ test("OplFrameworkBridge capabilities, Server-Push events, tolerant daemon_not_f
   const degraded = await noDaemon.start();
   assert.equal(degraded.available, false);
   assert.equal(degraded.reasonCode, "daemon_not_found");
+
+  const autoStartOff = new OplFrameworkBridge({ stateDir: `${daemon.stateDir}-auto-start-off`, env: { ...process.env, OPL_DAEMON_AUTO_START: "0" } });
+  t.after(() => autoStartOff.close());
+  const degradedAutoStartOff = await autoStartOff.start();
+  assert.equal(degradedAutoStartOff.available, false);
+  assert.equal(degradedAutoStartOff.reasonCode, "daemon_unavailable");
 });
 
 test("readState merges settings.section slots without dropping sibling slots and start() installs sanitized Weixin unavailable fallback on connect failure", async (t) => {

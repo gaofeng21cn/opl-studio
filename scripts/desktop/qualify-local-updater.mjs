@@ -122,23 +122,42 @@ async function createFeedServer(root) {
   };
 }
 
+export function updaterQualificationLaunchEnv({
+  baseEnv = process.env,
+  homeRoot,
+  feedUrl,
+  stateRoot,
+  nodeExecutable = process.execPath
+}) {
+  const env = {
+    ...baseEnv,
+    HOME: homeRoot,
+    CODEX_HOME: path.join(homeRoot, ".codex"),
+    OPL_DATA_DIR: path.join(homeRoot, "opl-data"),
+    OPL_STATE_DIR: path.join(homeRoot, "opl-state"),
+    OPL_LINK_HOST_DATA_DIR: path.join(homeRoot, ".opl-link-host"),
+    OPL_CODEX_BIN: nodeExecutable,
+    CODEX_APP_SERVER_ARGS: fakeAppServer,
+    OPL_APP_OPL_BIN: "/usr/bin/true",
+    OPL_DAEMON_AUTO_START: "0",
+    OPL_NATIVE_WORKBENCH_CODEX_CWD: repositoryRoot,
+    OPL_NATIVE_WORKBENCH_READ_ONLY: "1",
+    OPL_DESKTOP_UPDATE_QUALIFICATION_FEED_URL: feedUrl,
+    OPL_DESKTOP_UPDATE_QUALIFICATION_AUTOMATIC: "1",
+    OPL_DESKTOP_UPDATE_QUALIFICATION_STATE_ROOT: stateRoot
+  };
+  delete env.NODE_OPTIONS;
+  delete env.NODE_PATH;
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.OPL_DAEMON_BIN;
+  return env;
+}
+
 function launchApp({ appPath, feedUrl, stateRoot, homeRoot, productName = defaultProductName }) {
   const executable = path.join(appPath, "Contents", "MacOS", productName);
   const child = spawn(executable, [], {
     cwd: repositoryRoot,
-    env: {
-      ...process.env,
-      HOME: homeRoot,
-      CODEX_HOME: path.join(homeRoot, ".codex"),
-      OPL_CODEX_BIN: process.execPath,
-      CODEX_APP_SERVER_ARGS: fakeAppServer,
-      OPL_APP_OPL_BIN: "/usr/bin/true",
-      OPL_NATIVE_WORKBENCH_CODEX_CWD: repositoryRoot,
-      OPL_NATIVE_WORKBENCH_READ_ONLY: "1",
-      OPL_DESKTOP_UPDATE_QUALIFICATION_FEED_URL: feedUrl,
-      OPL_DESKTOP_UPDATE_QUALIFICATION_AUTOMATIC: "1",
-      OPL_DESKTOP_UPDATE_QUALIFICATION_STATE_ROOT: stateRoot
-    },
+    env: updaterQualificationLaunchEnv({ homeRoot, feedUrl, stateRoot }),
     stdio: ["ignore", "pipe", "pipe", "ipc"]
   });
   const messages = [];
