@@ -5,20 +5,68 @@ import { Smartphone, RefreshCw, X } from "lucide-react";
 import type { LinkDeviceReadback, LinkHarnessStatus, LinkPairing } from "../../bridge/oplBridge-types-platform-events";
 import { SettingRow, SettingsGroup } from "./primitives";
 
-function harnessTitle(item: LinkHarnessStatus, zh: boolean) {
-  switch (item.id) {
-    case "codex": return "Codex";
-    case "antigravity-cli": return "Antigravity CLI";
-    case "antigravity-desktop": return zh ? "Antigravity 桌面（只读）" : "Antigravity Desktop (Read-only)";
-    case "dsh": return "OPL DSH";
-    default: return item.name;
-  }
+interface UnifiedLinkHarnessRow {
+  key: string;
+  harnessIDs: string[];
+  title: string;
+  enabled: boolean;
+  detail: string;
 }
 
-function harnessDetail(item: LinkHarnessStatus, zh: boolean) {
-  if (item.enabled === false) return zh ? "已关闭，不对手机暴露" : "Turned off for phone access";
-  if (item.online) return item.mode === "readonly" ? (zh ? "实时只读监控中" : "Live read-only monitoring") : (zh ? "在线，可远程继续对话" : "Online for remote actions");
-  return item.statusDetail ?? (zh ? "未检测到本机运行环境" : "Not detected on this computer");
+function harnessGroupKey(item: LinkHarnessStatus): string {
+  if (item.id === "antigravity-cli" || item.id === "antigravity-desktop" || item.kind === "antigravity") {
+    return "antigravity";
+  }
+  return item.id;
+}
+
+function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean): UnifiedLinkHarnessRow[] {
+  const order: string[] = [];
+  const grouped = new Map<string, LinkHarnessStatus[]>();
+  for (const item of harnesses) {
+    const key = harnessGroupKey(item);
+    if (!grouped.has(key)) {
+      order.push(key);
+      grouped.set(key, []);
+    }
+    grouped.get(key)!.push(item);
+  }
+  return order.flatMap(key => {
+    const items = grouped.get(key);
+    if (!items?.length) return [];
+    const first = items[0];
+    const enabledItems = items.filter(item => item.enabled !== false);
+    const enabled = enabledItems.length > 0;
+    const onlineItems = enabledItems.filter(item => item.online);
+    const online = onlineItems.length > 0;
+    const readOnly = online && onlineItems.every(item => item.mode === "readonly");
+    const title = key === "codex"
+      ? "Codex"
+      : key === "antigravity"
+        ? "Antigravity"
+        : key === "dsh"
+          ? "DSH"
+          : first.name;
+    let detail: string;
+    if (!enabled) {
+      detail = zh ? "已关闭，不对手机暴露" : "Turned off for phone access";
+    } else if (online) {
+      detail = readOnly
+        ? (zh ? "实时只读监控中" : "Live read-only monitoring")
+        : (zh ? "在线，可远程继续对话" : "Online for remote actions");
+    } else if (key === "antigravity") {
+      detail = zh ? "未检测到 Antigravity 环境" : "Antigravity not detected on this computer";
+    } else {
+      detail = first.statusDetail ?? (zh ? "未检测到本机运行环境" : "Not detected on this computer");
+    }
+    return [{
+      key,
+      harnessIDs: items.map(item => item.id),
+      title,
+      enabled,
+      detail,
+    }];
+  });
 }
 
 function needsRecovery(internet: LinkDeviceReadback["internet"]) {
@@ -225,12 +273,13 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
   </SettingsGroup>
   {standaloneActive && state?.harnesses?.length ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
-    {state.harnesses.map(item => <SettingRow key={item.id} label={harnessTitle(item, zh)} detail={harnessDetail(item, zh)}>
-      <Switch label={harnessTitle(item, zh)} checked={item.enabled !== false} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
+    {displayLinkHarnesses(state.harnesses, zh).map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
+      <Switch label={row.title} checked={row.enabled} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
         if (!bridge.setHarnesses) return;
+        const toggleIds = new Set(row.harnessIDs);
         const current = state.harnesses ?? [];
         const nextIds = current
-          .filter(entry => entry.id === item.id ? enabled : entry.enabled !== false)
+          .filter(entry => toggleIds.has(entry.id) ? enabled : entry.enabled !== false)
           .map(entry => entry.id);
         void run(async () => {
           await bridge.setHarnesses!({ harnesses: nextIds });

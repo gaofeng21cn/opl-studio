@@ -167,7 +167,7 @@ test("supports standalone background daemon controls, menu bar cooperation, and 
   let hostMode: "embedded" | "standalone" = "embedded";
   let singleIcon = true;
   let launchedMenuBar = 0;
-  let enabledHarnesses = new Set(["codex", "antigravity-desktop"]);
+  let enabledHarnesses = new Set(["codex", "antigravity-cli", "antigravity-desktop"]);
   const readback = (): LinkDeviceReadback => ({
     schema: "opl_link_studio_wire.v2",
     host: { id: "mac", name: "Mac mini" },
@@ -178,8 +178,9 @@ test("supports standalone background daemon controls, menu bar cooperation, and 
     menuBar: { installed: true, active: hostMode === "standalone", singleIconCooperation: singleIcon },
     account: { signedIn: true, email: "dev@medopl.com" },
     harnesses: hostMode === "standalone" ? [
-      { id: "codex", name: "Codex", mode: "readwrite", online: enabledHarnesses.has("codex"), enabled: enabledHarnesses.has("codex") },
-      { id: "antigravity-desktop", name: "Antigravity Desktop", mode: "readonly", online: enabledHarnesses.has("antigravity-desktop"), enabled: enabledHarnesses.has("antigravity-desktop") }
+      { id: "codex", kind: "codex", name: "Codex", mode: "readwrite", online: enabledHarnesses.has("codex"), enabled: enabledHarnesses.has("codex") },
+      { id: "antigravity-cli", kind: "antigravity", name: "Antigravity", mode: "readwrite", online: enabledHarnesses.has("antigravity-cli"), enabled: enabledHarnesses.has("antigravity-cli") },
+      { id: "antigravity-desktop", kind: "antigravity", name: "Antigravity", mode: "readonly", online: enabledHarnesses.has("antigravity-desktop"), enabled: enabledHarnesses.has("antigravity-desktop") }
     ] : []
   });
   const bridge = {
@@ -208,10 +209,11 @@ test("supports standalone background daemon controls, menu bar cooperation, and 
   await act(async () => bgSwitch().click());
   expect(hostMode).toBe("standalone");
   expect(document.body.textContent).toContain("dev@medopl.com");
-  expect(document.body.textContent).toContain("Antigravity 桌面（只读）");
+  const agySwitches = document.querySelectorAll<HTMLButtonElement>('[role="switch"][aria-label="Antigravity"]');
+  expect(agySwitches.length).toBe(1);
 
-  const agySwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Antigravity 桌面（只读）"]')!;
-  await act(async () => agySwitch.click());
+  await act(async () => agySwitches[0].click());
+  expect(enabledHarnesses.has("antigravity-cli")).toBe(false);
   expect(enabledHarnesses.has("antigravity-desktop")).toBe(false);
 
   const iconSwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="共用单个状态栏图标"]')!;
