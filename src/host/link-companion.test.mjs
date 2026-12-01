@@ -680,3 +680,12 @@ test("real DSH HTTP Host pairs a phone to its single Codex transport, streams an
   assert.equal((await post(host.url, "/api/link/download", { threadId: started.threadId, relativePath: "../private.txt" }, claim.token)).status, 400);
   abort.abort();
 });
+
+test("createLinkHostClient honors injected env.HOME instead of os.homedir()", async t => {
+  const tempHome = await mkdtemp(path.join(os.tmpdir(), "opl-link-home-isolation-"));
+  t.after(() => rm(tempHome, { recursive: true, force: true }));
+  const client = createLinkHostClient({ env: { HOME: tempHome }, appPaths: [] });
+  const installation = await client.detectInstallation();
+  assert.equal(installation.dataDir, path.join(tempHome, ".opl-link-host"));
+  assert.equal(await client.probeStatus(), null);
+});
