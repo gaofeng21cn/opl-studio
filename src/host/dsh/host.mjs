@@ -32,10 +32,10 @@ const profileName = "opl-studio";
 
 export const OPL_STUDIO_HOST_OPTIONS_SERVICE = "oplStudioHostOptions";
 
-export function resolveWebBindAddress(host = "127.0.0.1", interfaces = os.networkInterfaces()) {
+export function resolveWebBindAddress(host = "127.0.0.1", interfaces) {
   const ipv4 = host === "0.0.0.0";
   if (!ipv4 && host !== "::") return host;
-  const addresses = [...new Set(Object.values(interfaces).flatMap(entries =>
+  const addresses = [...new Set(Object.values(interfaces ?? os.networkInterfaces()).flatMap(entries =>
     (entries ?? []).filter(entry => !entry.internal && entry.family === (ipv4 ? "IPv4" : "IPv6"))
       .map(entry => entry.address)
   ))];

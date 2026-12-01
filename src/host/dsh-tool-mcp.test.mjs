@@ -249,6 +249,16 @@ test("Codex App Server receives the DSH MCP only through launch-scoped config an
 });
 
 
+test("concrete WebUI bind addresses work when network interface enumeration is unavailable", t => {
+  const denied = new Error("permission denied");
+  const enumerate = t.mock.method(os, "networkInterfaces", () => { throw denied; });
+  assert.equal(resolveWebBindAddress(), "127.0.0.1");
+  assert.equal(resolveWebBindAddress("::1"), "::1");
+  assert.equal(enumerate.mock.callCount(), 0);
+  assert.throws(() => resolveWebBindAddress("0.0.0.0"), error => error === denied);
+  assert.equal(enumerate.mock.callCount(), 1);
+});
+
 test("wildcard WebUI requests bind one concrete interface for the official DSH host", () => {
   const eth0 = [{ address: "172.18.0.2", family: "IPv4", internal: false }];
   const interfaces = { lo: [{ address: "127.0.0.1", family: "IPv4", internal: true }], eth0 };
