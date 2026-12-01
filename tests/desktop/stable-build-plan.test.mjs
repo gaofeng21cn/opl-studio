@@ -113,13 +113,17 @@ test('Stable Windows and Linux package validators preserve published names', () 
       }
       fs.writeFileSync(path.join(outRoot, unpacked, platform === 'win32' ? 'One Person Lab.exe' : 'one-person-lab'), 'exe');
       if (platform === 'win32') writePackagedWslHostPayload(path.join(outRoot, unpacked, 'resources', 'opl-wsl-host'));
-      const assets = platform === 'win32' ? ['win-x64.exe', 'win-x64.zip'] : ['linux-x64.deb'];
+      const assets = platform === 'win32' ? ['win-x64.exe'] : ['linux-x64.deb'];
       for (const asset of assets) fs.writeFileSync(path.join(outRoot, `One-Person-Lab-26.9.24-${asset}`), Buffer.alloc(2048));
       const result = validateDesktopPackage({ outRoot, platform, arch: 'x64', version: '26.9.24', identity: 'stable', requireDistribution: true });
       assert.equal(result.status, 'desktop_package_validated');
       assert.equal(result.identity, 'stable');
-      if (platform === 'win32') assert.equal(result.packagedWslHostPayload.declared_file_count > 0, true);
-      else assert.equal(result.packagedWslHostPayload, null);
+      if (platform === 'win32') {
+        assert.equal(result.packagedWslHostPayload.declared_file_count > 0, true);
+        assert.deepEqual(result.distributionArtifacts.map((entry) => entry.name), ['One-Person-Lab-26.9.24-win-x64.exe']);
+      } else {
+        assert.equal(result.packagedWslHostPayload, null);
+      }
     } finally { fs.rmSync(outRoot, { recursive: true, force: true }); }
   }
 });
@@ -295,4 +299,10 @@ test('Windows guest Host materialization omits electron-builder VCS markers insi
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('Stable Windows builder config drops the unused zip target while keeping NSIS and differentialPackage', () => {
+  const stableBuilder = parse(fs.readFileSync(path.join(import.meta.dirname, '../../electron-builder.stable.yml'), 'utf8'));
+  assert.deepEqual(stableBuilder.win.target, ['nsis']);
+  assert.equal(stableBuilder.nsis.differentialPackage, true);
 });
