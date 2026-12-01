@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { IconChevronDownOutlineMedium, Menu, RiskConfirmation, UserTextRun, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives";
+import { IconChevronDownOutlineMedium, Menu, RiskConfirmation, UserTextRun, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { InputBar } from "@opl-vendor/dsh-input-bar";
 import { QueueDock } from "@opl-vendor/dsh-queue-dock";
 import { AgentPresetSeat } from "@opl-vendor/dsh-agent-preset-seat";
@@ -11,6 +11,7 @@ import {
   loadStudioQueueImage,
   translate,
   useDshSnapshot,
+  useFallbackDocumentPortal,
   useStudio,
   useStudioBusyEnter,
   useStudioComposerAccess,
@@ -111,7 +112,7 @@ function StudioPermissionSelect({
 }
 export function OplBrandNameSlot() { return <>One Person Lab</>; }
 export function EmptyAttachmentSlot() { return null; }
-export function HeroActionsSlot() {
+export function HeroActionsSlot({ useMediaQuery }: { useMediaQuery?: (query: string) => boolean } = {}) {
   const studio = useStudio();
   const store = useMemo(() => createSnapshotStore<{
     showPicker: boolean;
@@ -148,6 +149,7 @@ export function HeroActionsSlot() {
     }}
     useAgentPresetSeat={(selector: any) => useDshSnapshot(store, selector)}
     useDeveloperTools={useStudioDeveloperTools}
+    useMediaQuery={useMediaQuery ?? (() => false)}
     t={(key: string) => translate(studio.locale, key)}
   />;
 }
@@ -224,7 +226,7 @@ export function ComposerModelSlot() {
   />;
 }
 
-export function InputBarSlot({ renderSlot, ...owner }: Record<string, any>) {
+export function InputBarSlot({ renderSlot, useMobile, useDocumentPortal, ...owner }: Record<string, any>) {
   const studio = useStudio();
   const composer = useComposerEditor(studio.prompt, studio.updatePrompt, studio.currentThreadId);
   const input = { draft: studio.prompt, attachmentIds: studio.composerImages.map((image) => image.id), draftRev: studio.promptRevision, phase: "plain", occurrences: [], queue: studio.queue };
@@ -260,7 +262,7 @@ export function InputBarSlot({ renderSlot, ...owner }: Record<string, any>) {
   const inputRenderSlot = (key: string, props: Record<string, unknown>) => key === "conversation.input.permission"
     ? <StudioPermissionSelect value={permissionValue} options={permissionOptions} locked={studio.sending} locale={studio.locale} command={command} />
     : renderSlot(key, props);
-  return <InputBar {...owner} blocked={studio.resolvedModelId ? undefined : { reason: "model_unavailable" }} useAccess={useStudioComposerAccess} sessionId="opl-current" useSession={(selector: any) => selector({ openState: "open", pendingSubmissions: [], promptError: null, running: studio.sending, subagent: null, removed: false })} useInput={(selector: any) => selector(input)} inputActions={{ setDraft: studio.updatePrompt, addAttachments: () => true, removeAttachment: studio.removeComposerImage, pruneAttachments: () => undefined, submit: studio.submitPrompt }} keyboard={keyboard} addFiles={studio.addComposerImages} removeAttachment={studio.removeComposerImage} resolveDraftAttachments={(ids: readonly string[]) => ids.flatMap((id) => { const image = studio.composerImages.find((candidate) => candidate.id === id); return image ? [{ kind: "image", ...image }] : []; })} useBusyEnter={useStudioBusyEnter} useStopShortcut={useStudioStopShortcut} toggleCommandMenu={studio.openComposerPalette} stop={studio.stopTurn} t={(key: string, params?: Record<string, unknown>) => translate(studio.locale, key, params)} renderSlot={inputRenderSlot} useFileUploads={(selector: any) => selector({})} useNotices={(selector: any) => selector(null)} useLexicon={(selector: any) => selector(new Map())} useMenuLauncher={(selector: any) => selector(undefined)} useProjection={(_key: string, selector?: (value: undefined) => unknown) => selector ? selector(undefined) : undefined} accessory={studio.composerAccessory} />;
+  return <InputBar {...owner} useMobile={useMobile ?? (() => false)} useDocumentPortal={useDocumentPortal ?? useFallbackDocumentPortal} blocked={studio.resolvedModelId ? undefined : { reason: "model_unavailable" }} useAccess={useStudioComposerAccess} sessionId="opl-current" useSession={(selector: any) => selector({ openState: "open", pendingSubmissions: [], promptError: null, running: studio.sending, subagent: null, removed: false })} useInput={(selector: any) => selector(input)} inputActions={{ setDraft: studio.updatePrompt, addAttachments: () => true, removeAttachment: studio.removeComposerImage, pruneAttachments: () => undefined, submit: studio.submitPrompt }} keyboard={keyboard} addFiles={studio.addComposerImages} removeAttachment={studio.removeComposerImage} resolveDraftAttachments={(ids: readonly string[]) => ids.flatMap((id) => { const image = studio.composerImages.find((candidate) => candidate.id === id); return image ? [{ kind: "image", ...image }] : []; })} useBusyEnter={useStudioBusyEnter} useStopShortcut={useStudioStopShortcut} toggleCommandMenu={studio.openComposerPalette} stop={studio.stopTurn} t={(key: string, params?: Record<string, unknown>) => translate(studio.locale, key, params)} renderSlot={inputRenderSlot} useFileUploads={(selector: any) => selector({})} useNotices={(selector: any) => selector(null)} useLexicon={(selector: any) => selector(new Map())} useMenuLauncher={(selector: any) => selector(undefined)} useProjection={(_key: string, selector?: (value: undefined) => unknown) => selector ? selector(undefined) : undefined} accessory={studio.composerAccessory} />;
 }
 
 export function QueueDockSlot() {

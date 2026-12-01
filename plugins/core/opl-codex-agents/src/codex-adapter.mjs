@@ -1,4 +1,5 @@
 import { LlmAdapter, createAssistantMessage } from "@deepseek-ai/dsh-llm";
+import { ToolStep } from "@deepseek-ai/dsh-tools/pipeline";
 import { threadPermissionOverrides, turnPermissionOverrides } from "@gaofeng21cn/opl-host-kit/app-server-protocol";
 
 const PROVIDER = "opl-codex";
@@ -82,7 +83,7 @@ export class CodexTeamAdapter extends LlmAdapter {
         message: createAssistantMessage({ content: [block], source: { provider: PROVIDER, model: call.model } }), stream: [] }, { surfaceOp: "append" });
       const batch = await this.ctx.tools.execute({
         calls: [block],
-        agent: call.agent, signal: call.signal, toolSet: call.toolSet, log: call.log
+        agent: call.agent, signal: call.signal, toolStep: call.toolStep, log: call.log
       });
       const result = batch.results?.[0];
       if (batch.results?.length !== 1 || result.callId !== callId) throw Error("Uncorrelated Team tool result.");
@@ -141,11 +142,11 @@ export class CodexTeamAdapter extends LlmAdapter {
     if (!pending.length) throw failure("team_input_unavailable", "No new durable Team input is available.");
     const prompt = pending.map(message => textOf(message.content)).filter(Boolean).join("\n\n");
     if (!prompt) throw failure("team_input_unsupported", "This Team adapter currently requires text input.");
-    const toolSet = await this.ctx.tools.resolve({ agent, signal: options.signal, modelSelection: { provider: options.provider, model: options.model } });
+    const toolStep = ToolStep.capture(this.ctx.tools, agent);
     const boundary = this.ctx.agents.turnBoundaryOf(agent.session);
     const position = boundary.lastStepStartSeq === null ? undefined : agent.session.eventAt(boundary.lastStepStartSeq)?.data;
     const attempt = { ids: pending.map(message => message.id), status: "dispatching" };
-    const call = { agent, threadId, legacy, model: options.model, signal: options.signal, toolSet,
+    const call = { agent, threadId, legacy, model: options.model, signal: options.signal, toolStep,
       log: position ? { turn: position.turn, step: position.step } : undefined,
       names: new Set((options.tools ?? []).map(tool => tool.name)) };
     this.calls.set(threadId, call);
@@ -185,7 +186,6 @@ export class CodexTeamAdapter extends LlmAdapter {
       yield { type: "block-end", index: 0, block: { type: "text", text } };
       yield { type: "finish", reason: "stop" };
     } finally {
-      toolSet.dispose();
       options.signal.removeEventListener("abort", abort);
       if (this.calls.get(threadId) === call) this.calls.delete(threadId);
     }

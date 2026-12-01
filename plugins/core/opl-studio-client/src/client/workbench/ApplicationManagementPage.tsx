@@ -1,6 +1,6 @@
 import { PackageOperations } from './PackageInstallationProgress';
 import type { usePackageOperations } from './usePackageOperations';
-import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { softwareAttentionItems, softwareCanStart } from "./softwareExperience";
 import { packageActivity } from "./packageOperations";
 import { SoftwareCenterOverview } from "./SoftwareCenterOverview";

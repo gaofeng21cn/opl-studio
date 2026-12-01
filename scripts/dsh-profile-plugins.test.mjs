@@ -10,9 +10,11 @@ import { inc } from "semver";
 import { initProfile, loadOptionalPatches } from "@deepseek-ai/dsh-app-boot";
 import { runPluginCommand } from "@deepseek-ai/dsh-plugin-manager/operations";
 import { checkRegistryUpdates, discoverPublishablePackages, ensureProfileNpmrc, inspectProfile, packSourcePlugins, pruneSourcePluginCache, resolveBundledPnpm, resolveRegistryVersions, updateRegistryPlugins } from "./dsh-profile-plugins.mjs";
+import { readDshBinding } from "./dsh-upstream.mjs";
 import { mergePublicFeedIndex } from "./publish-dsh-plugin-feed.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const dshCohortVersion = readDshBinding({ repositoryRoot: root }).version;
 const pnpmAvailable = spawnSync("pnpm", ["--version"], { encoding: "utf8" }).status === 0;
 
 test("native DSH profile update boots Superagent and removal restores the bundled plugin", { skip: !pnpmAvailable }, async t => {
@@ -138,7 +140,7 @@ test("registry resolution uses the selected carrier cohort and skips newer incom
     queries.push(spec);
     const answer = spec === name ? ["0.1.0", incompatibleVersion, currentVersion, "0.2.0"] : {
       name, version: spec.split("@").at(-1),
-      engines: { dsh: spec.endsWith(incompatibleVersion) ? ">=9.0.0" : "0.2.3-alpha.2" }
+      engines: { dsh: spec.endsWith(incompatibleVersion) ? ">=9.0.0" : dshCohortVersion }
     };
     return { exitCode: 0, timedOut: false, stdout: JSON.stringify(answer), stderr: "" };
   };
@@ -163,7 +165,7 @@ test("current and unavailable registry checks never create an unnecessary profil
   const installAnchor = path.join(root, "package.json");
   const currentVersion = JSON.parse(await fs.readFile(path.join(root, "plugins/extensions/opl-superagent/package.json"))).version;
   const view = async (_dir, spec) => ({ exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify(spec === name
-    ? [currentVersion] : { name, version: currentVersion, engines: { dsh: "0.2.3-alpha.2" } }) });
+    ? [currentVersion] : { name, version: currentVersion, engines: { dsh: dshCohortVersion } }) });
   let installs = 0;
   const run = async () => { installs += 1; throw new Error("No install expected"); };
   const current = await updateRegistryPlugins({ installAnchor, home, names: [name], view, run });
@@ -184,7 +186,7 @@ test("registry update projection preserves each failed check while reporting com
   const projection = await checkRegistryUpdates({ installAnchor: path.join(root, "package.json"), home, names: [good, bad],
     view: async (_dir, spec) => spec === bad ? { exitCode: 1, timedOut: true, stdout: "", stderr: "" }
       : { exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify(spec === good ? [availableVersion]
-        : { name: good, version: availableVersion, engines: { dsh: "0.2.3-alpha.2" } }) } });
+        : { name: good, version: availableVersion, engines: { dsh: dshCohortVersion } }) } });
   assert.equal(projection.plugins[good].state, "update_available");
   assert.equal(projection.plugins[bad].state, "unavailable");
   assert.equal(projection.plugins[bad].reason, "timeout");
@@ -201,7 +203,7 @@ test("registry updates use the profile scope route without overriding npm's defa
   let managerContext;
   await assert.rejects(updateRegistryPlugins({ installAnchor, home, names: [name],
     view: async (_dir, spec) => ({ exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify(spec === name
-      ? [currentVersion, nextVersion] : { name, version: nextVersion, engines: { dsh: "0.2.3-alpha.2" } }) }),
+      ? [currentVersion, nextVersion] : { name, version: nextVersion, engines: { dsh: dshCohortVersion } }) }),
     run: async (context, args) => { managerContext = context; managerArgs = args; return { exitCode: 1, timedOut: false, logPath: "fixture" }; }
   }), /Native DSH package operation failed/);
   assert.deepEqual(managerArgs, ["add", "--save-exact", `${name}@${nextVersion}`]);
@@ -246,7 +248,7 @@ test("public DSH plugin feed works without GitHub tokens, rejects tampered tarba
     dirName: "opl-superagent",
     name,
     version: nextVersion,
-    engines: { dsh: "0.2.3-alpha.2" },
+    engines: { dsh: dshCohortVersion },
     peerDependencies: {},
     assetName: `opl-superagent-${nextVersion}.tgz`,
     integrity

@@ -1,6 +1,6 @@
 import { mergeBackgroundTaskIssue, startupCheckPresentation } from "../startupCheckPresentation";
 
-import { Button, SegmentedControl, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, SegmentedControl, Switch } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { AlertCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 

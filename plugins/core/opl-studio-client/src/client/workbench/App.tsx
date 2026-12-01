@@ -33,7 +33,7 @@ import { resolveDeepLinkDestination } from "./deepLinkNavigation";
 import { SubagentsPanel } from "./SubagentsPanel";
 import { WorkspaceGitPanel } from "./WorkspaceGitPanel";
 import { featureRefsWithCodexStatus } from "./featureModel";
-import { Button, Modal, Pill } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Modal, Pill } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { Streamdown } from "streamdown";
 import {
   Activity,

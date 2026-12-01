@@ -1,4 +1,4 @@
-import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { SettingRow, SettingsGroup, StatusValue } from "./primitives";
 
 export function SoftwareCenterSettingsLink({ locale, section = "applications", onOpen, appVersion, updateStatus }: {

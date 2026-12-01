@@ -2,7 +2,7 @@ import { applySettingsShellNavigation } from "../../workbench/deepLinkNavigation
 import { PackageActivityButton } from '../../workbench/PackageInstallationProgress';
 import { Activity, Bot, Cable, ChevronDown, CircleHelp, Files, Folder, Gauge, PanelRight, Puzzle, RotateCw, Settings as SettingsIcon, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Menu, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Menu, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { SettingsRoot } from "@opl-vendor/dsh-settings-root";
 import type { PropsStore } from "@deepseek-ai/dsh-client-store";
 import type { createSettingsShellStore } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
@@ -29,6 +29,7 @@ import {
   translate,
   useSettingsDialogFocus,
   useClientContext,
+  useFallbackDocumentPortal,
   useStudio,
   useStudioShortcuts
 } from "./studioContext";
@@ -197,7 +198,7 @@ export function settingsSearchTargets(
   return targets.filter((item, index, all) => all.findIndex(other => other.label === item.label) === index);
 }
 
-export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, actions }: { wide: boolean; renderSlot: any; renderFactorySlot: any } & PropsStore<ReturnType<typeof createSettingsShellStore>>) {
+export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, actions, useDocumentPortal }: { wide: boolean; renderSlot: any; renderFactorySlot: any; useDocumentPortal?: any } & PropsStore<ReturnType<typeof createSettingsShellStore>>) {
   const studio = useStudio();
   const slotCore = useContext(SlotCoreContext);
   const settingsOpen = useStore((state) => state.open);
@@ -278,7 +279,7 @@ export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, ac
     const primary = settingsDestinations(studio.locale).find(page => settingsSubDestinations(page.id, studio.locale).some(item => item.id === destination));
     if (primary) actions.select(settingsSectionId(primary.id));
   };
-  return <SettingsNavigationContext.Provider value={{ destination: navigatedDestination, navigate, mobileView, setMobileView }}><SettingsContributionSlotContext.Provider value={renderContribution}><div ref={rootRef} className="opl-settings-slot-root"><SettingsRoot wide={wide} renderFactorySlot={renderFactorySlot} reconnect={studio.retryCodexConnection} useConnectionState={(selector: any) => selector(studio.codexConnectionStatus === "ready" ? "connected" : studio.codexConnectionStatus === "error" ? "disconnected" : "connecting")} useDesktopUpdate={(selector: any) => selector({ failed: false, opening: false })} openDesktopUpdate={() => undefined} useShortcuts={useStudioShortcuts} useStore={useStore} actions={actions} t={(key: string) => key === "trigger" ? settingsTriggerPresentation(studio.locale, studio.gatewayAccount).tooltip : translate(studio.locale, key)} useSections={(selector: any) => selector(rows)} useOnboardingSteps={(selector: any) => selector(onboardingSteps)} useSessions={(selector: any) => selector(sessions)} renderSlot={(slot: string, owner: { close?: () => void }, options?: { only?: string }) => slot === "settings.section" ? studio.renderSettingsContribution(options, owner) : renderSlot(slot, owner, options)} /></div></SettingsContributionSlotContext.Provider></SettingsNavigationContext.Provider>;
+  return <SettingsNavigationContext.Provider value={{ destination: navigatedDestination, navigate, mobileView, setMobileView }}><SettingsContributionSlotContext.Provider value={renderContribution}><div ref={rootRef} className="opl-settings-slot-root"><SettingsRoot wide={wide} renderFactorySlot={renderFactorySlot} reconnect={studio.retryCodexConnection} useConnectionState={(selector: any) => selector(studio.codexConnectionStatus === "ready" ? "connected" : studio.codexConnectionStatus === "error" ? "disconnected" : "connecting")} useDesktopUpdate={(selector: any) => selector({ failed: false, opening: false })} openDesktopUpdate={() => undefined} useShortcuts={useStudioShortcuts} useDocumentPortal={useDocumentPortal ?? useFallbackDocumentPortal} useStore={useStore} actions={actions} t={(key: string) => key === "trigger" ? settingsTriggerPresentation(studio.locale, studio.gatewayAccount).tooltip : translate(studio.locale, key)} useSections={(selector: any) => selector(rows)} useOnboardingSteps={(selector: any) => selector(onboardingSteps)} useSessions={(selector: any) => selector(sessions)} renderSlot={(slot: string, owner: { close?: () => void }, options?: { only?: string }) => slot === "settings.section" ? studio.renderSettingsContribution(options, owner) : renderSlot(slot, owner, options)} /></div></SettingsContributionSlotContext.Provider></SettingsNavigationContext.Provider>;
 }
 
 export function settingsTriggerPresentation(

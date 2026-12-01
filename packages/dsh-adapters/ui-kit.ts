@@ -1,6 +1,6 @@
 import type { OplSettingsGroupOwner } from "@gaofeng21cn/opl-plugin-ui-kit";
 
-declare module "@deepseek-ai/dsh-client-ui-slots" {
+declare module "@deepseek-ai/dsh-client-ui-slots/client" {
   interface SlotMap {
     "settings.group.models": { kind: "list"; scope: "root"; owner: OplSettingsGroupOwner };
     "settings.group.resources": { kind: "list"; scope: "root"; owner: OplSettingsGroupOwner };

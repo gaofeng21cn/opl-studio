@@ -1,4 +1,4 @@
-import { Button, StateDot, IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, StateDot, IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { ClipboardList } from "lucide-react";
 import { useState } from "react";
 import { OnboardingModal } from "@deepseek-ai/dsh-client-ui-settings-models/src/client/OnboardingModal.tsx";

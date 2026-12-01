@@ -1,5 +1,5 @@
 import { Bot, Check, FilePlus2, FolderPlus, Search, Sparkles, X } from "lucide-react";
-import { Button, Input } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Input } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   CodexCapabilityCatalog,

@@ -1,5 +1,5 @@
 import type { Context, Fiber } from "@deepseek-ai/cordis";
-import type { HostObservable, SlotScopeAdapter, ScopedStandardSourceBinding, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots";
+import type { HostObservable, SlotScopeAdapter, ScopedStandardSourceBinding, StandardSourceBinding } from "@deepseek-ai/dsh-client-ui-slots/client";
 
 const absent: StandardSourceBinding = Object.freeze({ key: undefined, hooks: {}, keyedHooks: {}, props: {} });
 

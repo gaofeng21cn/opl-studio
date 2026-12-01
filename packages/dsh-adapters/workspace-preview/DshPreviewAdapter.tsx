@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { MarkdownText, type MarkdownLabels } from "@deepseek-ai/dsh-client-ui-primitives";
+import { MarkdownText, type MarkdownLabels } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import type { ThreadWorkspaceBytes } from "@gaofeng21cn/opl-host-contracts";
 import type { EcosystemWorkspaceBridge } from "./ecosystemWorkspaceProvider";
 

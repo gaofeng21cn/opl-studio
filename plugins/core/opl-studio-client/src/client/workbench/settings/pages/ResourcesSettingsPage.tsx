@@ -1,4 +1,4 @@
-import { SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
+import { SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { LinkCompanionSection } from "../LinkCompanionSection";
 import { actionPayloadComplete } from "../../settingsActions";
 import { useState } from "react";

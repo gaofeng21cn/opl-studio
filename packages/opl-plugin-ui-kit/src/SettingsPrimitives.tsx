@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pill, StateDot, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Pill, StateDot, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives/client";
 
 export function SettingRow({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
   return (

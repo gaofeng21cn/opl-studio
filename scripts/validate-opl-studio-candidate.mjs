@@ -57,7 +57,7 @@ const requiredFiles = [
   "vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
   "vendor/deepseek-harness/packages/client/ui-settings-general/src/client/SettingsRoot.tsx",
   "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css",
-  "vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts",
+  "vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts",
   "vendor/deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx",
   "plugins/core/opl-studio-client/src/client/types/use-sync-external-store.d.ts",
   "src/renderer-shell.html",
@@ -331,7 +331,7 @@ function assertApplicationHost(evidence) {
   assert(host.dsh_base_loaded === false, "Application Host must not load dsh-base");
   assert(host.active_shell_adopted === "app_owned" && host.release_ready === false, "Application Host implementation must not claim active-shell adoption or release readiness");
   assert(!profile.includes("dsh-base"), "Studio DSH profile must exclude dsh-base");
-  for (const id of ["system-prompt", "tools", "tool-executor-native", "webserver", "opl-dsh-tool-mcp", "opl-codex-native", "opl-framework-bridge", "opl-mcp-apps", "opl-host-core", "client-modules", "opl-studio-client", "plugin-inventory"]) {
+  for (const id of ["system-prompt", "tools", "tool-registry-native", "webserver", "opl-dsh-tool-mcp", "opl-codex-native", "opl-framework-bridge", "opl-mcp-apps", "opl-host-core", "client-modules", "opl-studio-client", "plugin-inventory"]) {
     assert(profile.includes(`id: ${id}`), `Studio DSH profile is missing ${id}`);
   }
   for (const id of ["opl-web-routes"]) {
@@ -448,7 +448,7 @@ function assertDeepSeekHarnessReuse(evidence, rendererSource) {
   const packageJson = readJson("package.json");
   const tsconfig = readJson("tsconfig.json");
   const typecheckConfig = readJson("tsconfig.typecheck.json");
-  const primitiveIndex = read("vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts");
+  const primitiveIndex = read("vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts");
   const composerPalette = read("plugins/core/opl-studio-client/src/client/workbench/ComposerCapabilityPalette.tsx");
   const contributionComponents = read("plugins/core/opl-studio-client/src/client/composition/contributionComponents.tsx");
   const runtimeShim = read("plugins/core/opl-studio-client/src/client/integrations/deepseek-harness/runtimeShim.ts");
@@ -552,16 +552,16 @@ function assertDeepSeekHarnessReuse(evidence, rendererSource) {
   assert(packageJson.dependencies?.["use-sync-external-store"] === "1.7.0", "vendored renderer closure must declare use-sync-external-store directly");
   assert(packageJson.dependencies?.["@deepseek-ai/dsh-client-web-react"] === undefined, "obsolete dsh-client-web-react must stay removed");
   assert(packageJson.dependencies?.["@deepseek-ai/dsh-client-ui-renderer"] === undefined, "ui-renderer must be reused as pinned source, not installed as a package");
-  const primitiveAlias = ["./vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts"];
-  assert(JSON.stringify(tsconfig.compilerOptions?.paths?.["@deepseek-ai/dsh-client-ui-primitives"]) === JSON.stringify(primitiveAlias), "renderer imports must resolve the DSH primitives specifier to the vendored upstream index");
-  assert(JSON.stringify(typecheckConfig.compilerOptions?.paths?.["@deepseek-ai/dsh-client-ui-primitives"]) === JSON.stringify(primitiveAlias), "typecheck imports must resolve the DSH primitives specifier to the vendored upstream index");
+  const primitiveAlias = ["./vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts"];
+  assert(JSON.stringify(tsconfig.compilerOptions?.paths?.["@deepseek-ai/dsh-client-ui-primitives/client"]) === JSON.stringify(primitiveAlias), "renderer imports must resolve the DSH primitives specifier to the vendored upstream index");
+  assert(JSON.stringify(typecheckConfig.compilerOptions?.paths?.["@deepseek-ai/dsh-client-ui-primitives/client"]) === JSON.stringify(primitiveAlias), "typecheck imports must resolve the DSH primitives specifier to the vendored upstream index");
   assert(!fs.existsSync(path.join(root, "src/integrations/deepseek-harness/uiPrimitives.tsx")), "the handwritten DSH primitive shim must stay absent");
   for (const [source, names] of [
     [appSource, ["Pill"]],
     [composerPalette, ["Button", "Input"]],
     [contributionComponents, ["Button", "Pill", "StateDot", "Tooltip"]]
   ]) {
-    assert(source.includes('from "@deepseek-ai/dsh-client-ui-primitives"'), "OPL primitive consumers must import the upstream DSH package specifier directly");
+    assert(source.includes('from "@deepseek-ai/dsh-client-ui-primitives/client"'), "OPL primitive consumers must import the upstream DSH package specifier directly");
     for (const name of names) assert(new RegExp(`export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`).test(primitiveIndex), `vendored DSH primitive index must export ${name}`);
   }
   assert(!mainSource.includes("--opl-brand-logo") && !mainSource.includes("branding/opl-app-logo.png"), "renderer must keep OPL identity text-only without a Logo asset");
@@ -660,7 +660,7 @@ function assertCodexModelControls(evidence, app, rendererSource) {
       && app.includes("replaceEphemeralQueue(ephemeralQueueRef.current.concat(item))"),
     "composer submissions during an active turn must enter the DSH queue"
   );
-  assert(slotHost.includes('from "@deepseek-ai/dsh-client-ui-primitives"') && slotHost.includes("<Menu"), "composer must build its product menu from the pinned DSH Menu primitive");
+  assert(slotHost.includes('from "@deepseek-ai/dsh-client-ui-primitives/client"') && slotHost.includes("<Menu"), "composer must build its product menu from the pinned DSH Menu primitive");
   assert(slotHost.includes('id: "automatic"') && slotHost.includes("label: autoModelLabel(studio.locale)") && slotHost.includes('studio.selectModel("__auto")'), "composer must expose App-owned Auto as the third root recommendation action");
   assert(!slotHost.includes('{ id: "__auto", name:'), "Auto must not be represented as a model row");
   assert(settingsPanel.includes('<option value="__auto">{autoModelLabel(settings.locale)}</option>'), "Settings must expose Auto model restoration");
@@ -809,7 +809,7 @@ assert(evidence.reused_oss_module_policy.byte_identical === dshManifest.snapshot
 assert(JSON.stringify(evidence.reused_oss_module_policy.compatibility_patches) === JSON.stringify(dshManifest.compatibility_patches), "candidate must bind reviewed compatibility patches");
 assert(evidence.reused_oss_module_policy.vendored_package_roots?.includes("packages/client/ui-primitives/src"), "DeepSeek Harness source reuse must include the complete ui-primitives tree");
 assert(evidence.reused_oss_module_policy.vendored_package_roots?.includes("packages/client/ui-renderer/src"), "DeepSeek Harness source reuse must include the complete ui-renderer tree");
-assert(evidence.reused_oss_module_policy.ui_primitives_index === "packages/client/ui-primitives/src/index.ts", "DeepSeek Harness primitive reuse must name the upstream index");
+assert(evidence.reused_oss_module_policy.ui_primitives_index === "packages/client/ui-primitives/src/client/index.ts", "DeepSeek Harness primitive reuse must name the upstream index");
 assert(JSON.stringify(evidence.reused_oss_module_policy.direct_reuse_modules) === JSON.stringify(expectedDshModules), "DeepSeek Harness runtime closure must match the manifest Application Host boundary");
   for (const primitive of ["Button", "Pill", "Input", "Tooltip", "StateDot", "Menu", "icons"]) {
   assert(evidence.reused_oss_module_policy.direct_ui_primitives?.includes(primitive), `missing direct DeepSeek Harness primitive evidence ${primitive}`);

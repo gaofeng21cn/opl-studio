@@ -24,51 +24,21 @@ function tsconfigAliasMap() {
   });
 }
 
-function sourceAliases(excludedSpecifiers = new Set()) {
+function stripClientSuffix(specifier) {
+  return specifier.endsWith("/client") ? specifier.slice(0, -"/client".length) : specifier;
+}
+
+function coversRequest(externalSet, specifier) {
+  return externalSet.has(specifier) || externalSet.has(stripClientSuffix(specifier));
+}
+
+function sourceAliases(externalSet = new Set()) {
   return tsconfigAliasMap()
-    .filter(({ specifier }) => !excludedSpecifiers.has(specifier))
+    .filter(({ specifier }) => !coversRequest(externalSet, specifier))
     .map(({ specifier, target }) => ({
       find: new RegExp(`^${specifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
       replacement: target
     }));
-}
-
-const STATIC_LINKED_VENDOR_SPECIFIERS = new Set([
-  "@deepseek-ai/dsh-client-ui-primitives",
-  "@deepseek-ai/dsh-client-ui-slots"
-]);
-
-function vendoredStaticModuleManifest(external = []) {
-  const externalSet = new Set(external);
-  const activeTargets = new Map(
-    tsconfigAliasMap()
-      .filter(({ specifier }) => STATIC_LINKED_VENDOR_SPECIFIERS.has(specifier) && !externalSet.has(specifier))
-      .map(({ specifier, target }) => [specifier, target])
-  );
-  const prefix = "\0opl-static-manifest:";
-  return {
-    name: "opl-vendored-static-module-manifest",
-    enforce: "pre",
-    resolveId(specifier) {
-      if (activeTargets.has(specifier)) return `${prefix}${specifier}`;
-      return undefined;
-    },
-    load(id) {
-      if (!id.startsWith(prefix)) return undefined;
-      const specifier = id.slice(prefix.length);
-      const target = activeTargets.get(specifier);
-      if (!target) return undefined;
-      const literalTarget = JSON.stringify(target);
-      return [
-        `import * as raw from ${literalTarget};`,
-        `export * from ${literalTarget};`,
-        `export const __$dsh_client_module_manifest = {`,
-        `  id: ${JSON.stringify(specifier)},`,
-        `  factory: () => Object.defineProperties({}, Object.fromEntries(Object.keys(raw).map((key) => [key, { enumerable: true, get: () => raw[key] }])))`,
-        `};`
-      ].join("\n");
-    }
-  };
 }
 
 function nodeModuleStub() {
@@ -112,21 +82,19 @@ export async function buildRendererEntry(entrypoint, outdir, format = "esm", { e
   const outputFormat = formats[format];
   if (!outputFormat) throw new Error(`Unsupported renderer output format: ${format}`);
   const name = path.basename(entrypoint).replace(/\.[^.]+$/, "");
-  const excludedAliases = new Set(
-    [...STATIC_LINKED_VENDOR_SPECIFIERS].filter((specifier) => !external.includes(specifier))
-  );
+  const externalSet = new Set(external);
   return build({
     root,
     configFile: false,
     publicDir: false,
     base: "./",
     logLevel: "warn",
-    plugins: [vendoredStaticModuleManifest(external), clientRuntimePolicy(), settingsSearchModule(), react()],
+    plugins: [clientRuntimePolicy(), settingsSearchModule(), react()],
     resolve: {
       dedupe: ["react", "react-dom"],
       alias: [
         { find: /^node:module$/, replacement: nodeModuleStub() },
-        ...sourceAliases(excludedAliases)
+        ...sourceAliases(externalSet)
       ],
       mainFields: ["main", "module"],
     },
@@ -158,7 +126,10 @@ export async function buildRendererEntry(entrypoint, outdir, format = "esm", { e
         fileName: () => `${name}.js`,
         cssFileName: name
       },
-      rollupOptions: { external, output: { inlineDynamicImports: true } }
+      rollupOptions: {
+        external: (id) => coversRequest(externalSet, id),
+        output: { inlineDynamicImports: true }
+      }
     }
   });
 }

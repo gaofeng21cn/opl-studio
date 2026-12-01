@@ -15,7 +15,7 @@
   "description": "OPL App Tier 2 control-tower workbench for OPL Flow multi-carrier ledger overview, active session collision guard, router controls, and native conversation handoff.",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.2"
+    "dsh": "0.2.3-alpha.3"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4"

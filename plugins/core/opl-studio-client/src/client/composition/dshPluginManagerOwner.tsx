@@ -6,7 +6,7 @@ import { softwareCanStart } from "../workbench/softwareExperience";
 import { SoftwareArtwork } from "../workbench/SoftwareArtwork";
 import { managedDependencyLabel, managedDependencyMissingPackages, managedDependencySummary, managedDependencyVersion, managedDependencyVersionSummary, managedDependencyPolicyLabel } from "../workbench/settings/maintenance";
 import type { ManagedUpdateProjection } from "../workbench/workbenchModel";
-import { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Switch, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Switch, Tag } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { PluginManagerOwnerPage, type PluginManagerOwnerItem, type PluginManagerOwnerTab, type PluginManagerOwnerPageProps } from "@opl-vendor/dsh-plugin-manager-page";
 import {
   bindSnapshotSelector,

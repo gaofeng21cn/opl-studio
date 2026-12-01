@@ -1,4 +1,4 @@
-import { Switch } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { ShortcutSettings } from "../ShortcutSettings";
 import { voiceRecognitionProvider } from "../../VoiceInput";
 

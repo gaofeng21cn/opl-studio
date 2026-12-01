@@ -1,6 +1,6 @@
 import { SettingsActionDialog } from "./settings/SettingsActionDialog";
 
-import { RiskConfirmation } from "@deepseek-ai/dsh-client-ui-primitives";
+import { RiskConfirmation } from "@deepseek-ai/dsh-client-ui-primitives/client";
 
 import { FeatureStatusPanel } from "./FeatureStatusPanel";
 
@@ -11,7 +11,7 @@ import { type SettingsActionRequest } from "./settingsActions";
 
 import { type ThemeKey } from "@gaofeng21cn/opl-dsh-adapters/dsh-locales";
 export type { SettingsActionRequest } from "./settingsActions";
-declare module "@deepseek-ai/dsh-client-ui-slots" {
+declare module "@deepseek-ai/dsh-client-ui-slots/client" {
   interface LocaleNamespaceMap {
     "settings.theme": ThemeKey;
   }

@@ -136,26 +136,45 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
       runInNewContext(await fs.readFile(path.join(staging, "platform/platform-seed.js"), "utf8"), { ...sandbox, module: seedModule, exports: seedModule.exports, require });
       const staticModules = new Map(seedModule.exports.getStaticModules().map(entry => [entry.id, entry]));
       const resolvedModules = new Map();
-      const resolveStatic = specifier => {
-        if (resolvedModules.has(specifier)) return resolvedModules.get(specifier);
-        const entry = staticModules.get(specifier);
-        assert.ok(entry, `missing static platform module ${specifier}`);
-        const exportsObject = entry.factory(resolveStatic);
-        resolvedModules.set(specifier, exportsObject);
+      const registrations = new Map();
+      const stripClient = specifier => specifier.endsWith("/client") ? specifier.slice(0, -"/client".length) : specifier;
+      const resolveFor = ownerId => specifier => {
+        const canonical = staticModules.has(specifier)
+          ? specifier
+          : specifier.startsWith("./") && ownerId
+            ? `${ownerId}/${specifier.slice(2)}`
+            : stripClient(specifier);
+        if (resolvedModules.has(canonical)) return resolvedModules.get(canonical);
+        const staticEntry = staticModules.get(canonical);
+        if (staticEntry) {
+          const exportsObject = staticEntry.factory(resolveFor(canonical));
+          resolvedModules.set(canonical, exportsObject);
+          return exportsObject;
+        }
+        const registration = registrations.get(canonical);
+        assert.ok(registration, `missing platform or immediate client module ${specifier} (resolved ${canonical})`);
+        const exportsObject = registration.factory(resolveFor(registration.id));
+        resolvedModules.set(canonical, exportsObject);
         return exportsObject;
       };
-      const registrations = new Map();
-      browser.__ModuleLoader__ = { load: registration => registrations.set(registration.id, registration) };
+      browser.__ModuleLoader__ = {
+        load: registration => {
+          const key = registration.chunk ? `${registration.id}/${registration.chunk}` : registration.id;
+          registrations.set(key, registration);
+        }
+      };
+      for (const officialId of ["@deepseek-ai/dsh-client-ui-slots", "@deepseek-ai/dsh-client-ui-primitives", "@deepseek-ai/dsh-client-ui-dockkit"]) {
+        const officialPath = require.resolve(`${officialId}/client`);
+        runInNewContext(await fs.readFile(officialPath, "utf8"), sandbox, { filename: officialPath });
+        assert.ok(registrations.has(officialId), `missing immediate DSH client bundle ${officialId}`);
+      }
       for (const id of ["opl-studio-client", "opl-mcp-apps", "opl-flow-workbench", "opl-runtime-status", "opl-materials-space", "opl-superagent", "opl-team-bots"]) {
         const name = `@gaofeng21cn/${id}`;
         const clientPath = require.resolve(`${name}/client`);
         runInNewContext(await fs.readFile(clientPath, "utf8"), sandbox, { filename: clientPath });
         const registration = registrations.get(name);
         assert.ok(registration, name);
-        const client = registration.factory(specifier => {
-          assert.ok(staticModules.has(specifier), `${name} requested non-platform module ${specifier}`);
-          return resolveStatic(specifier);
-        });
+        const client = registration.factory(resolveFor(name));
         assert.equal(typeof (client.default ?? client).apply, "function", name);
         if (id === "opl-studio-client") {
           const expected = createClientRuntimePolicy(resolveAppRepoRoot(root));

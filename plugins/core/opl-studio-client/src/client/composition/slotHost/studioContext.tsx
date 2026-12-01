@@ -24,6 +24,10 @@ import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, ty
 export { SettingsNavigationContext } from "../../workbench/settings/types";
 import type { OplStudioSurface } from "../oplStudioSurface";
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
+import type { DocumentPortalProps } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
+
+export function fallbackDocumentPortal({ children }: DocumentPortalProps) { return <>{children}</>; }
+export function useFallbackDocumentPortal() { return fallbackDocumentPortal; }
 type SidebarPanelActionsOwnerProps = {
   entries: readonly { id: string; label: string; pinned: boolean; active?: boolean }[];
   onOpen(id: string): void;
@@ -40,7 +44,7 @@ type ConversationHeroWorkspaceOwnerProps = {
   onClose: () => void;
 };
 
-declare module "@deepseek-ai/dsh-client-ui-slots" {
+declare module "@deepseek-ai/dsh-client-ui-slots/client" {
   interface SlotMap {
     sidebar: { kind: "single"; scope: "root"; owner: { collapsed: boolean; width: number; drawer: boolean } };
     main: { kind: "keyed"; scope: "root"; owner: object };

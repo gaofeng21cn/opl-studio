@@ -85,10 +85,11 @@ ref, package cohort, GUI roots, and file inventory consumed by
 2. Update the manifest, `package.json`, and lockfile together, install, then run
    `npm run dsh:replay -- --source <checkout>` (or `npm run dsh:verify -- --source <checkout>`
    without regenerating vendor sources). Verification checks exact installed
-   cohort alignment, reverses and verifies the React 19 compatibility patch
+   cohort alignment, reverses and verifies the reviewed compatibility patch
    digests, validates Desktop/Web schemas via official DSH APIs, and runs Host,
-   Client Cordis, headless, and candidate gates. For `0.2.3-alpha.2`, the keyed
-   `main` slot uses `conversation` fallback (`activePanelId: null`).
+   Client Cordis, headless, and candidate gates. For `0.2.3-alpha.3`, the keyed
+   `main` slot uses `conversation` fallback (`activePanelId: null`), and `ui-slots`,
+   `ui-primitives`, and `ui-dockkit` load as `immediately: true` dynamic client rows.
 
 ## Three-Carrier And Rendered Acceptance
 

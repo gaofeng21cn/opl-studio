@@ -3,12 +3,6 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "paths": {
-      "@deepseek-ai/dsh-client-ui-primitives": [
-        "./vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts"
-      ],
-      "@deepseek-ai/dsh-client-ui-slots": [
-        "./vendor/deepseek-harness/packages/client/ui-slots/src/index.ts"
-      ],
       "@deepseek-ai/dsh-client-ui-plugin-manager/client": [
         "./vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx"
       ],
@@ -35,6 +29,12 @@
       ],
       "@deepseek-ai/dsh-util-code-language": [
         "./node_modules/@deepseek-ai/dsh-util-code-language/lib/types/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-primitives/client": [
+        "./vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-slots/client": [
+        "./vendor/deepseek-harness/packages/client/ui-slots/src/client/index.ts"
       ]
     },
     "types": [
