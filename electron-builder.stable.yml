@@ -80,9 +80,10 @@ win:
     - from: resources/opl-wsl-host/node_modules
       to: opl-wsl-host/node_modules
   icon: assets/branding/opl-studio.png
+  # Stable Windows publishes only the NSIS installer, blockmap, and latest.yml;
+  # building an unused portable zip added ~9 minutes per release and was immediately deleted.
   target:
     - nsis
-    - zip
 nsis:
   guid: 427792ec-b878-5efa-a09e-f4e17d0b65a9
   # Stable uses the same current-user oneClick carrier as Preview so the
