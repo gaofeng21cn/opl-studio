@@ -306,3 +306,36 @@ test('Stable Windows builder config drops the unused zip target while keeping NS
   assert.deepEqual(stableBuilder.win.target, ['nsis']);
   assert.equal(stableBuilder.nsis.differentialPackage, true);
 });
+
+test('macOS Stable build plan defers inline app notarization when OPL_MACOS_DEFER_NOTARIZATION is enabled', () => {
+  const creds = { appleId: 'bot@example.com', appleIdPassword: 'app-password', teamId: 'TEAM123456' };
+  assert.throws(
+    () => resolveStableBuildPlan(['--platform', 'darwin', '--arch', 'arm64'], { ...env, OPL_REQUIRE_MACOS_GATEKEEPER: 'true', OPL_MACOS_DEFER_NOTARIZATION: 'true' }),
+    /credentials/
+  );
+  const deferred = resolveStableBuildPlan(
+    ['--platform', 'darwin', '--arch', 'arm64'],
+    { ...env, ...creds, APPLE_ID: 'bot@example.com', APPLE_APP_SPECIFIC_PASSWORD: 'app-password', APPLE_TEAM_ID: 'TEAM123456', OPL_REQUIRE_MACOS_GATEKEEPER: 'true', OPL_MACOS_DEFER_NOTARIZATION: 'true' }
+  );
+  assert.ok(deferred.args.includes('--config.mac.notarize=false'));
+  for (const key of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'appleId', 'appleIdPassword', 'teamId']) {
+    assert.equal(Object.prototype.hasOwnProperty.call(deferred.env, key), false, `unexpected ${key} leaked to deferred electron-builder env`);
+  }
+
+  const inline = resolveStableBuildPlan(
+    ['--platform', 'darwin', '--arch', 'arm64'],
+    { ...env, ...creds, OPL_REQUIRE_MACOS_GATEKEEPER: 'true' }
+  );
+  assert.equal(inline.args.includes('--config.mac.notarize=false'), false);
+  assert.equal(inline.env.APPLE_ID, 'bot@example.com');
+  assert.equal(inline.env.APPLE_APP_SPECIFIC_PASSWORD, 'app-password');
+  assert.equal(inline.env.APPLE_TEAM_ID, 'TEAM123456');
+
+  for (const nonMac of ['win32', 'linux']) {
+    const plan = resolveStableBuildPlan(
+      ['--platform', nonMac, '--arch', 'x64'],
+      { ...env, ...creds, OPL_MACOS_DEFER_NOTARIZATION: 'true' }
+    );
+    assert.equal(plan.args.includes('--config.mac.notarize=false'), false);
+  }
+});

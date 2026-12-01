@@ -60,10 +60,18 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
   const applePassword = env.APPLE_APP_SPECIFIC_PASSWORD || env.appleIdPassword;
   const appleTeam = env.APPLE_TEAM_ID || env.teamId;
   if (platform === 'darwin' && env.OPL_REQUIRE_MACOS_GATEKEEPER === 'true' && (!appleId || !applePassword || !appleTeam)) throw new Error('Stable App notarization credentials are required');
-  if (appleId && applePassword && appleTeam) Object.assign(commandEnvironment, { APPLE_ID: appleId, APPLE_APP_SPECIFIC_PASSWORD: applePassword, APPLE_TEAM_ID: appleTeam });
+  const deferMacosNotarization = platform === 'darwin' && env.OPL_MACOS_DEFER_NOTARIZATION === 'true';
+  if (deferMacosNotarization) {
+    for (const key of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'appleId', 'appleIdPassword', 'teamId']) {
+      delete commandEnvironment[key];
+    }
+  } else if (appleId && applePassword && appleTeam) {
+    Object.assign(commandEnvironment, { APPLE_ID: appleId, APPLE_APP_SPECIFIC_PASSWORD: applePassword, APPLE_TEAM_ID: appleTeam });
+  }
   const platformFlag = platform === 'darwin' ? '--mac' : platform === 'win32' ? '--win' : '--linux';
   const args = [platformFlag, ...(directoryOnly ? ['--dir'] : []), `--${arch}`, '--config', 'electron-builder.stable.yml',
-    `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`, '--publish', 'never', ...builderOptions];
+    `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`, '--publish', 'never',
+    ...(deferMacosNotarization ? ['--config.mac.notarize=false'] : []), ...builderOptions];
   // Preserve the existing Linux installer namespace (x64, rather than Debian's amd64).
   if (platform === 'linux') args.push(`--config.linux.artifactName=One-Person-Lab-${display}-linux-${arch}.` + "${ext}");
   return { platform, arch, directoryOnly, reuseRenderer, display, machine, args, env: commandEnvironment };
