@@ -201,6 +201,36 @@ test("classifyAndRefreshDshPluginUpdate honestly separates renderer_reload from 
       }),
       "renderer_reload"
     );
+
+    assert.equal(
+      await classifyAndRefreshDshPluginUpdate({
+        installed: { "@gaofeng21cn/opl-flow-workbench": "0.1.0" },
+        dshProfileDir: profileDir,
+        clientModules: {
+          clientPath: () => path.join(profileDir, "node_modules/@gaofeng21cn/opl-flow-workbench/lib/client.js"),
+          rebuilt: async () => "rev-flow-0.1.0"
+        }
+      }),
+      "renderer_reload"
+    );
+
+    const linkedSourceDir = path.join(root, "linked-client-src");
+    fs.mkdirSync(path.join(linkedSourceDir, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(linkedSourceDir, "lib/client.js"), "// linked bundle");
+    const profilePkgLink = path.join(profileDir, "node_modules/@gaofeng21cn/opl-studio-client");
+    fs.mkdirSync(path.dirname(profilePkgLink), { recursive: true });
+    fs.symlinkSync(linkedSourceDir, profilePkgLink, "dir");
+    assert.equal(
+      await classifyAndRefreshDshPluginUpdate({
+        installed: { "@gaofeng21cn/opl-studio-client": "0.1.7" },
+        dshProfileDir: profileDir,
+        clientModules: {
+          clientPath: () => path.join(linkedSourceDir, "lib/client.js"),
+          rebuilt: async () => "rev-linked-0.1.7"
+        }
+      }),
+      "renderer_reload"
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
