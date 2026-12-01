@@ -14,7 +14,12 @@ import {
   validateFinalizedDmgReceipt
 } from "../../scripts/desktop/macos-distribution.mjs";
 import { buildAppUpdateConfig, writeAppUpdateConfig, verifyPackagedHostStartup, verifyDesktopUpdaterDependencies } from "../../scripts/desktop/write-app-update-config.mjs";
-import { nextPatchVersion, SQUIRREL_REPLACEMENT_TIMEOUT_MS, updaterFixtureBuildArgs } from "../../scripts/desktop/qualify-local-updater.mjs";
+import {
+  nextPatchVersion,
+  SQUIRREL_REPLACEMENT_TIMEOUT_MS,
+  updaterFixtureBuildArgs,
+  updaterQualificationLaunchEnv
+} from "../../scripts/desktop/qualify-local-updater.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -326,4 +331,31 @@ test('prepublication update baseline excludes drafts, prereleases and newer or i
   ], '0.1.15');
   assert.equal(chosen.version, '0.1.13');
   assert.equal(selectPreviousUpdaterAsset([release('0.1.15')], '0.1.15'), undefined);
+});
+
+test("updater qualification launch env strips NODE_OPTIONS and isolates Framework/Link daemons", () => {
+  const env = updaterQualificationLaunchEnv({
+    baseEnv: {
+      PATH: "/usr/bin:/Users/builder/.local/bin",
+      NODE_OPTIONS: '--max-old-space-size=8192 --require="/tmp/opl-macos-signing-fs.cjs"',
+      NODE_PATH: "/tmp/custom-node-path",
+      ELECTRON_RUN_AS_NODE: "1",
+      OPL_DAEMON_BIN: "/Users/builder/.local/bin/opld"
+    },
+    homeRoot: "/tmp/updater-home",
+    feedUrl: "http://127.0.0.1:41234/",
+    stateRoot: "/tmp/updater-state",
+    nodeExecutable: "/usr/local/bin/node"
+  });
+  assert.equal(env.HOME, "/tmp/updater-home");
+  assert.equal(env.CODEX_HOME, path.join("/tmp/updater-home", ".codex"));
+  assert.equal(env.OPL_DATA_DIR, path.join("/tmp/updater-home", "opl-data"));
+  assert.equal(env.OPL_STATE_DIR, path.join("/tmp/updater-home", "opl-state"));
+  assert.equal(env.OPL_LINK_HOST_DATA_DIR, path.join("/tmp/updater-home", ".opl-link-host"));
+  assert.equal(env.OPL_DAEMON_AUTO_START, "0");
+  assert.equal(env.OPL_APP_OPL_BIN, "/usr/bin/true");
+  assert.equal(env.NODE_OPTIONS, undefined);
+  assert.equal(env.NODE_PATH, undefined);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(env.OPL_DAEMON_BIN, undefined);
 });

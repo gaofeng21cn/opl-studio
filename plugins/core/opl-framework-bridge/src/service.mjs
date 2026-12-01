@@ -224,7 +224,10 @@ export class OplFrameworkBridge extends EventEmitter {
     if (!this.hasCustomOpl) {
       try { await this.client.connect(); }
       catch (err) {
-        if (err?.code !== "daemon_not_found" || this.client.daemonBin || this.client.env?.OPL_DAEMON_BIN) throw err;
+        if (
+          (err?.code !== "daemon_not_found" && !(err?.code === "daemon_unavailable" && !this.client.autoStart))
+          || this.client.daemonBin || this.client.env?.OPL_DAEMON_BIN
+        ) throw err;
         this.startError = err.code;
       }
     }
