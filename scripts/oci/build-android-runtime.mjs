@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildLocalDockerImage, resolveDockerBuildInputs } from "./resolve-build-inputs.mjs";
 import { requireLinuxArm64Image } from "./docker-image-platform.mjs";
 
@@ -26,7 +27,34 @@ function requireCleanStudioSource() {
 }
 
 function verifyRootfsArchive(file) {
-  execFileSync("python3", [path.join(root, "scripts/oci/verify-android-rootfs.py"), file], { stdio: "inherit" });
+  const output = execFileSync("python3", [
+    path.join(root, "scripts/oci/verify-android-rootfs.py"), file, "--print-expanded-bytes"
+  ], { encoding: "utf8" }).trim();
+  const expandedBytes = Number(output);
+  if (!Number.isSafeInteger(expandedBytes) || expandedBytes <= 0) {
+    throw new Error("Rootfs verifier did not return a valid expanded archive size.");
+  }
+  return expandedBytes;
+}
+
+export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs) {
+  const archiveBytes = fs.statSync(archive).size;
+  const sha256 = execFileSync("shasum", ["-a", "256", archive], { encoding: "utf8" }).trim().split(/\s+/)[0];
+  return {
+    schema: "opl_studio_android_runtime.v1",
+    platform: "linux/arm64",
+    artifact: { name: path.basename(archive), bytes: archiveBytes, sha256 },
+    rootfsBytes,
+    studioVersion: version,
+    studioCommit: inputs.sourceRevision,
+    appCommit: inputs.appRef,
+    frameworkCommit: inputs.frameworkRef,
+    codexVersion: inputs.codexVersion,
+    entrypoint: "/usr/local/bin/opl-android-studio",
+    rootfsLayout: "Debian ARM64 root filesystem with OPL Studio, Framework, and Codex",
+    hostBindings: { data: "/data", projects: "/projects" },
+    loopback: { host: "127.0.0.1", configuredPort: 0, webuiPasswordRequired: true, sessionSecretRequired: true }
+  };
 }
 
 function exportRootfs(image, archive, manifest, inputs) {
@@ -40,24 +68,8 @@ function exportRootfs(image, archive, manifest, inputs) {
     execFileSync("docker", ["export", "--output", rawArchive, container]);
     execFileSync("python3", [path.join(root, "scripts/oci/normalize-android-rootfs.py"), rawArchive, normalizedArchive]);
     execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", normalizedArchive, archive]);
-    verifyRootfsArchive(archive);
-    const archiveBytes = fs.statSync(archive).size;
-    const sha256 = execFileSync("shasum", ["-a", "256", archive], { encoding: "utf8" }).trim().split(/\s+/)[0];
-    const record = {
-      schema: "opl_studio_android_runtime.v1",
-      platform: "linux/arm64",
-      artifact: { name: path.basename(archive), bytes: archiveBytes, sha256 },
-      rootfsBytes: fs.statSync(rawArchive).size,
-      studioVersion: version,
-      studioCommit: inputs.sourceRevision,
-      appCommit: inputs.appRef,
-      frameworkCommit: inputs.frameworkRef,
-      codexVersion: inputs.codexVersion,
-      entrypoint: "/usr/local/bin/opl-android-studio",
-      rootfsLayout: "Debian ARM64 root filesystem with OPL Studio, Framework, and Codex",
-      hostBindings: { data: "/data", projects: "/projects" },
-      loopback: { host: "127.0.0.1", configuredPort: 0, webuiPasswordRequired: true, sessionSecretRequired: true }
-    };
+    const rootfsBytes = verifyRootfsArchive(archive);
+    const record = createAndroidRuntimeManifest(archive, rootfsBytes, inputs);
     fs.writeFileSync(manifest, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
     console.log(JSON.stringify(record, null, 2));
   } finally {
@@ -66,13 +78,15 @@ function exportRootfs(image, archive, manifest, inputs) {
   }
 }
 
-requireCleanStudioSource();
-const archive = path.resolve(option("--output", path.join(os.tmpdir(), defaultName)));
-const manifest = path.resolve(option("--manifest", `${archive}.json`));
-const image = option("--image", "opl-studio-android-runtime:local");
-if (fs.existsSync(archive) || fs.existsSync(manifest)) {
-  throw new Error("Refusing to replace an existing Android rootfs artifact.");
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  requireCleanStudioSource();
+  const archive = path.resolve(option("--output", path.join(os.tmpdir(), defaultName)));
+  const manifest = path.resolve(option("--manifest", `${archive}.json`));
+  const image = option("--image", "opl-studio-android-runtime:local");
+  if (fs.existsSync(archive) || fs.existsSync(manifest)) {
+    throw new Error("Refusing to replace an existing Android rootfs artifact.");
+  }
+  const inputs = resolveDockerBuildInputs();
+  buildLocalDockerImage(image, inputs);
+  exportRootfs(image, archive, manifest, inputs);
 }
-const inputs = resolveDockerBuildInputs();
-buildLocalDockerImage(image, inputs);
-exportRootfs(image, archive, manifest, inputs);

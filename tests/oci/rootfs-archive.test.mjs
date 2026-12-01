@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { gunzipSync } from "node:zlib";
+import { createAndroidRuntimeManifest } from "../../scripts/oci/build-android-runtime.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const normalizer = path.join(root, "scripts/oci/normalize-android-rootfs.py");
@@ -87,6 +90,14 @@ with tarfile.open(sys.argv[1], "w:gz") as archive:
 `, valid]);
   const result = execFileSync("python3", [verifier, valid], { encoding: "utf8" });
   assert.equal(result, "");
+  const expandedBytes = Number(execFileSync("python3", [verifier, valid, "--print-expanded-bytes"], { encoding: "utf8" }));
+  const artifactBytes = fs.readFileSync(valid);
+  const manifest = createAndroidRuntimeManifest(valid, expandedBytes, {
+    sourceRevision: "1".repeat(40), appRef: "2".repeat(40), frameworkRef: "3".repeat(40), codexVersion: "1.2.3"
+  });
+  assert.equal(manifest.rootfsBytes, gunzipSync(artifactBytes).byteLength);
+  assert.equal(manifest.artifact.bytes, artifactBytes.byteLength);
+  assert.equal(manifest.artifact.sha256, createHash("sha256").update(artifactBytes).digest("hex"));
   const missing = path.join(directory, "missing.tar.gz");
   execFileSync("python3", ["-c", `
 import io, sys, tarfile

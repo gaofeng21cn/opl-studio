@@ -1,3 +1,4 @@
+import gzip
 import pathlib
 import sys
 import tarfile
@@ -54,11 +55,19 @@ def verify(archive_path):
     if missing:
         raise ValueError(f"Rootfs archive is missing {', '.join(sorted(missing))}")
 
+    expanded_bytes = 0
+    with gzip.open(archive_path, "rb") as source:
+        while chunk := source.read(1024 * 1024):
+            expanded_bytes += len(chunk)
+    return expanded_bytes
+
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: verify-android-rootfs.py <rootfs.tar.gz>")
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--print-expanded-bytes"):
+        raise SystemExit("usage: verify-android-rootfs.py <rootfs.tar.gz> [--print-expanded-bytes]")
     try:
-        verify(sys.argv[1])
+        expanded_bytes = verify(sys.argv[1])
+        if len(sys.argv) == 3:
+            print(expanded_bytes)
     except (OSError, tarfile.TarError, ValueError) as error:
         raise SystemExit(str(error)) from error
