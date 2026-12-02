@@ -446,8 +446,14 @@ export class OplHostCore extends EventEmitter {
         reasonCode: "app_server_busy", exitCode: -1, stderr: "app_server_busy", stdout: "" };
     }
     const receipt = await this.opl.executeAction(payload);
+    const codexConfigGatewayActions = new Set([
+      "gateway_account_use_for_model_access",
+      "gateway_account_repair",
+      "gateway_account_complete_setup",
+      "gateway_account_disconnect"
+    ]);
     if (
-      payload?.actionId === "gateway_account_use_for_model_access"
+      codexConfigGatewayActions.has(payload?.actionId)
       && payload?.dryRun === false
       && receipt?.status === "executed"
       && receipt?.exitCode === 0

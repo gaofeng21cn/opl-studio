@@ -290,13 +290,39 @@ test("successful Gateway model-access execution reloads the persistent App Serve
   });
   assert.equal(reloadCount, 1);
 
+  for (const actionId of [
+    "gateway_account_repair",
+    "gateway_account_complete_setup",
+    "gateway_account_disconnect"
+  ]) {
+    await core.invoke("executeAction", { actionId, payload: { confirmed: true }, dryRun: true });
+  }
+  assert.equal(reloadCount, 1);
+
+  await core.invoke("executeAction", { actionId: "gateway_account_repair", payload: {}, dryRun: false });
+  assert.equal(reloadCount, 2);
+
+  await core.invoke("executeAction", {
+    actionId: "gateway_account_complete_setup",
+    payload: { group_id: "3" },
+    dryRun: false
+  });
+  assert.equal(reloadCount, 3);
+
+  await core.invoke("executeAction", {
+    actionId: "gateway_account_disconnect",
+    payload: { confirmed: true },
+    dryRun: false
+  });
+  assert.equal(reloadCount, 4);
+
   await core.invoke("executeAction", {
     actionId: "unrelated_action",
     payload: { confirmed: true },
     dryRun: false
   });
-  assert.equal(reloadCount, 1);
-  assert.equal(actionCalls.length, 3);
+  assert.equal(reloadCount, 4);
+  assert.equal(actionCalls.length, 9);
 });
 
 test("App Server exit clears pending interactive requests instead of leaving stale approvals", async (t) => {
