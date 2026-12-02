@@ -42,6 +42,7 @@ export function checkDshPluginVersionBumps({
 
   const unbumped = [];
   let checkedTargets = 0;
+  const lockfileRelevantDirectories = new Set();
 
   if (!lockfileOnly) {
     if (!baseRef) {
@@ -51,6 +52,19 @@ export function checkDshPluginVersionBumps({
     const classified = classifyChangedDshPlugins({ root, changedFiles, baseRef });
     const affected = [...classified.affectedPlugins, ...classified.affectedSdks];
     checkedTargets = affected.length;
+    for (const target of affected) lockfileRelevantDirectories.add(target.relativeDirectory);
+
+    const changedPaths = new Set(classified.changedFiles);
+    for (const target of targets) {
+      if (!changedPaths.has(`${target.relativeDirectory}/package.json`)) continue;
+      const previous = readManifestAtGitRef(
+        root,
+        target.relativeDirectory,
+        baseRef,
+        target.kind === "plugin" ? `plugins/${target.id}` : null,
+      );
+      if (previous?.version !== target.manifest.version) lockfileRelevantDirectories.add(target.relativeDirectory);
+    }
 
     for (const target of affected) {
       const prev = readManifestAtGitRef(
@@ -74,13 +88,16 @@ export function checkDshPluginVersionBumps({
     }
   }
 
+  const relevantLockfileMismatches = lockfileOnly
+    ? lockfileMismatches
+    : lockfileMismatches.filter((entry) => lockfileRelevantDirectories.has(entry.relativeDirectory));
   return {
     schema: "opl_dsh_plugin_bump_check.v1",
-    ok: lockfileMismatches.length === 0 && unbumped.length === 0,
+    ok: relevantLockfileMismatches.length === 0 && unbumped.length === 0,
     lockfileOnly,
     baseRef: lockfileOnly ? null : baseRef,
     checkedTargets,
-    lockfileMismatches,
+    lockfileMismatches: relevantLockfileMismatches,
     unbumped,
   };
 }
@@ -101,7 +118,7 @@ export function main(argv = process.argv.slice(2)) {
     console.log([
       "Usage: npm run check:dsh-plugin-bumps -- [--base <ref> | --lockfile-only]",
       "",
-      "Verify that affected publishable DSH plugins/SDKs incremented their versions and package-lock.json stays synced.",
+      "Require version bumps for runtime changes to publishable DSH plugins/SDKs and check lockfile parity.",
     ].join("\n"));
     return;
   }

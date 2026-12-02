@@ -22,8 +22,10 @@ test("default validation is source-only and does not build a release carrier", a
   assert.ok(pnpmSetupIndex >= 0 && pnpmSetupIndex < validationIndex);
   assert.match(job.steps[pnpmSetupIndex].with.version, /^\d+\.\d+\.\d+$/);
   assert.match(JSON.stringify(job), /npm run test:source/);
-  assert.match(JSON.stringify(job), /candidateContractEvidence\.json/);
-  assert.ok(job.steps.some(step => step.with?.repository === appRepository));
+  const appCheckouts = job.steps.filter(step => step.with?.repository === appRepository);
+  assert.equal(appCheckouts.length, 1);
+  assert.equal(appCheckouts[0].with.path, "app-product");
+  assert.equal(job.env.OPL_APP_REPO_ROOT, "${{ github.workspace }}/" + appCheckouts[0].with.path);
   assert.doesNotMatch(JSON.stringify(job), /electron-builder|smoke:desktop-live|smoke:docker|headless:install|dist:mac/i);
 
   const packageJson = JSON.parse(await readFile(packageUrl, "utf8"));

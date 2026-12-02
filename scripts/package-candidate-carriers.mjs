@@ -55,11 +55,16 @@ function gitOutput(args) {
   return result.stdout.trim();
 }
 
-function assertTrackedSourceClean(phase) {
-  const trackedChanges = gitOutput(["status", "--porcelain", "--untracked-files=no"]);
-  if (trackedChanges) {
+function trackedSourceIsDirty() {
+  return Boolean(gitOutput(["status", "--porcelain", "--untracked-files=no"]));
+}
+
+function assertTrackedSourceClean(phase, required) {
+  const dirty = trackedSourceIsDirty();
+  if (required && dirty) {
     throw new Error(`candidate carrier evidence requires committed Studio source ${phase}`);
   }
+  return dirty;
 }
 
 function resolveDesktopAppPath() {
@@ -135,6 +140,9 @@ function buildManifest(contract, sourceCommit, artifactPaths) {
 }
 
 function main() {
+  const requireClean = process.argv.includes("--release")
+    || process.env.CI === "true"
+    || process.env.OPL_DESKTOP_RELEASE_IDENTITY === "stable";
   const contract = resolveCarrierEvidenceContract();
   if (JSON.stringify(contract.required_entries) !== JSON.stringify([
     "electron_desktop",
@@ -144,7 +152,7 @@ function main() {
     throw new Error("App contract carrier evidence entries changed; update the Studio packager explicitly");
   }
 
-  assertTrackedSourceClean("before qualification");
+  const initiallyDirty = assertTrackedSourceClean("before qualification", requireClean);
   const sourceCommit = gitOutput(["rev-parse", "HEAD"]);
   if (!/^[0-9a-f]{40}$/.test(sourceCommit)) {
     throw new Error("Studio source commit must be an exact lowercase Git SHA");
@@ -154,7 +162,7 @@ function main() {
     ?? evidence.candidate_runtime_qualification?.external_cohort?.framework_commit;
   // Materialize gitignored bootstrap resources from the single canonical App installer.
   materializeFrameworkBootstrap({ studioRoot: root, targetRoot: root, appRoot, frameworkRef });
-  assertTrackedSourceClean("after Framework bootstrap materialization");
+  const bootstrapDirty = assertTrackedSourceClean("after Framework bootstrap materialization", requireClean);
 
   const manifestPath = path.resolve(root, contract.manifest_path);
   const standaloneArtifact = "out/standalone-headless-webui.tgz";
@@ -182,23 +190,26 @@ function main() {
     assertArtifact(artifactPath, `${carrierId} candidate artifact`);
   }
 
-  assertTrackedSourceClean("after qualification");
-  if (gitOutput(["rev-parse", "HEAD"]) !== sourceCommit) throw new Error("candidate source changed during qualification");
+  const finallyDirty = assertTrackedSourceClean("after qualification", requireClean);
   if (gitOutput(["rev-parse", "HEAD"]) !== sourceCommit) {
     throw new Error("Studio source commit changed during candidate carrier qualification");
   }
 
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(
-    manifestPath,
-    `${JSON.stringify(buildManifest(contract, sourceCommit, artifactPaths), null, 2)}\n`,
-    "utf8"
-  );
+  const sourceDirty = initiallyDirty || bootstrapDirty || finallyDirty;
+  if (!sourceDirty) {
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    fs.writeFileSync(
+      manifestPath,
+      `${JSON.stringify(buildManifest(contract, sourceCommit, artifactPaths), null, 2)}\n`,
+      "utf8"
+    );
+  }
   console.log(JSON.stringify({
     status: "opl_studio_candidate_carriers_packaged",
     source_commit: sourceCommit,
     app_contract_root: appRoot,
-    manifest: path.relative(root, manifestPath),
+    source_dirty: sourceDirty,
+    manifest: sourceDirty ? null : path.relative(root, manifestPath),
     carriers: artifactPaths,
     candidate_only: true,
     release_authority: false

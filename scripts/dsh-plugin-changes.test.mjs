@@ -116,6 +116,49 @@ test("classifyChangedDshPlugins ignores tests/docs and propagates transitive pac
   }
 });
 
+test("classifyChangedDshPlugins ignores source files whose diff only adds comments", () => {
+  const { dir, write } = createFixtureRepo();
+  try {
+    git(dir, "checkout", "-b", "feat/comment-only");
+    write("plugins/channels/opl-channel-weixin/src/index.mjs", "// explanatory comment\nexport function apply() {}\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "comment-only change");
+    const result = classifyChangedDshPlugins({ root: dir, changedFiles: ["plugins/channels/opl-channel-weixin/src/index.mjs"], baseRef: "main" });
+    assert.deepEqual(result.affectedPlugins, []);
+    assert.deepEqual(result.affectedSdks, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("classifyChangedDshPlugins ignores trailing comments without ignoring nearby runtime changes", () => {
+  const { dir, write } = createFixtureRepo();
+  try {
+    git(dir, "checkout", "-b", "feat/trailing-comment");
+    write("plugins/channels/opl-channel-weixin/src/index.mjs", "export function apply() {} /* explanation */\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "trailing comment only");
+    const result = classifyChangedDshPlugins({ root: dir, changedFiles: ["plugins/channels/opl-channel-weixin/src/index.mjs"], baseRef: "main" });
+    assert.deepEqual(result.affectedPlugins, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("classifyChangedDshPlugins detects runtime edits beside trailing comments", () => {
+  const { dir, write } = createFixtureRepo();
+  try {
+    git(dir, "checkout", "-b", "feat/comment-and-runtime");
+    write("plugins/channels/opl-channel-weixin/src/index.mjs", "export function apply() { return 2; } /* explanation */\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "runtime and comment change");
+    const result = classifyChangedDshPlugins({ root: dir, changedFiles: ["plugins/channels/opl-channel-weixin/src/index.mjs"], baseRef: "main" });
+    assert.deepEqual(result.affectedPlugins.map(({ id }) => id), ["opl-channel-weixin"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("hasRuntimeManifestChange ignores non-runtime metadata and detects engines.dsh drift", () => {
   assert.equal(
     hasRuntimeManifestChange(
@@ -131,6 +174,26 @@ test("hasRuntimeManifestChange ignores non-runtime metadata and detects engines.
     ),
     true,
   );
+});
+
+test("documentation, tests, and comments require neither a version bump nor a lockfile edit", () => {
+  const { dir, write } = createFixtureRepo();
+  try {
+    git(dir, "checkout", "-b", "docs/plugin-readme");
+    write("plugins/channels/opl-channel-weixin/README.md", "Documentation update.\n");
+    write("plugins/channels/opl-channel-weixin/src/docs/usage.txt", "Usage instructions.\n");
+    write("plugins/channels/opl-channel-weixin/src/index.test.mjs", "export {};\n");
+    write("plugins/channels/opl-channel-weixin/src/index.mjs", "export function apply() {} /* explanation */\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "docs, tests, and comments");
+
+    const pullRequestCheck = checkDshPluginVersionBumps({ root: dir, baseRef: "main" });
+    assert.equal(pullRequestCheck.ok, true);
+    assert.equal(pullRequestCheck.checkedTargets, 0);
+    assert.deepEqual(bumpDshPlugins({ root: dir, baseRef: "main", dryRun: true }).targets, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("checkDshPluginVersionBumps catches unbumped plugins and bumpDshPlugins repairs package.json and package-lock.json", () => {

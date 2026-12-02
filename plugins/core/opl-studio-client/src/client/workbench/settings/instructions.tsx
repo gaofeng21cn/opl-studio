@@ -1,9 +1,9 @@
 import { ChevronDown, LoaderCircle, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { WorkbenchSettingsProjection } from "../workbenchModel";
 
-import type { WorkbenchSettings } from "../settingsModel";
+import { AdditionalInstructionsTooLargeError, type WorkbenchSettings } from "../settingsModel";
 
 import { type SettingsActionRequest } from "../settingsActions";
 
@@ -33,6 +33,15 @@ export function CodexInstructionsEditor({
   const [userDraft, setUserDraft] = useState(userAgents?.content ?? "");
   const [additionalDraft, setAdditionalDraft] = useState(additionalInstructions);
   const [additionalSaved, setAdditionalSaved] = useState(false);
+  const [additionalError, setAdditionalError] = useState<"size" | "storage" | null>(null);
+  const additionalStatusId = useId();
+  const additionalStatus = additionalError === "size"
+    ? (locale === "zh" ? "附加指令超过 64 KiB。请缩短内容后再保存。" : "Instructions exceed 64 KiB. Shorten them before saving.")
+    : additionalError === "storage"
+      ? (locale === "zh" ? "无法保存附加指令，草稿已保留。" : "Could not save instructions. Your draft is still available.")
+      : additionalSaved
+        ? (locale === "zh" ? "已保存，将从下一个新会话生效" : "Saved; applies to the next new conversation")
+        : "";
   const sameAsDefault = Boolean(userAgents?.sha256 && defaultAgents?.sha256 && userAgents.sha256 === defaultAgents.sha256);
   const refreshLabel = locale === "zh" ? "刷新本机指令" : "Refresh local instructions";
   const saveLabel = locale === "zh" ? "保存本机指令" : "Save local instructions";
@@ -136,11 +145,17 @@ export function CodexInstructionsEditor({
               aria-label={locale === "zh" ? "新会话附加指令" : "Additional instructions for new conversations"}
               placeholder={locale === "zh" ? "留空表示不附加任何内容" : "Leave blank to inject nothing"}
               spellCheck={false}
-              onChange={(event) => { setAdditionalDraft(event.currentTarget.value); setAdditionalSaved(false); }}
+              aria-invalid={additionalError === "size" || undefined}
+              aria-describedby={additionalError ? additionalStatusId : undefined}
+              onChange={(event) => {
+                setAdditionalDraft(event.currentTarget.value);
+                setAdditionalSaved(false);
+                setAdditionalError(null);
+              }}
             />
           </label>
           <div className="settings-editor-footer">
-            <small role="status">{additionalSaved ? (locale === "zh" ? "已保存，将从下一个新会话生效" : "Saved; applies to the next new conversation") : ""}</small>
+            <small id={additionalStatusId} role="status">{additionalStatus}</small>
             <span className="settings-row-actions">
               <button
                 className="settings-icon-button"
@@ -148,7 +163,7 @@ export function CodexInstructionsEditor({
                 aria-label={locale === "zh" ? "清空附加指令" : "Clear additional instructions"}
                 title={locale === "zh" ? "清空附加指令" : "Clear additional instructions"}
                 disabled={!additionalDraft}
-                onClick={() => { setAdditionalDraft(""); setAdditionalSaved(false); }}
+                onClick={() => { setAdditionalDraft(""); setAdditionalSaved(false); setAdditionalError(null); }}
               >
                 <Trash2 aria-hidden="true" size={15} />
               </button>
@@ -157,9 +172,15 @@ export function CodexInstructionsEditor({
                 type="button"
                 disabled={additionalDraft.trim() === additionalInstructions}
                 onClick={() => {
-                  onAdditionalInstructionsChange(additionalDraft);
-                  setAdditionalDraft(additionalDraft.trim());
-                  setAdditionalSaved(true);
+                  try {
+                    onAdditionalInstructionsChange(additionalDraft);
+                    setAdditionalDraft(additionalDraft.trim());
+                    setAdditionalSaved(true);
+                    setAdditionalError(null);
+                  } catch (error) {
+                    setAdditionalError(error instanceof AdditionalInstructionsTooLargeError ? "size" : "storage");
+                    setAdditionalSaved(false);
+                  }
                 }}
               >
                 <Save aria-hidden="true" size={13} />

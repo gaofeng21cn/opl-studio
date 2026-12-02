@@ -34,10 +34,10 @@
 - Keep the pinned DSH ref, package cohort, vendored GUI manifest, Host profile,
   profile patches, and focused Host/MCP tests synchronized so upstream upgrades
   remain replayable and reviewable.
-- `npm run package` is the App-contract-driven three-carrier candidate evidence
-  entry. Run it only from committed, tracked-clean Studio source and bind it to
-  the intended App checkout with `OPL_APP_REPO_ROOT`; its manifest is candidate
-  evidence, not release or adoption authority.
+- `npm run package` is the App-contract-driven three-carrier build. Bind it to
+  the intended App checkout with `OPL_APP_REPO_ROOT`. CI and `--release` require
+  tracked-clean Studio source. Local dirty builds produce artifacts without a
+  commit-bound candidate manifest.
 - Candidate evidence must not claim active-shell adoption, release readiness,
   production readiness, domain readiness, or artifact authority.
 - Keep packaged macOS and WebUI on the same renderer and bridge shape.

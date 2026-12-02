@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
+import { parse } from "@babel/parser";
 import { listDshSourcePackages } from "../packages/host-kit/src/dsh-source-packages.mjs";
 import { isPublishableManifest } from "../packages/host-kit/src/profile-plugin-updates.mjs";
 
@@ -13,6 +14,10 @@ const RUNTIME_MANIFEST_FIELDS = [
   "optionalDependencies",
   "exports",
   "main",
+  "module",
+  "types",
+  "type",
+  "imports",
   "dsh",
   "files",
 ];
@@ -256,17 +261,40 @@ function isIgnoredNonRuntimeFile(relWithinPackage) {
   if (!norm) return true;
   if (norm === "LICENSE" || norm === "NOTICE") return true;
   if (/\.md$/i.test(norm)) return true;
-  if (norm === "tsconfig.json" || norm.startsWith("tests/") || norm.startsWith("test/")) return true;
-  if (/\.(?:test|spec)\.[^/]+$/i.test(norm)) return true;
+  if (norm === "tsconfig.json" || TEST_FILE_RE.test(norm) || /(?:^|\/)docs\//.test(norm)) return true;
   if (norm.startsWith("lib/") || norm.startsWith("dist/") || norm.startsWith("node_modules/")) return true;
   return false;
 }
 
+function sourceSyntax(source) {
+  const program = parse(source, { sourceType: "unambiguous", plugins: ["jsx", "typescript"], attachComment: false }).program;
+  const removeCommentsAndLocations = (value) => {
+    if (Array.isArray(value)) return value.map(removeCommentsAndLocations);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !["start", "end", "loc"].includes(key))
+      .map(([key, nested]) => [key, removeCommentsAndLocations(nested)]));
+  };
+  return removeCommentsAndLocations(program);
+}
+
+function isCommentOnlySourceChange(root, baseRef, relativePath) {
+  if (!baseRef || !SOURCE_FILE_EXT_RE.test(relativePath)) return false;
+  const previous = spawnSync("git", ["-C", root, "show", `${baseRef}:${relativePath}`], { encoding: "utf8" });
+  if (previous.status !== 0) return false;
+  try {
+    const current = fs.readFileSync(path.join(root, relativePath), "utf8");
+    return isDeepStrictEqual(sourceSyntax(previous.stdout), sourceSyntax(current));
+  } catch {
+    return false;
+  }
+}
+
 function isPluginRuntimeFile(relWithinPlugin, manifest) {
   const norm = normalizeRepoPath(relWithinPlugin);
-  if (!norm || norm === "package.json") return false;
+  if (norm === "package.json" || isIgnoredNonRuntimeFile(norm)) return false;
   if (norm === "src" || norm.startsWith("src/")) {
-    return !TEST_FILE_RE.test(norm);
+    return true;
   }
   const declaredFiles = Array.isArray(manifest?.files) ? manifest.files : [];
   for (const entry of declaredFiles) {
@@ -312,7 +340,7 @@ export function classifyChangedDshPlugins({ root, changedFiles = [], baseRef } =
           pluginReasons.get(plugin.id).add("manifest");
         }
       } else if (isPluginRuntimeFile(rel, plugin.manifest)) {
-        pluginReasons.get(plugin.id).add("source");
+        if (!isCommentOnlySourceChange(root, baseRef, file)) pluginReasons.get(plugin.id).add("source");
       }
       break;
     }
@@ -327,6 +355,7 @@ export function classifyChangedDshPlugins({ root, changedFiles = [], baseRef } =
       if (!isSdkConfig && rel !== "package.json" && isIgnoredNonRuntimeFile(rel)) {
         break;
       }
+      if (rel !== "package.json" && SOURCE_FILE_EXT_RE.test(rel) && isCommentOnlySourceChange(root, baseRef, file)) break;
       if (rel === "package.json" && baseRef) {
         const prev = readManifestAtGitRef(root, shared.relativeDirectory, baseRef);
         if (!hasRuntimeManifestChange(prev, shared.manifest)) {
