@@ -1,6 +1,6 @@
 import { Button, Input, Pill, StateDot, Tooltip, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { PluginErrorBoundary } from "@gaofeng21cn/opl-dsh-adapters/ui-kit";
-import { Boxes, Check, Link2, Pencil, Play, QrCode, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Boxes, Check, Link2, Pencil, QrCode, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -504,9 +504,8 @@ function ChannelAccessActions({
       {available.map(({ action, command }) => (
         <Button
           key={`${command.commandId}:${JSON.stringify(action.input)}`}
-          variant={command.confirmationRequired ? "outline" : "ghost"}
+          variant="outline"
           size="sm"
-          icon={<Play aria-hidden="true" size={13} />}
           disabled={!owner.actionAvailable}
           onClick={() => onScopedAction(action)}
         >

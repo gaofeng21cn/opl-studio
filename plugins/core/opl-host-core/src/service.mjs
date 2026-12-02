@@ -205,6 +205,7 @@ export class OplHostCore extends EventEmitter {
       ? undefined
       : () => readLinkGatewayAccount(this.framework.client));
     this.closePromise = null;
+    this.lastEmbeddedLinkSyncAt = 0;
     this.manualUpdateOperations = new Set();
     this.externalPluginAdapters = new Map([
       ["billion-context", {
@@ -322,9 +323,28 @@ export class OplHostCore extends EventEmitter {
     return null;
   }
 
+  async syncLinkWithGatewayAccount({ reset = false } = {}) {
+    await this.linkInternet?.synchronizeAccount?.(reset ? { reset: true } : undefined).catch(() => {});
+    const standaloneOnline = this.standaloneLinkHost
+      || Boolean(await this.linkHostClient?.probeStatus?.().catch(() => null));
+    if (standaloneOnline && typeof this.linkHostClient?.authorizeAccount === "function") {
+      await this.linkHostClient.authorizeAccount({ mode: reset ? "sign_out" : "reuse_opl" }).catch(() => {});
+    }
+  }
+
   async readEmbeddedLinkDevices() {
     const info = await this.linkHostClient.detectInstallation();
-    const readback = this.linkCompanion?.readDevices() ?? { schema: "opl_link_studio_wire.v2", devices: [], unavailable: true };
+    let readback = this.linkCompanion?.readDevices() ?? { schema: "opl_link_studio_wire.v2", devices: [], unavailable: true };
+    const statusReason = readback?.internet?.reasonCode;
+    const shouldHealStaleAuth = this.linkInternet?.synchronizeAccount
+      && (readback?.internet?.status === "account_required"
+        || statusReason === "link_account_required"
+        || statusReason === "link_gateway_status_unavailable");
+    if (shouldHealStaleAuth && Date.now() - this.lastEmbeddedLinkSyncAt >= 5_000) {
+      this.lastEmbeddedLinkSyncAt = Date.now();
+      await this.linkInternet.synchronizeAccount().catch(() => {});
+      readback = this.linkCompanion?.readDevices() ?? readback;
+    }
     return {
       ...readback,
       hostMode: "embedded",
@@ -459,9 +479,12 @@ export class OplHostCore extends EventEmitter {
       && receipt?.exitCode === 0
     ) {
       await this.#reloadCodexConfiguration({ deferredReasonCode: "gateway_model_access_refresh_deferred" });
+      if (payload.actionId !== "gateway_account_disconnect") {
+        this.syncLinkWithGatewayAccount().catch(() => {});
+      }
     }
     if (payload?.dryRun === false && payload.actionId === "gateway_account_disconnect") {
-      this.linkInternet?.synchronizeAccount?.({ reset: true }).catch(() => {});
+      this.syncLinkWithGatewayAccount({ reset: true }).catch(() => {});
     }
     if (payload?.dryRun === false && receipt?.status === "executed") this.emit("event", { method: "host/app-state-changed", params: { actionId: payload.actionId } });
     return receipt;
@@ -1008,7 +1031,7 @@ export class OplHostCore extends EventEmitter {
       case "interruptTurn": return this.transport.interruptMessage(payload);
       case "loginGatewayAccount": {
         const result = await this.gatewayAccountLogin(payload);
-        if (result?.ok || result?.stateRefreshRequired) this.linkInternet?.synchronizeAccount?.().catch(() => {});
+        if (result?.ok || result?.stateRefreshRequired) this.syncLinkWithGatewayAccount().catch(() => {});
         return result;
       }
       case "configureCodexApiKey": return this.configureCodexApiKey(payload);

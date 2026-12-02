@@ -8,6 +8,7 @@ import { CodexAppServerTransport, threadPermissionOverrides, turnPermissionOverr
 import { ChannelBindingStore } from "@gaofeng21cn/opl-host-kit/channel-bindings";
 import { startFakeOpld } from "./fixtures/fake-opld.mjs";
 import { OplHostCore } from "../../plugins/core/opl-host-core/src/service.mjs";
+import { createLinkHostClient, findOplBinary, resolveOplStateDir } from "../../plugins/core/opl-host-core/src/link-host-client.mjs";
 import { createOplHostCore as createHostCore } from "./create-host.mjs";
 import { OplCodexNative } from "../../plugins/core/opl-codex-native/src/service.mjs";
 import { OplFrameworkBridge, resolveOplStatePaths } from "../../plugins/core/opl-framework-bridge/src/index.mjs";
@@ -1068,4 +1069,105 @@ test("OplFrameworkBridge.close() during in-flight studioWeixin.connect() dispose
 
   assert.equal(disposed, true);
   assert.equal(bridge.nativeWeixinHost, null);
+});
+
+test("OplHostCore syncs embedded and standalone OPL Link on Gateway actions and self-heals stale account_required", async (t) => {
+  const controlCalls = [];
+  const syncCalls = [];
+  const standaloneStatus = { running: true, remoteEnabled: true, relay: { status: "ready" } };
+  const client = createLinkHostClient({
+    appPaths: [],
+    invokeControl: async (_dir, request) => {
+      controlCalls.push(request);
+      if (request.command === "status") return standaloneStatus;
+      return { status: "ok" };
+    }
+  });
+  const core = new OplHostCore({
+    codex: Object.assign(new EventEmitter(), {
+      start: async () => {},
+      close: async () => {},
+      capabilities: () => ({}),
+      threads: { readThread: async () => ({}) },
+      reloadConfiguration: async () => {}
+    }),
+    framework: {
+      start: async () => {},
+      close: async () => {},
+      capabilities: () => ({}),
+      opl: {
+        executeAction: async (payload) => ({ status: "executed", exitCode: 0, actionId: payload.actionId })
+      }
+    },
+    mcpApps: { dispose() {} },
+    linkHostClient: client
+  });
+  t.after(() => core.close());
+  core.standaloneLinkHost = true;
+  core.linkInternet = {
+    synchronizeAccount: async (opts) => {
+      syncCalls.push(opts ?? {});
+      return { status: "ready", enabled: true };
+    }
+  };
+
+  for (const actionId of ["gateway_account_repair", "gateway_account_complete_setup", "gateway_account_use_for_model_access"]) {
+    await core.executeAction({ actionId, dryRun: false });
+  }
+  await core.executeAction({ actionId: "gateway_account_disconnect", dryRun: false });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.deepEqual(syncCalls, [{}, {}, {}, { reset: true }]);
+  assert.deepEqual(controlCalls, [
+    { command: "authorizeAccount", mode: "reuse_opl" },
+    { command: "authorizeAccount", mode: "reuse_opl" },
+    { command: "authorizeAccount", mode: "reuse_opl" },
+    { command: "authorizeAccount", mode: "sign_out" }
+  ]);
+
+  let companionStatus = "account_required";
+  let healCount = 0;
+  core.standaloneLinkHost = false;
+  core.linkInternet = {
+    synchronizeAccount: async () => {
+      healCount += 1;
+      companionStatus = "ready";
+      return { status: "ready", enabled: true };
+    }
+  };
+  core.linkCompanion = {
+    close: async () => {},
+    readDevices: () => ({
+      schema: "opl_link_studio_wire.v2",
+      devices: [],
+      internet: { status: companionStatus, ...(companionStatus === "account_required" ? { reasonCode: "link_account_required" } : {}) }
+    })
+  };
+
+  const healed = await core.readEmbeddedLinkDevices();
+  assert.equal(healCount, 1);
+  assert.equal(healed.internet.status, "ready");
+
+  companionStatus = "account_required";
+  const throttled = await core.readEmbeddedLinkDevices();
+  assert.equal(healCount, 1);
+  assert.equal(throttled.internet.status, "account_required");
+});
+
+test("link-host-client discovers OPL binary in runtime locations and resolves state dir safely", async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "opl-link-bin-test-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const binDir = path.join(home, ".opl", "one-person-lab", "bin");
+  await mkdir(binDir, { recursive: true });
+  const binName = process.platform === "win32" ? "opl.cmd" : "opl";
+  const fakeBin = path.join(binDir, binName);
+  await writeFile(fakeBin, "#!/bin/sh\nexit 0\n", "utf8");
+  await chmod(fakeBin, 0o755);
+
+  assert.equal(await findOplBinary({ HOME: home, PATH: "" }, home, process.platform), fakeBin);
+  assert.equal(await resolveOplStateDir({ OPL_STATE_DIR: "/custom/state" }, home, "darwin"), "/custom/state");
+  assert.equal(await resolveOplStateDir({ OPL_DATA_DIR: "/custom/data" }, home, "darwin"), null);
+  const darwinState = path.join(home, "Library", "Application Support", "OPL", "state");
+  await mkdir(darwinState, { recursive: true });
+  assert.equal(await resolveOplStateDir({ HOME: home }, home, "darwin"), darwinState);
 });

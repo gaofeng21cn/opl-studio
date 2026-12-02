@@ -6,8 +6,10 @@ html[data-opl-host="desktop"] .opl-workspace-page > header { padding-top: 32px; 
 .opl-workspace-page > header > div { display: flex; gap: 8px; align-items: center; }
 .opl-workspace-page h2 { font-size: var(--dsw-font-base-16-font-size); margin: 0; white-space: nowrap; }
 .opl-workspace-page > header > span { flex: 1; color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xxs-12-font-size); min-width: 0; overflow-wrap: anywhere; }
-.opl-workspace-form button { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: transparent; color: inherit; cursor: pointer; padding: 5px 8px; font: inherit; }
-.opl-workspace-page > header > button { flex: none; width: 30px; height: 30px; padding: 5px; display: grid; place-items: center; }
+.opl-workspace-form button { height: 28px; border: 0.5px solid transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; padding: 0 12px; font: inherit; font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; }
+.opl-workspace-form button:hover:not(:disabled),
+.opl-workspace-commandbar button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.opl-workspace-page > header > button { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
 .opl-workspace-items button[aria-current="true"] { background: var(--dsw-alias-interactive-bg-active); }
 .opl-workspace-content { min-width: 0; overflow: auto; padding: 16px 20px; }
 .opl-workspace-app-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
@@ -16,14 +18,14 @@ html[data-opl-host="desktop"] .opl-workspace-page > header { padding-top: 32px; 
 .opl-workspace-content .opl-contribution-result { padding: 0; }
 .opl-workspace-toolbar { display: flex; gap: 12px; align-items: center; padding: 14px 0 10px; }
 .opl-workspace-toolbar label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
-.opl-workspace-toolbar button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; }
+.opl-workspace-toolbar button { display: grid; place-items: center; width: 28px; height: 28px; flex: none; }
 .opl-workspace-toolbar select { max-width: 130px; }
 .opl-workspace-toolbar input { width: 100%; min-width: 0; }
 .opl-workspace-toolbar > span { color: var(--dsw-alias-label-secondary); }
-.opl-workspace-collection input:not([type="checkbox"]), .opl-workspace-collection select, .opl-workspace-collection textarea { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-base); color: inherit; font: inherit; padding: 7px 8px; box-sizing: border-box; }
+.opl-workspace-collection input:not([type="checkbox"]), .opl-workspace-collection select, .opl-workspace-collection textarea { border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit; padding: 6px 10px; box-sizing: border-box; }
 .opl-workspace-commandbar { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 0; }
-.opl-workspace-commandbar button { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: inherit; background: transparent; padding: 5px 8px; font: inherit; cursor: pointer; }
-.opl-workspace-commandbar button:disabled, .opl-workspace-form button:disabled { opacity: .5; cursor: default; }
+.opl-workspace-commandbar button { height: 28px; border: 0.5px solid transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); background: transparent; padding: 0 12px; font: inherit; font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; cursor: pointer; }
+.opl-workspace-commandbar button:disabled, .opl-workspace-form button:disabled { opacity: .4; cursor: default; }
 .opl-mcp-app-workspace { width: 100%; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); scrollbar-color: var(--dsw-alias-border-l2) transparent; font: var(--dsw-font-s-14); }
 .opl-mcp-app-header { display: flex; flex: none; align-items: center; gap: 10px; min-height: 56px; padding: 8px 16px; box-sizing: border-box; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 html[data-opl-host="desktop"] .opl-mcp-app-header { padding-top: 28px; }

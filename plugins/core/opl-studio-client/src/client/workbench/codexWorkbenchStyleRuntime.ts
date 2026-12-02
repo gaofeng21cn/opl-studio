@@ -416,12 +416,17 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     width: fit-content;
     display: inline-flex;
     align-items: center;
-    min-height: 20px;
-    padding: 0 6px;
-    border-radius: var(--dsw-radius-sm);
-    background: var(--opl-accent-soft);
-    color: var(--opl-text);
-    font-size: var(--opl-text-xs);
+    gap: 4px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--dsw-alias-bg-layer-2);
+    color: var(--dsw-alias-label-secondary);
+    font-size: var(--dsw-font-xxs-12-font-size);
+    line-height: var(--dsw-font-xxs-12-line-height);
+    font-weight: 500;
   }
 
   .runtime-domain-view-entries {
