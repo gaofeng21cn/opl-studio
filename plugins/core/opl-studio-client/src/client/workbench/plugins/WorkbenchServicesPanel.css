@@ -4,11 +4,11 @@
 .workbench-services label:has(textarea), .workbench-services form > label { flex-direction: column; align-items: stretch; }
 .workbench-services:not(.scheduled-tasks) input, .workbench-services:not(.scheduled-tasks) select, .workbench-services:not(.scheduled-tasks) textarea { max-width: 100%; min-width: 0; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: transparent; color: inherit; }
 .workbench-services textarea { width: 100%; resize: vertical; min-height: 72px; }
-.workbench-services:not(.scheduled-tasks) button { margin: 3px 8px 3px 0; }
+.workbench-services:not(.scheduled-tasks) button:not([class*="button"]) { margin: 0; }
 .workbench-services p, .workbench-services code, .workbench-services label { overflow-wrap: anywhere; }
 .workbench-services ul { max-height: 260px; overflow: auto; padding-inline-start: 18px; }
 .workbench-services fieldset { display: flex; flex-wrap: wrap; gap: 8px; }
-.workbench-services:not(.scheduled-tasks) button { height: auto; min-height: 28px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); }
+.workbench-services:not(.scheduled-tasks) button:not([class*="button"]) { height: 28px; min-height: 28px; padding: 0 12px; border: 0.5px solid transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; cursor: pointer; }
 .workbench-services li { margin: 6px 0; }
 .workbench-services h3 { margin: 0 0 8px; font-size: var(--dsw-font-s-14-font-size); font-weight: 500; line-height: var(--dsw-font-s-14-line-height); }
 .workbench-service-error { display: grid; gap: 4px; margin: 10px 0 12px; padding: 10px 12px; border-left: 2px solid var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent); color: var(--dsw-alias-label-primary); }
@@ -56,9 +56,9 @@
 
 /* Shared DSH settings rhythm for service-contributed controls. */
 .settings-page .workbench-services { border: 0; padding: 0; box-shadow: none; color: var(--dsw-alias-label-primary); }
-.settings-page .workbench-services:not(.scheduled-tasks) button { width: auto; flex: 0 0 auto; min-height: 30px; border-radius: var(--dsw-radius-sm); padding: 5px 10px; font: inherit; font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); margin: 0; }
-.settings-page .workbench-services:not(.scheduled-tasks) button:disabled { opacity: .45; cursor: not-allowed; }
-.settings-page .workbench-services:not(.scheduled-tasks) button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-page .workbench-services:not(.scheduled-tasks) button:not([class*="button"]) { width: auto; flex: 0 0 auto; height: 28px; min-height: 28px; border: 0.5px solid transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); padding: 0 12px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); font-weight: 500; margin: 0; }
+.settings-page .workbench-services:not(.scheduled-tasks) button:not([class*="button"]):disabled { opacity: 0.4; cursor: not-allowed; }
+.settings-page .workbench-services:not(.scheduled-tasks) button:not([class*="button"]):hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .settings-page .workbench-services:not(.scheduled-tasks) input, .settings-page .workbench-services:not(.scheduled-tasks) select, .settings-page .workbench-services:not(.scheduled-tasks) textarea { font: inherit; font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
 .settings-page .workbench-services input[type="checkbox"] { accent-color: var(--dsw-alias-label-primary); width: 15px; height: 15px; }
 .settings-page .workbench-services form { margin-block: 16px; padding: 16px 0; border-block: .5px solid var(--dsw-alias-border-l2); }

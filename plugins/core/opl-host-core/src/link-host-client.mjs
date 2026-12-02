@@ -72,6 +72,37 @@ function internetStatus(value) {
   };
 }
 
+export async function findOplBinary(env = process.env, home = env.HOME || homedir(), platform = process.platform) {
+  const pathDirs = (env.PATH || "").split(delimiter).filter(Boolean);
+  const binNames = platform === "win32" ? ["opl.cmd", "opl.exe", "opl"] : ["opl"];
+  const extraDirs = home ? [
+    join(home, ".opl", "bin"),
+    join(home, ".opl", "one-person-lab", "bin"),
+    ...(platform === "darwin" ? [
+      join(home, "Library", "Application Support", "OPL", "runtime", "current", "bin"),
+      join(home, "Library", "Application Support", "opl-studio", "runtime", "current", "bin")
+    ] : [])
+  ] : [];
+  const candidates = [
+    env.OPL_LINK_OPL_BIN,
+    env.OPL_BIN,
+    env.OPL_FRAMEWORK_BIN,
+    ...[...pathDirs, ...extraDirs].flatMap(dir => binNames.map(name => join(dir, name)))
+  ];
+  return firstMatch(candidates, async candidate => {
+    if (!(await stat(candidate)).isFile()) return false;
+    await access(candidate, constants.X_OK);
+    return true;
+  });
+}
+
+export async function resolveOplStateDir(env = process.env, home = env.HOME || homedir(), platform = process.platform) {
+  if (env.OPL_STATE_DIR) return env.OPL_STATE_DIR;
+  if (env.OPL_DATA_DIR || !home || platform !== "darwin") return null;
+  const candidate = join(home, "Library", "Application Support", "OPL", "state");
+  return (await stat(candidate).then(info => info.isDirectory(), () => false)) ? candidate : null;
+}
+
 export function createLinkHostClient({
   env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket
 } = {}) {
@@ -83,7 +114,19 @@ export function createLinkHostClient({
     : process.platform === "linux"
       ? join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", "opl-link-host.service")
       : null;
-  const serviceEnv = { ...env, OPL_LINK_HOST_DATA_DIR: directory };
+
+  async function resolveServiceEnv() {
+    const [oplBin, stateDir] = await Promise.all([
+      env.OPL_LINK_OPL_BIN ? Promise.resolve(env.OPL_LINK_OPL_BIN) : findOplBinary(env, home, process.platform),
+      resolveOplStateDir(env, home, process.platform)
+    ]);
+    return {
+      ...env,
+      OPL_LINK_HOST_DATA_DIR: directory,
+      ...(oplBin && !env.OPL_LINK_OPL_BIN ? { OPL_LINK_OPL_BIN: oplBin } : {}),
+      ...(stateDir && !env.OPL_STATE_DIR ? { OPL_STATE_DIR: stateDir } : {})
+    };
+  }
 
   async function call(command, payload = {}, timeoutMs = CONTROL_TIMEOUT_MS) {
     let reply;
@@ -179,6 +222,7 @@ export function createLinkHostClient({
   }
 
   async function runService(cli, action) {
+    const serviceEnv = await resolveServiceEnv();
     const { stdout } = await run(cli, ["service", action, "--data-dir", directory], { env: serviceEnv, timeout: SERVICE_TIMEOUT_MS });
     return JSON.parse(stdout);
   }
@@ -195,8 +239,13 @@ export function createLinkHostClient({
 
   async function launchMenuBarApp() {
     if (process.platform !== "darwin") return { launched: false };
-    const app = await findMenuBarApp();
-    const args = ["--env", `OPL_LINK_HOST_DATA_DIR=${directory}`, ...(app ? ["-a", app] : ["opllink-menubar://show"])];
+    const [app, serviceEnv] = await Promise.all([findMenuBarApp(), resolveServiceEnv()]);
+    const args = [
+      "--env", `OPL_LINK_HOST_DATA_DIR=${directory}`,
+      ...(serviceEnv.OPL_LINK_OPL_BIN ? ["--env", `OPL_LINK_OPL_BIN=${serviceEnv.OPL_LINK_OPL_BIN}`] : []),
+      ...(serviceEnv.OPL_STATE_DIR ? ["--env", `OPL_STATE_DIR=${serviceEnv.OPL_STATE_DIR}`] : []),
+      ...(app ? ["-a", app] : ["opllink-menubar://show"])
+    ];
     try {
       await run("/usr/bin/open", args, { env: serviceEnv, timeout: CONTROL_TIMEOUT_MS });
       return { launched: true };
@@ -222,6 +271,7 @@ export function createLinkHostClient({
     if (installation.cli) {
       if (installService) await runService(installation.cli, installation.serviceInstalled ? "start" : "install");
       else {
+        const serviceEnv = await resolveServiceEnv();
         await new Promise((resolve, reject) => {
           const child = spawn(installation.cli, ["start", "--data-dir", directory], {
             env: serviceEnv, detached: true, stdio: "ignore"
@@ -262,6 +312,7 @@ export function createLinkHostClient({
     },
     setHarnesses: ({ harnesses }) => call("setHarnesses", { harnesses }),
     setPreferences: ({ singleIconCooperation }) => call("setPreferences", { singleIconCooperation }),
+    authorizeAccount: ({ mode }) => call("authorizeAccount", { mode }, mode === "reuse_opl" ? 75_000 : 15_000),
     serviceAction,
     oplAppHeartbeat: payload => call("oplAppHeartbeat", payload),
     oplAppDisconnect: payload => call("oplAppDisconnect", payload, 500),

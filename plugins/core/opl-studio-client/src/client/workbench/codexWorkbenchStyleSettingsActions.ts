@@ -1,20 +1,25 @@
 export const codexWorkbenchStyleSettingsActions = `  .settings-action-button {
+    height: var(--opl-control-sm);
     min-height: var(--opl-control-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     padding: 0 12px;
-    border: 0.5px solid var(--opl-border);
+    border: 0.5px solid transparent;
+    box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
     border-radius: var(--dsw-radius-sm);
-    background: var(--opl-canvas);
-    color: var(--opl-text);
-    font-size: var(--opl-text-sm);
+    background: transparent;
+    color: var(--dsw-alias-label-primary);
+    font-size: var(--dsw-font-xxs-12-font-size);
+    line-height: var(--dsw-font-xxs-12-line-height);
+    font-weight: 500;
     white-space: nowrap;
+    transition: background-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
   }
 
   .settings-action-button:hover:not(:disabled) {
-    background: var(--opl-hover);
+    background: var(--dsw-alias-interactive-bg-hover);
   }
 
   .settings-action-button.primary:hover:not(:disabled) {
@@ -24,17 +29,23 @@ export const codexWorkbenchStyleSettingsActions = `  .settings-action-button {
   }
 
   .settings-action-button.primary {
-    border-color: var(--opl-text);
-    background: var(--opl-text);
-    color: var(--opl-canvas);
+    border-color: var(--dsw-alias-button-primary-fill);
+    background: var(--dsw-alias-button-primary-fill);
+    color: var(--dsw-alias-label-primary-foreground);
+    box-shadow: none;
   }
 
   .settings-action-button.danger {
-    color: var(--opl-danger);
+    color: var(--dsw-alias-state-error-primary);
+    box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+  }
+
+  .settings-action-button.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
   }
 
   .settings-action-button:disabled {
-    opacity: 0.52;
+    opacity: 0.4;
   }
 
   .agent-technical-details,

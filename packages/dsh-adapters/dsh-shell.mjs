@@ -3,6 +3,7 @@ export { createSlotRenderer } from "../../vendor/deepseek-harness/packages/clien
 export { bindSnapshotSelector } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/bind.ts";
 export { createDocumentPortal } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/document-portal.tsx";
 export { bindDocumentViewport } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/document-viewport.ts";
+export { DocumentStyles } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/styles/document-styles.ts";
 
 export { createNavigationStore } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/navigation-store.ts";
 export { createPluginHeaderRef } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/header-scroll.ts";

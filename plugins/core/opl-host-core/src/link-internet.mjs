@@ -31,9 +31,11 @@ export async function readLinkGatewayAccount(gatewayClient) {
     throw fail("link_gateway_status_unavailable", "Unable to read the OPL Gateway account", 503);
   }
   if (account.connection_mode !== "account" || ["not_connected", "reauth_required", "disconnect_pending"].includes(account.status)) return null;
-  if (!account.account?.email || account.account.status !== "active") return null;
+  const email = typeof account.account?.email === "string" ? account.account.email.trim() : "";
+  const accountStatus = account.account?.status ? String(account.account.status).toLowerCase() : "active";
+  if (!email || !["active", "enabled"].includes(accountStatus)) return null;
   // The cache tells us when to re-check. The Relay authorizes the stable Gateway ID.
-  return crypto.createHash("sha256").update(account.account.email.trim().toLowerCase()).digest("hex");
+  return crypto.createHash("sha256").update(email.toLowerCase()).digest("hex");
 }
 const logger = { debug: noop, info: noop, warn: noop, error: noop };
 const ACCOUNT_ERRORS = new Set(["link_account_required", "AUTH_REQUIRED", "AUTH_INVALID", "TOKEN_EXPIRED", "DEVICE_REVOKED", "MEMBERSHIP_REQUIRED"]);
@@ -52,14 +54,14 @@ export async function authorizeLinkHost({ device, gatewayClient }) {
         request: { service: "opl_link", device }, credential_file: credentialFile
       }, 60_000);
     } catch (error) {
-      const reason = error?.data?.reason_code ?? error?.data?.code ?? error?.code ?? "";
-      if (/login|sign.?in|auth.*(?:required|expired)|reauth_required|account.*required|credential.*missing|managed_key_missing/i.test(reason)) {
+      const reason = String(error?.data?.reason_code ?? error?.data?.code ?? error?.code ?? "");
+      if (/login|sign.?in|auth.*(?:required|expired)|reauth_required|account.*required|credential.*missing/i.test(reason)) {
         throw fail("link_account_required", "Open OPL Account in Settings, then enable phone access again.", 401);
       }
-      if (["rpc_timeout", "network_unreachable", "daemon_unavailable", "connection_closed", "daemon_not_found"].includes(reason)) {
-        throw fail(reason === "rpc_timeout" ? "link_authorization_timeout" : "link_authorization_unavailable", "Account authorization could not be reached. Try again.", 503);
+      if (reason === "rpc_timeout") {
+        throw fail("link_authorization_timeout", "Account authorization could not be reached. Try again.", 503);
       }
-      throw fail("link_authorization_failed", "Open OPL Account in Settings, then enable phone access again.", 401);
+      throw fail("link_authorization_unavailable", "Account authorization could not be reached. Try again.", 503);
     }
     if (result?.companion_authorization?.credential_written !== true) {
       throw fail("link_authorization_failed", "Could not enable phone access", 503);

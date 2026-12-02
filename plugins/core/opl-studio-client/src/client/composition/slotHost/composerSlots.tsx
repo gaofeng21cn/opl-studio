@@ -1,6 +1,6 @@
-import { Check, ChevronDown, ChevronRight, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { IconChevronDownOutlineMedium, Menu, RiskConfirmation, UserTextRun, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client";
+import { IconCheckOutlineRegular, IconChevronDownOutlineMedium, Menu, RiskConfirmation, UserTextRun, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { InputBar } from "@opl-vendor/dsh-input-bar";
 import { QueueDock } from "@opl-vendor/dsh-queue-dock";
 import { AgentPresetSeat } from "@opl-vendor/dsh-agent-preset-seat";
@@ -162,8 +162,8 @@ export function ComposerModelSlot() {
     ? autoModelLabel(studio.locale)
     : studio.locale === "zh" ? currentOption?.label_zh ?? studio.modelSelection : currentOption?.label_en ?? studio.modelSelection;
   const effortLabel = reasoningLabel(studio.reasoningSelection, studio.locale, true);
-  const summary = (label: string, value: string) => <span className="opl-model-menu-summary"><span>{label}</span><span className="opl-model-menu-value">{value}</span><ChevronRight aria-hidden="true" size={14} /></span>;
-  const choice = (label: string, selected: boolean) => <span className="opl-model-menu-choice"><span>{label}</span>{selected ? <Check aria-hidden="true" size={14} /> : null}</span>;
+  const summary = (label: string, value: string) => <span className="opl-model-menu-summary"><span>{label}</span><span className="opl-model-menu-value">{value}</span></span>;
+  const choice = (label: string, selected: boolean) => <span className="opl-model-menu-choice"><span>{label}</span>{selected ? <IconCheckOutlineRegular aria-hidden="true" size={14} /> : null}</span>;
   const items: MenuEntry[] = [
     {
       id: "model",
@@ -222,7 +222,7 @@ export function ComposerModelSlot() {
       disabled={studio.sending}
       title={`${modelLabel} · ${effortLabel}`}
       onClick={() => setOpen((value) => !value)}
-    ><span>{modelLabel}</span><span className="opl-model-trigger-effort">{effortLabel}</span><ChevronDown aria-hidden="true" size={14} /></button>}
+    ><span>{modelLabel}</span><span className="opl-model-trigger-effort">{effortLabel}</span><IconChevronDownOutlineMedium aria-hidden="true" size={14} /></button>}
   />;
 }
 

@@ -10,6 +10,17 @@ import {
   isMobileDevice,
   SlotRegistry
 } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
+import {
+  IconCordisPluginOutlineMedium,
+  IconFolderOpenOutlineMedium,
+  IconGaugeOutlineMedium,
+  IconInfoOutlineMedium,
+  IconLayersOutlineMedium,
+  IconLinkOutlineMedium,
+  IconSettingsOutlineMedium,
+  IconSlidersTwoOutlineMedium,
+  IconUserOutlineMedium
+} from "@deepseek-ai/dsh-client-ui-primitives/client";
 import type { Context } from "@deepseek-ai/cordis";
 import { installIconSprite } from "../integrations/deepseek-harness/iconSprite.mjs";
 import { PanelIcon } from "../integrations/deepseek-harness/sidebarComponents.mjs";
@@ -33,7 +44,18 @@ import {
 import { registerBillionContextSettingsSlot } from "./billionContextSettingsSlot";
 import { registerComputerUseSettingsSlot } from "./computerUseSettingsSlot";
 import { installWorkspaceClientPlugin } from "./workspaceClientPlugin";
-import { settingsDestinations } from "../workbench/SettingsPanel";
+import { settingsDestinations, type SettingsDestinationId } from "../workbench/SettingsPanel";
+
+const settingsSectionIcons: Partial<Record<SettingsDestinationId, typeof IconSettingsOutlineMedium>> = {
+  overview: IconGaugeOutlineMedium,
+  account: IconUserOutlineMedium,
+  resources: IconLinkOutlineMedium,
+  workspace: IconFolderOpenOutlineMedium,
+  capabilities: IconCordisPluginOutlineMedium,
+  services: IconLayersOutlineMedium,
+  preferences: IconSlidersTwoOutlineMedium,
+  about: IconInfoOutlineMedium
+};
 import {
   SettingsSlot,
   SettingsMainSlot,
@@ -236,9 +258,15 @@ export class OplStudioDshSlotHost {
     register({ name: "settings.close", registrant: "opl-studio" }, SettingsCloseSlot);
     register({ name: "settings.onboarding", id: "opl-first-run", order: 0, registrant: "opl-studio" }, FirstRunOnboardingSlot);
     for (const [order, destination] of settingsPages.entries()) {
+      const sectionId = settingsSectionId(destination.id);
+      const SectionIcon = settingsSectionIcons[destination.id] ?? IconSettingsOutlineMedium;
       register(
-        { name: "settings.section", id: settingsSectionId(destination.id), order: order * 10, label: destination.label, registrant: "opl-studio" },
+        { name: "settings.section", id: sectionId, order: order * 10, label: destination.label, registrant: "opl-studio" },
         (props: { close?: () => void }) => <SettingsMainSlot destination={destination.id} close={props.close} />
+      );
+      register(
+        { name: "settings.section.icon", id: sectionId, order: order * 10, registrant: "opl-studio" },
+        ({ size }: { size: number }) => <SectionIcon size={size} />
       );
     }
     register({ name: "main", key: "conversation", registrant: "dsh-ui-conversation", children: {

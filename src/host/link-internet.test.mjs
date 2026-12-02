@@ -367,3 +367,55 @@ test("the shipped RTC bundle creates its required backend without external node_
   const result = execFileSync(process.execPath, ["--input-type=module", "-e", `const m=await import(${JSON.stringify(module)});const f=await m.loadWeriftFactory();if(typeof f?.create!=="function")throw new Error("RTC backend unavailable");const pc=f.create({iceServers:[]});await pc.getStats();pc.close();console.log(JSON.stringify({bundledFallbackCreated:true}));`], { encoding: "utf8", timeout: 15000 });
   assert.deepEqual(JSON.parse(result), { bundledFallbackCreated: true });
 });
+
+test("readLinkGatewayAccount and authorizeLinkHost distinguish active accounts and transient auth errors", async () => {
+  const device = { deviceId: crypto.randomUUID(), role: "host", name: "Test", platform: "darwin", identityKey: crypto.randomBytes(32).toString("base64url"), clientVersion: "0.6.5" };
+  const activeUpper = await readLinkGatewayAccount({
+    call: async () => ({
+      gateway_account: {
+        surface_kind: "opl_gateway_account_read_model.v1",
+        connection_mode: "account",
+        status: "connected",
+        account: { email: "Owner@Example.test ", status: "ACTIVE" }
+      }
+    })
+  });
+  const activeOmitted = await readLinkGatewayAccount({
+    call: async () => ({
+      gateway_account: {
+        surface_kind: "opl_gateway_account_read_model.v1",
+        connection_mode: "account",
+        status: "connected",
+        account: { email: "owner@example.test" }
+      }
+    })
+  });
+  const expectedDigest = crypto.createHash("sha256").update("owner@example.test").digest("hex");
+  assert.equal(activeUpper, expectedDigest);
+  assert.equal(activeOmitted, expectedDigest);
+
+  for (const reason of ["managed_key_missing", "unexpected_backend_error"]) {
+    await assert.rejects(
+      authorizeLinkHost({
+        device,
+        gatewayClient: {
+          call: async () => {
+            throw Object.assign(new Error("Internal detail"), { code: "gateway_account_failed", data: { reason_code: reason } });
+          }
+        }
+      }),
+      error => error.code === "link_authorization_unavailable" && error.httpStatus === 503
+    );
+  }
+  await assert.rejects(
+    authorizeLinkHost({
+      device,
+      gatewayClient: {
+        call: async () => {
+          throw Object.assign(new Error("Needs login"), { code: "gateway_account_failed", data: { reason_code: "reauth_required" } });
+        }
+      }
+    }),
+    error => error.code === "link_account_required" && error.httpStatus === 401
+  );
+});

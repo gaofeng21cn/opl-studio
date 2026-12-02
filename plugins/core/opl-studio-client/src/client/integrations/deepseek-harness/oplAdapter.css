@@ -111,28 +111,35 @@ select {
 .opl-model-menu-choice {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   min-width: 0;
 }
 
 .opl-model-menu-summary > span:first-child,
 .opl-model-menu-choice > span:first-child {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.opl-model-menu-value,
-.opl-model-menu-summary > svg {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
+.opl-model-menu-value {
+  flex: 0 1 auto;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxs-12-font-size);
+  line-height: var(--dsw-font-xxs-12-line-height);
 }
 
 .opl-model-menu-choice > svg {
   flex: none;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .opl-thread-directory-status,

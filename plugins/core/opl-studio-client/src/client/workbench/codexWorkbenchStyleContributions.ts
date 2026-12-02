@@ -8,8 +8,8 @@ export const codexWorkbenchStyleContributions = `  .opl-contribution-slot {
     display: grid;
     gap: 8px;
     min-width: 0;
-    padding: 10px 0;
-    border-top: 1px solid var(--opl-border);
+    padding: 12px 0;
+    border-top: 0.5px solid var(--dsw-alias-border-l2);
   }
 
   .opl-contribution-header,
@@ -171,10 +171,22 @@ export const codexWorkbenchStyleContributions = `  .opl-contribution-slot {
      inheriting browser defaults (for example h3 = 1.17em / 700). */
   .opl-contribution :where(h1, h2, h3, h4, h5, h6) {
     margin: 8px 0 0;
-    color: var(--opl-text);
-    font-size: var(--opl-text-md);
-    font-weight: var(--opl-weight-semibold);
-    line-height: var(--opl-leading-tight);
+    color: var(--dsw-alias-label-primary);
+    font-size: var(--dsw-font-xs-13-font-size);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .opl-contribution-result :where(h3, h4) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 14px 0 8px;
+  }
+
+  .opl-contribution-result :where(h3, h4) > svg {
+    flex: none;
+    color: var(--dsw-alias-label-secondary);
   }
 
   .opl-contribution :where(p) {

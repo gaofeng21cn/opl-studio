@@ -1,6 +1,6 @@
 import { applySettingsShellNavigation } from "../../workbench/deepLinkNavigation";
 import { PackageActivityButton } from '../../workbench/PackageInstallationProgress';
-import { Activity, Bot, Cable, ChevronDown, CircleHelp, Files, Folder, Gauge, PanelRight, Puzzle, RotateCw, Settings as SettingsIcon, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { Activity, ChevronDown, Files, PanelRight, Puzzle, RotateCw, Settings as SettingsIcon, UserRound, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Menu, type MenuEntry } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { SettingsRoot } from "@opl-vendor/dsh-settings-root";
@@ -246,10 +246,7 @@ export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, ac
   const studioRows = settingsDestinations(studio.locale).map((destination, index) => ({
     id: settingsSectionId(destination.id),
     order: index * 10,
-    label: <span className="opl-settings-nav-label" data-opl-settings-auxiliary={destination.id === "about" ? "about" : undefined}>{(() => {
-      const Icon = ({ overview: Gauge, account: UserRound, resources: Cable, workspace: Folder, capabilities: Puzzle, agents: Bot, services: Activity, preferences: SlidersHorizontal, about: CircleHelp } as const)[destination.id as "overview"];
-      return <Icon aria-hidden="true" size={16} />;
-    })()}<span>{destination.label}</span></span>
+    label: <span className="opl-settings-nav-label" data-opl-settings-auxiliary={destination.id === "about" ? "about" : undefined}>{destination.label}</span>
   }));
   // Package contributions are rendered inside the owning Studio destination;
   // they are not extra top-level settings pages.
