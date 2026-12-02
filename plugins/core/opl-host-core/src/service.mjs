@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { checkRegistryUpdates, manageExternalNpmDshPlugin, updateRegistryPlugins } from "@gaofeng21cn/opl-host-kit/profile-plugin-updates";
 import { clearProfileBootRecovery, readProfileBootRecovery } from "@gaofeng21cn/opl-host-kit/profile-boot-recovery";
@@ -110,8 +111,27 @@ function defaultCarrierDiagnostics(env) {
 
 export const CLIENT_ONLY_DSH_PACKAGES = new Set([
   "@gaofeng21cn/opl-studio-client",
-  "@gaofeng21cn/opl-runtime-status"
+  "@gaofeng21cn/opl-runtime-status",
+  "@gaofeng21cn/opl-flow-workbench"
 ]);
+
+function isResolvedClientPathInsideProfile(profileNodeModules, pkg, resolvedPath) {
+  const normalizedResolved = path.resolve(resolvedPath);
+  const directRel = path.relative(profileNodeModules, normalizedResolved);
+  if (directRel && !directRel.startsWith("..") && !path.isAbsolute(directRel)) {
+    return true;
+  }
+  const linkedPkgDir = path.join(profileNodeModules, ...pkg.split("/"));
+  try {
+    if (!fs.existsSync(linkedPkgDir)) return false;
+    const realResolved = fs.realpathSync(normalizedResolved);
+    const realLinkedPkgDir = fs.realpathSync(linkedPkgDir);
+    const realRel = path.relative(realLinkedPkgDir, realResolved);
+    return Boolean(realRel && !realRel.startsWith("..") && !path.isAbsolute(realRel));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Reports whether an update batch can safely apply via lightweight renderer reload.
@@ -130,8 +150,7 @@ export async function classifyAndRefreshDshPluginUpdate({ installed, dshProfileD
   for (const pkg of installedNames) {
     const resolved = clientModules.clientPath(pkg);
     if (typeof resolved !== "string" || !resolved) return "restart_required";
-    const rel = path.relative(profileNodeModules, path.resolve(resolved));
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return "restart_required";
+    if (!isResolvedClientPathInsideProfile(profileNodeModules, pkg, resolved)) return "restart_required";
     try {
       const rev = await clientModules.rebuilt(pkg);
       if (!rev) return "restart_required";

@@ -9,7 +9,19 @@ import { createHash } from "node:crypto";
 import { inc } from "semver";
 import { initProfile, loadOptionalPatches } from "@deepseek-ai/dsh-app-boot";
 import { runPluginCommand } from "@deepseek-ai/dsh-plugin-manager/operations";
-import { checkRegistryUpdates, discoverPublishablePackages, ensureProfileNpmrc, inspectProfile, packSourcePlugins, pruneSourcePluginCache, resolveBundledPnpm, resolveRegistryVersions, updateRegistryPlugins } from "./dsh-profile-plugins.mjs";
+import {
+  checkRegistryUpdates,
+  discoverPublishablePackages,
+  ensureProfileNpmrc,
+  inspectProfile,
+  main as runDshProfilePluginsCli,
+  packSourcePlugins,
+  pruneSourcePluginCache,
+  resolveBundledPnpm,
+  resolveRegistryVersions,
+  restartMacDesktopApp,
+  updateRegistryPlugins
+} from "./dsh-profile-plugins.mjs";
 import { readDshBinding } from "./dsh-upstream.mjs";
 import { mergePublicFeedIndex } from "./publish-dsh-plugin-feed.mjs";
 
@@ -299,4 +311,144 @@ test("public DSH plugin feed works without GitHub tokens, rejects tampered tarba
   assert.ok(capturedArgs[1].endsWith(".tgz"));
   assert.equal(capturedOptions.command, bundled.command);
   assert.deepEqual(capturedOptions.args, bundled.args);
+});
+
+test("update-source --link, reset preserving third-party overrides, and --changed local workflow", { skip: !pnpmAvailable }, async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-profile-link-reset-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const home = path.join(temp, "home");
+  const anchor = path.join(root, "package.json");
+  const dir = path.join(home, "profiles/opl-studio");
+  initProfile(dir, []);
+
+  // Install a simulated third-party extension in the same profile.
+  const thirdPartyDir = path.join(temp, "third-party-ext");
+  await fs.mkdir(thirdPartyDir, { recursive: true });
+  await fs.writeFile(path.join(thirdPartyDir, "package.json"), JSON.stringify({
+    name: "@community/sample-dsh-plugin",
+    version: "1.0.0"
+  }));
+  const addThirdParty = await runPluginCommand({ profile: "opl-studio", dir, installAnchor: anchor, home, cwd: temp }, ["add", thirdPartyDir],
+    { execution: "service", activateNewBundles: false, outputBytes: 16384 });
+  assert.equal(addThirdParty.exitCode, 0, addThirdParty.output);
+
+  // Install @gaofeng21cn/opl-flow-workbench via link:<dir> --skip-build.
+  let restartCalls = 0;
+  await runDshProfilePluginsCli(
+    ["update-source", "--package", "opl-flow-workbench", "--link", "--skip-build", "--restart", "--home", home, "--install-anchor", anchor],
+    {
+      sourceRoot: root,
+      restartApp: async () => {
+        restartCalls += 1;
+        return { status: "relaunched", appPath: "/tmp/One Person Lab.app" };
+      }
+    }
+  );
+  assert.equal(restartCalls, 1);
+
+  const profilePkg = JSON.parse(await fs.readFile(path.join(home, "profiles/opl-studio/package.json"), "utf8"));
+  assert.ok(String(profilePkg.dependencies?.["@gaofeng21cn/opl-flow-workbench"] ?? "").startsWith("link:"), JSON.stringify(profilePkg.dependencies));
+  assert.ok(profilePkg.dependencies?.["@community/sample-dsh-plugin"]);
+  const afterLink = await inspectProfile({ installAnchor: anchor, home });
+  assert.ok(afterLink.overrides.some(entry => entry.name === "@gaofeng21cn/opl-flow-workbench"));
+  assert.ok(afterLink.overrides.some(entry => entry.name === "@community/sample-dsh-plugin"));
+
+  // Reset should remove only first-party @gaofeng21cn/opl-* overrides and preserve third-party extensions.
+  await runDshProfilePluginsCli(
+    ["reset", "--restart", "--home", home, "--install-anchor", anchor],
+    {
+      sourceRoot: root,
+      restartApp: async () => {
+        restartCalls += 1;
+        return { status: "relaunched", appPath: "/tmp/One Person Lab.app" };
+      }
+    }
+  );
+  assert.equal(restartCalls, 2);
+  const afterReset = await inspectProfile({ installAnchor: anchor, home });
+  assert.deepEqual(afterReset.overrides.map(entry => entry.name), ["@community/sample-dsh-plugin"]);
+});
+
+test("restartMacDesktopApp gracefully quits a running app without force kill and handles timeouts", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-restart-app-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const fakeApp = path.join(temp, "One Person Lab.app");
+  await fs.mkdir(fakeApp, { recursive: true });
+
+  // Case 1: App is running, exits cleanly after osascript quit, then open -a relaunches.
+  let running = true;
+  const commands = [];
+  const relaunched = await restartMacDesktopApp({
+    appPath: fakeApp,
+    platform: "darwin",
+    pollIntervalMs: 1,
+    waitTimeoutMs: 500,
+    sleep: async () => {},
+    exec: (cmd, args) => {
+      commands.push([cmd, ...args]);
+      if (cmd === "pgrep") return { status: running ? 0 : 1, stdout: running ? "123\n" : "", stderr: "" };
+      if (cmd === "osascript" && args[1]?.includes("to quit")) {
+        running = false;
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      if (cmd === "open") return { status: 0, stdout: "", stderr: "" };
+      return { status: 1, stdout: "", stderr: "" };
+    }
+  });
+  assert.equal(relaunched.status, "relaunched");
+  assert.ok(commands.some(entry => entry[0] === "osascript" && entry[2]?.includes("to quit")));
+  assert.ok(commands.some(entry => entry[0] === "open" && entry[2] === fakeApp));
+  assert.ok(!commands.some(entry => entry[0] === "kill"));
+
+  // Case 2: App ignores quit past timeout -> stops cleanly with quit_timeout, never force kills.
+  const timedOut = await restartMacDesktopApp({
+    appPath: fakeApp,
+    platform: "darwin",
+    pollIntervalMs: 1,
+    waitTimeoutMs: 5,
+    sleep: async () => {},
+    exec: (cmd) => (cmd === "pgrep" ? { status: 0, stdout: "123\n", stderr: "" } : { status: 0, stdout: "", stderr: "" })
+  });
+  assert.equal(timedOut.status, "quit_timeout");
+
+  // Case 3: Non-macOS platform skips cleanly.
+  const nonMac = await restartMacDesktopApp({ appPath: fakeApp, platform: "linux" });
+  assert.equal(nonMac.status, "skipped");
+  assert.equal(nonMac.reason, "unsupported_platform");
+});
+
+test("update-source --changed auto-selects modified plugin without touching real user home", { skip: !pnpmAvailable }, async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-profile-changed-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const gitRepo = path.join(temp, "repo");
+  const home = path.join(temp, "home");
+  await fs.mkdir(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/src/client"), { recursive: true });
+  await fs.mkdir(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/lib"), { recursive: true });
+  await fs.writeFile(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/package.json"), JSON.stringify({
+    name: "@gaofeng21cn/opl-flow-workbench",
+    version: "0.1.0",
+    engines: { node: ">=22.19.0", dsh: dshCohortVersion },
+    publishConfig: { registry: "https://npm.pkg.github.com", access: "public" }
+  }, null, 2));
+  await fs.writeFile(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/src/client/plugin.tsx"), "export function apply() {}\n");
+  await fs.writeFile(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/lib/client.js"), "// built client\n");
+
+  const runGit = (...args) => {
+    const res = spawnSync("git", ["-C", gitRepo, ...args], { encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+  };
+  runGit("init", "-b", "main");
+  runGit("config", "user.name", "Fixture");
+  runGit("config", "user.email", "fixture@example.com");
+  runGit("add", ".");
+  runGit("commit", "-m", "base");
+  await fs.writeFile(path.join(gitRepo, "plugins/extensions/opl-flow-workbench/src/client/plugin.tsx"), "export function apply() { return 1; }\n");
+
+  const anchor = path.join(root, "package.json");
+  await runDshProfilePluginsCli(
+    ["update-source", "--changed", "--base", "main", "--link", "--skip-build", "--home", home, "--install-anchor", anchor],
+    { sourceRoot: gitRepo }
+  );
+  const after = await inspectProfile({ installAnchor: anchor, home });
+  assert.deepEqual(after.overrides.map(entry => entry.name), ["@gaofeng21cn/opl-flow-workbench"]);
 });

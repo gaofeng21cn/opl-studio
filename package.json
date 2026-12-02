@@ -354,6 +354,11 @@
     "dsh:replay": "node scripts/dsh-upgrade.mjs replay",
     "dsh:verify": "node scripts/dsh-upgrade.mjs verify",
     "dsh:plugins:update": "node scripts/dsh-profile-plugins.mjs update-registry --all",
+    "dsh:plugins:bump": "node scripts/bump-changed-dsh-plugins.mjs",
+    "check:dsh-plugin-bumps": "node scripts/check-plugin-version-bumps.mjs",
+    "apply:local-plugins": "node scripts/dsh-profile-plugins.mjs update-source --changed --restart",
+    "link:local-plugins": "node scripts/dsh-profile-plugins.mjs update-source --changed --link --restart",
+    "reset:local-plugins": "node scripts/dsh-profile-plugins.mjs reset --restart",
     "apply:receipt": "node scripts/apply-composition-receipt.mjs",
     "build:desktop:receipt": "node scripts/build-desktop.mjs --registry-plugins"
   },
