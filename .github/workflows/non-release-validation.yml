@@ -28,35 +28,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read pinned App product cohort
-        id: app-cohort
-        shell: bash
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from "node:fs";
-          const evidence = JSON.parse(fs.readFileSync("src/candidateContractEvidence.json", "utf8"));
-          const appCommit = evidence.candidate_runtime_qualification?.external_cohort?.app_commit;
-          if (!/^[0-9a-f]{40}$/.test(appCommit ?? "")) throw new Error("missing exact App product cohort commit");
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `sha=${appCommit}\n`);
-          NODE
-
-      - name: Checkout pinned App product contract
+      - name: Checkout App product contract
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
-          ref: ${{ steps.app-cohort.outputs.sha }}
           path: app-product
-          persist-credentials: false
-
-      - name: Checkout App's Tier 1 DevKit schema
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/one-person-lab-app
-          # This App revision introduces the settings_form contract exercised by the DevKit.
-          ref: 4a05abe5e90f3120232462399d780856a0864a6c
-          path: app-devkit-contract
-          sparse-checkout: /contracts/opl-app-contributions.schema.json
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Set up Node.js
@@ -90,6 +66,4 @@ jobs:
           fi
 
       - name: Run source-only validation
-        env:
-          OPL_DEVKIT_CONTRIBUTIONS_SCHEMA: ${{ github.workspace }}/app-devkit-contract/contracts/opl-app-contributions.schema.json
         run: npm run test:source

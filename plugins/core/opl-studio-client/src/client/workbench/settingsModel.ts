@@ -9,6 +9,8 @@ const LEGACY_SETTINGS_STORAGE_KEY = "opl.nativeWorkbench.settings.v1";
 export const ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY = "codex.oplAppSessionContextAdditional";
 const MAX_ADDITIONAL_CONVERSATION_INSTRUCTIONS_BYTES = 65_536;
 
+export class AdditionalInstructionsTooLargeError extends Error {}
+
 export type SettingsSectionId =
   | "overview"
   | "account_models"
@@ -195,8 +197,7 @@ export function writeSetting<Key extends SettingKey>(
 }
 
 export function readAdditionalConversationInstructions(storage = browserStorage()): string {
-  const value = storage?.getItem(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY) ?? "";
-  return new TextEncoder().encode(value).byteLength <= MAX_ADDITIONAL_CONVERSATION_INSTRUCTIONS_BYTES ? value : "";
+  return storage?.getItem(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY) ?? "";
 }
 
 export function writeAdditionalConversationInstructions(
@@ -205,7 +206,7 @@ export function writeAdditionalConversationInstructions(
 ): string {
   const normalized = value.trim();
   if (new TextEncoder().encode(normalized).byteLength > MAX_ADDITIONAL_CONVERSATION_INSTRUCTIONS_BYTES) {
-    throw new Error("Additional conversation instructions exceed 64 KiB");
+    throw new AdditionalInstructionsTooLargeError("Additional conversation instructions exceed 64 KiB");
   }
   storage?.setItem(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY, normalized);
   return normalized;

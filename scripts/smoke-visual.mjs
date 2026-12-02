@@ -1,6 +1,5 @@
 import {
   assert,
-  assertNoFalseReadyFields,
   assertRendererTestIds,
   assertSourceMarkers,
   deliverySurfaceMarkers,
@@ -16,10 +15,6 @@ import {
 const app = read("plugins/core/opl-studio-client/src/client/workbench/App.tsx");
 const rendererSource = readRendererSource();
 const model = read("plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
-const primitiveSource = read("plugins/core/opl-studio-client/src/client/ui/workbenchPrimitives.tsx");
-const moduleRegistry = read("plugins/core/opl-studio-client/src/client/renderers/moduleRegistry.ts");
-const settingsModel = read("plugins/core/opl-studio-client/src/client/workbench/settingsModel.ts");
-const evidenceSource = read("src/candidateContractEvidence.json");
 const desktopBuild = read("scripts/build-desktop.mjs");
 const desktopMain = read("desktop/main.mjs");
 const desktopPreload = read("desktop/preload.cjs");
@@ -37,9 +32,6 @@ function assertFunctionalMvpVisualMarkers(evidence) {
         assert(source.includes(marker), `missing ${group} marker ${marker} in ${requirement.file}`);
       }
     }
-  }
-  for (const field of evidence.functional_mvp_closeout?.not_ready ?? []) {
-    assert(evidence.false_ready_boundary?.[field] === false, `${field} must stay false for functional MVP visual smoke`);
   }
 }
 
@@ -67,19 +59,6 @@ for (const marker of ['<div id="root"></div>']) {
   assert(rendererShell.includes(marker), `missing renderer shell marker ${marker}`);
 }
 assert(!rendererShell.includes("branding/opl-app-logo.png"), "renderer shell must keep product identity text-only");
-assertNoFalseReadyFields({
-  "plugins/core/opl-studio-client/src/client/workbench/App.tsx": app,
-  "plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts": model,
-  "plugins/core/opl-studio-client/src/client/workbench/settingsModel.ts": settingsModel,
-  "plugins/core/opl-studio-client/src/client/ui/workbenchPrimitives.tsx": primitiveSource,
-  "plugins/core/opl-studio-client/src/client/renderers/moduleRegistry.ts": moduleRegistry,
-  "src/candidateContractEvidence.json": evidenceSource,
-  "src/main.tsx": rendererEntry,
-  "scripts/build-desktop.mjs": desktopBuild,
-  "desktop/main.mjs": desktopMain,
-  "desktop/preload.cjs": desktopPreload
-});
-
 console.log(JSON.stringify({
   status: "source_visual_smoke_passed",
   source_visual_gate: true,

@@ -51,7 +51,7 @@ for exact script definitions.
 | `node scripts/acceptance/rendered-ui.mjs` | Browser WebUI acceptance across layouts, inspector tabs, Settings, and `turn/steer` |
 | `node scripts/smoke-mcp-apps.mjs` | Browser `McpAppWorkspace` smoke (add `--relay-root <path>` for live Relay draft round-trip) |
 | `npm run smoke:webui` / `smoke:visual` | Local WebUI host/renderer and source-level visual smoke |
-| `OPL_APP_REPO_ROOT=/abs/app/root npm run package` | Three-carrier candidate outputs (Electron `.app`, WebUI archive, Docker receipt, manifest) from clean `HEAD` |
+| `OPL_APP_REPO_ROOT=/abs/app/root npm run package` | Electron `.app`, WebUI archive, and Docker receipt. A tracked-clean build also emits a commit-bound candidate manifest. |
 | `npm run validate:package` | Electron/three-platform builder validation (`--distribution` validates Windows WSL payload post-pack) |
 | `npm run dist:mac` / `dist:windows` / `dist:linux` | Platform bundle construction (`dist:windows`/`dist:linux` publish disabled) |
 | `npm run qualify:desktop:mac` / `qualify:desktop:mac:release` / `qualify:desktop:updater:local` | macOS bundle trust, Gatekeeper/staple, and Squirrel.Mac loopback update verification |

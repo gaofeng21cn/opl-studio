@@ -66,11 +66,15 @@ test("preserves the directly reused DSH dark appearance preference", () => {
   expect(readSettings(storage).theme).toBe("dark");
 });
 
-test("stores only bounded new-conversation instructions under the App session-context key", () => {
+test("preserves existing instructions and rejects oversized new-conversation instructions", () => {
   const storage = memoryStorage({});
   expect(writeAdditionalConversationInstructions("  Keep results concise.  ", storage)).toBe("Keep results concise.");
   expect(storage.values.get(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY)).toBe("Keep results concise.");
   expect(readAdditionalConversationInstructions(storage)).toBe("Keep results concise.");
   expect(() => writeAdditionalConversationInstructions("x".repeat(65_537), storage)).toThrow(/64 KiB/);
   expect(storage.values.get(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY)).toBe("Keep results concise.");
+
+  const existingInstructions = "x".repeat(65_537);
+  storage.values.set(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY, existingInstructions);
+  expect(readAdditionalConversationInstructions(storage)).toBe(existingInstructions);
 });
