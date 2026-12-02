@@ -32,6 +32,8 @@ for exact script definitions.
 | `npm run test:threads` | Desktop/WebUI thread lifecycle, pagination, renderer, and subagent projection |
 | `npm run test:webui-host` | DSH Host boot/profile/inventory, authenticated MCP, Codex ownership, HTTP/SSE, OPL projection |
 | `npm run test:dsh-plugins` | Native profile add/remove, packed DSH plugin boot outside checkout, UI kit packaging |
+| `npm run dsh:plugins:bump` / `npm run check:dsh-plugin-bumps` | Auto-bump modified publishable DSH plugins/SDKs (including transitive `packages/*` consumers) and enforce PR version + `package-lock.json` parity |
+| `npm run apply:local-plugins` / `link:local-plugins` / `reset:local-plugins` | Apply changed plugins (tarball or `link:` symlink) to the local macOS App native profile with graceful restart, or reset first-party overrides |
 | `node --test scripts/dsh-profile-plugins.test.mjs` | Native profile override updates, Superagent workbench boot, baseline restore guards |
 | `node --test scripts/desktop-runtime-pruning.test.mjs` | YAML module survival under desktop dependency pruning filters |
 | `node --test src/host/opl-passthrough.test.mjs` | Fast Host projection compression and managed-update filtering |
@@ -84,7 +86,7 @@ ref, package cohort, GUI roots, and file inventory consumed by
    ```
 2. Update the manifest, `package.json`, and lockfile together, install, then run
    `npm run dsh:replay -- --source <checkout>` (or `npm run dsh:verify -- --source <checkout>`
-   without regenerating vendor sources). Verification checks exact installed
+   without regenerating vendor sources). When upgrading the pinned DSH cohort (`engines.dsh` changes across plugins), run `npm run dsh:plugins:bump -- --all --force` before opening the PR so Track 1 & Track 2 stay live for the new cohort. Verification checks exact installed
    cohort alignment, reverses and verifies the reviewed compatibility patch
    digests, validates Desktop/Web schemas via official DSH APIs, and runs Host,
    Client Cordis, headless, and candidate gates. For `0.2.3-alpha.3`, the keyed
