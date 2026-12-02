@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { deriveThreadMessages } from "../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel";
 import { ConversationMessages } from "../../plugins/core/opl-studio-client/src/client/workbench/ConversationMessages";
+import { formatEvent } from "../../plugins/core/opl-studio-client/src/client/workbench/appEvents";
 
 test("only protocol-typed details collapse; failures and final prose stay visible", () => {
   const source = { turns: [{ id: "turn-1", items: [
@@ -47,4 +48,31 @@ test("historical commentary is never presented as the current turn's progress", 
   }));
   expect(html).toContain("Working");
   expect(html).not.toContain("Old progress");
+});
+
+test("formatEvent surfaces error details and retry status instead of bare error labels", () => {
+  expect(formatEvent({
+    method: "error",
+    params: { error: { message: "tls handshake eof" }, willRetry: true }
+  })).toBe("error (retrying): tls handshake eof");
+  expect(formatEvent({
+    method: "error",
+    params: { error: { message: "upstream failed", additionalDetails: "HTTP 502" }, willRetry: false }
+  })).toBe("error: upstream failed (HTTP 502)");
+  expect(formatEvent({
+    method: "error",
+    params: { error: { message: "duplicate detail", additionalDetails: "duplicate detail" } }
+  })).toBe("error: duplicate detail");
+  expect(formatEvent({
+    method: "error",
+    params: { message: "network timeout" }
+  })).toBe("error: network timeout");
+  expect(formatEvent({ method: "error", params: {} })).toBe("error");
+  const formattedLong = formatEvent({
+    method: "error",
+    params: { error: { message: `  line1\n  line2   ${"a".repeat(260)}` } }
+  });
+  expect(formattedLong).toBe(`error: ${"line1 line2 " + "a".repeat(228)}…`);
+  expect(formattedLong.length).toBe("error: ".length + 240 + 1);
+  expect(formatEvent({ method: "item/completed", params: {} })).toBe("item/completed");
 });
