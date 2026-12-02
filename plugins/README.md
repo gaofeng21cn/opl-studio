@@ -65,6 +65,12 @@ npm 发布。兼容 Host/Client 包（包括 `opl-studio-client`）可通过原�
 由外部软件源分发的生态软件在 `opl-catalog` 维护目录投影，通过 `opl-framework-bridge`
 聚合到同一个软件中心。
 
+## 插件快更与本机验效流程（Agent 执行顺序）
+
+1. **开发与构建校验**：改动 `plugins/*/*` 或共享 `packages/*` 后，运行 `npm run build:plugins` 与 `npm run test:dsh-plugins`。
+2. **本机立即验效（需用户要求）**：运行 `npm run apply:local-plugins`（自动识别改动插件与 `packages/*` 传递依赖，覆盖本机原生 profile 并优雅重启 App；连续调试用 `npm run link:local-plugins`，回退已签名基线用 `npm run reset:local-plugins`）。纯前端三包（`opl-studio-client`、`opl-runtime-status`、`opl-flow-workbench`）切入 profile 覆写后支持 `renderer_reload`。
+3. **PR 与线上快更**：提 PR 前运行 `npm run dsh:plugins:bump`（PR CI 通过 `check:dsh-plugin-bumps` 校验版本递增与 `package-lock.json` 一致）；合入 `main` 后跟进 `release-dsh-plugins.yml`（Track 1）与 `release-plugin-composition-test.yml`（Track 2）绿灯并回读 `dsh-plugins-latest`，不因纯插件改动触发重型 Stable 整包发版。
+
 ## MCP Apps
 
 `opl-mcp-apps` owns the standard MCP Apps host service and client bridge. Its
