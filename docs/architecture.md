@@ -168,7 +168,7 @@ ledger, or dynamic-tool coordination layer.
 ## Model, Settings, Domain & OPL Link Boundaries
 
 - **Models & Settings:** Defaults, labels, reasoning options, and fallback rules
-  come from App's `app-product-profile.json` intersected with live `model/list`.
+  come from Studio's `contracts/studio-runtime-policy.json` intersected with live `model/list`.
   Settings placement, Software Center, and custom model opt-in live in
   [Settings projection](settings-information-architecture.md); `useSettingsActions.ts`
   owns confirmation/execution settlement while Framework executes mutations.

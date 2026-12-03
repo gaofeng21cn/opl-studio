@@ -41,6 +41,16 @@ export function readJson(relativePath) {
   return JSON.parse(read(relativePath));
 }
 
+function sourceCollection(paths) {
+  const files = [...new Set(paths)];
+  return Object.freeze({
+    paths: files,
+    includes(marker) {
+      return files.some((relativePath) => read(relativePath).includes(marker));
+    }
+  });
+}
+
 export function readSlotHostSource() {
   return slotHostSourcePaths.map(read).join("\n");
 }
@@ -50,11 +60,14 @@ export function readSourceMarkerTarget(relativePath) {
 }
 
 export function readSettingsSource() {
-  return [read("plugins/core/opl-studio-client/src/client/workbench/SettingsPanel.tsx"), ...fs.readdirSync(path.join(root, "plugins/core/opl-studio-client/src/client/workbench/settings"), { recursive: true }).filter(file => file.endsWith(".tsx")).map(file => read(`plugins/core/opl-studio-client/src/client/workbench/settings/${file}`))].join("\n");
+  const settings = fs.readdirSync(path.join(root, "plugins/core/opl-studio-client/src/client/workbench/settings"), { recursive: true })
+    .filter(file => file.endsWith(".tsx"))
+    .map(file => `plugins/core/opl-studio-client/src/client/workbench/settings/${file}`);
+  return sourceCollection(["plugins/core/opl-studio-client/src/client/workbench/SettingsPanel.tsx", ...settings]);
 }
 
 export function readRendererSource() {
-  return rendererSourcePaths.map((relativePath) => relativePath === "plugins/core/opl-studio-client/src/client/workbench/SettingsPanel.tsx" ? readSettingsSource() : read(relativePath)).join("\n");
+  return sourceCollection(rendererSourcePaths);
 }
 
 export function assert(condition, message) {

@@ -6,13 +6,11 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { applySettingsShellNavigation, resolveDeepLinkDestination } from "../../plugins/core/opl-studio-client/src/client/workbench/deepLinkNavigation.ts";
 import { createDeepLinkPolicy } from "../../desktop/deep-links.mjs";
-import { resolveAppRepoRoot } from "../../scripts/resolve-app-repo-root.mjs";
 import { createSettingsShellStore } from "../../vendor/deepseek-harness/packages/client/ui-settings-general/src/client/shell-store.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const appRoot = resolveAppRepoRoot(root);
-const readContract = file => JSON.parse(fs.readFileSync(path.join(appRoot, "contracts", file), "utf8"));
-const policy = createDeepLinkPolicy(readContract("app-gui-product-contract.json"), readContract("app-settings-control-plane.json"));
+const localPolicy = JSON.parse(fs.readFileSync(path.join(root, "contracts/studio-deep-link-policy.json"), "utf8"));
+const policy = createDeepLinkPolicy(localPolicy.gui, localPolicy.settings);
 
 test("every admitted App deep-link route has an existing Studio presentation and renderer rejects unadmitted routes", () => {
   for (const route of policy.routes) {

@@ -1,22 +1,15 @@
-import { generateSoftwareArtwork } from "./software-artwork.mjs";
-import { createCodexModelPolicy, readAppProductProfile as readProductProfile } from "./client-runtime-policy.mjs";
+import { createClientRuntimePolicy, createCodexModelPolicy, readStudioRuntimeProfile } from "./client-runtime-policy.mjs";
 import fs from "node:fs";
 import { buildDshPlugins } from "./build-dsh-plugins.mjs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolveAppRepoRoot } from "./resolve-app-repo-root.mjs";
-import { createDeepLinkPolicy } from "../desktop/deep-links.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const templatePath = path.join(root, "src", "renderer-shell.html");
-const appRepoRoot = resolveAppRepoRoot(root);
-generateSoftwareArtwork(root, appRepoRoot);
-const appProductProfilePath = path.join(appRepoRoot, "contracts", "app-product-profile.json");
-export { createClientCompositionPolicy, createCodexModelPolicy } from "./client-runtime-policy.mjs";
-export function readAppProductProfile(profilePath = appProductProfilePath) { return readProductProfile(profilePath); }
-export function readCodexModelPolicy(profilePath = appProductProfilePath) {
-  return createCodexModelPolicy(readAppProductProfile(profilePath));
+export { createClientCompositionPolicy, createCodexModelPolicy, readStudioRuntimeProfile as readAppProductProfile } from "./client-runtime-policy.mjs";
+export function readCodexModelPolicy(profilePath) {
+  return createCodexModelPolicy(readStudioRuntimeProfile(profilePath));
 }
 
 export function buildRenderer({
@@ -38,10 +31,7 @@ export function buildRenderer({
   } else {
     buildDshPlugins();
   }
-  const deepLinkPolicy = createDeepLinkPolicy(
-    JSON.parse(fs.readFileSync(path.join(appRepoRoot, "contracts/app-gui-product-contract.json"), "utf8")),
-    JSON.parse(fs.readFileSync(path.join(appRepoRoot, "contracts/app-settings-control-plane.json"), "utf8"))
-  );
+  const { __OPL_DEEP_LINK_POLICY__: deepLinkPolicy } = createClientRuntimePolicy();
   fs.writeFileSync(path.join(outDir, "deep-link-policy.json"), `${JSON.stringify(deepLinkPolicy, null, 2)}\n`);
 
   const jsPath = path.join(outDir, jsName);

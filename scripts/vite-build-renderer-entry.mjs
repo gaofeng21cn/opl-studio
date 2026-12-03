@@ -6,7 +6,6 @@ import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import { readStudioSettingsSearchModule } from "./settings-search-client.mjs";
 import { clientRuntimePolicyModule } from "./client-runtime-policy.mjs";
-import { resolveAppRepoRoot } from "./resolve-app-repo-root.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -60,7 +59,7 @@ function clientRuntimePolicy() {
     name: "opl-client-runtime-policy",
     resolveId(specifier) { return specifier === id ? `\0${id}` : undefined; },
     load(specifier) {
-      return specifier === `\0${id}` ? clientRuntimePolicyModule(resolveAppRepoRoot(root)) : undefined;
+      return specifier === `\0${id}` ? clientRuntimePolicyModule() : undefined;
     }
   };
 }

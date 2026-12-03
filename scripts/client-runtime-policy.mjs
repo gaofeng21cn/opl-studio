@@ -1,9 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createDeepLinkPolicy } from "../desktop/deep-links.mjs";
+import { fileURLToPath } from "node:url";
 
-const legacyModelPolicySource = "one-person-lab-app/contracts/app-product-profile.json#gui.home.codex_model_display_options";
-const autoModelPolicySource = "one-person-lab-app/contracts/app-product-profile.json#codex.auto_model_policy";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const localRuntimePolicyPath = path.join(root, "contracts", "studio-runtime-policy.json");
+const localDeepLinkPolicyPath = path.join(root, "contracts", "studio-deep-link-policy.json");
+const localSource = "opl-studio/contracts/studio-runtime-policy.json";
+const legacyModelPolicySource = `${localSource}#gui.home.codex_model_display_options`;
+const autoModelPolicySource = `${localSource}#codex.auto_model_policy`;
 
 function assertAsset(filePath, label) {
   if (!fs.existsSync(filePath)) {
@@ -25,7 +30,7 @@ function requireNonEmptyString(value, field) {
   return value;
 }
 
-export function readAppProductProfile(profilePath) {
+export function readStudioRuntimeProfile(profilePath = localRuntimePolicyPath) {
   assertAsset(profilePath, "OPL App product profile");
   try {
     return JSON.parse(fs.readFileSync(profilePath, "utf8"));
@@ -289,22 +294,22 @@ export function createCodexModelPolicy(profile) {
   };
 }
 
-/** Compile the App-owned policy projection shipped with the product client. */
-export function createClientRuntimePolicy(appRoot) {
-  const profile = readAppProductProfile(path.join(appRoot, "contracts", "app-product-profile.json"));
-  const read = name => JSON.parse(fs.readFileSync(path.join(appRoot, "contracts", name), "utf8"));
+/** Compile the Studio defaults and shared ABI projection shipped with the client. */
+export function createClientRuntimePolicy() {
+  const profile = readStudioRuntimeProfile();
+  const localPolicy = JSON.parse(fs.readFileSync(localDeepLinkPolicyPath, "utf8"));
   const pins = profile.gui.home.home_layout.active_studio_primary_navigation.customization.default_pinned_panel_ids;
-  if (!Array.isArray(pins) || pins.some(value => typeof value !== "string")) throw new Error("Invalid App sidebar pin policy");
+  if (!Array.isArray(pins) || pins.some(value => typeof value !== "string")) throw new Error("Invalid Studio sidebar pin policy");
   return {
     __OPL_CODEX_MODEL_POLICY__: createCodexModelPolicy(profile),
     __OPL_SIDEBAR_DEFAULT_PINS__: [...pins],
     __OPL_CLIENT_COMPOSITION_POLICY__: createClientCompositionPolicy(profile),
-    __OPL_DEEP_LINK_POLICY__: createDeepLinkPolicy(read("app-gui-product-contract.json"), read("app-settings-control-plane.json"))
+    __OPL_DEEP_LINK_POLICY__: createDeepLinkPolicy(localPolicy.gui, localPolicy.settings)
   };
 }
 
 /** This module evaluates before the product modules within the same factory. */
-export function clientRuntimePolicyModule(appRoot) {
-  const policy = createClientRuntimePolicy(appRoot);
+export function clientRuntimePolicyModule() {
+  const policy = createClientRuntimePolicy();
   return `Object.assign(globalThis, ${JSON.stringify(policy).replaceAll("<", "\\u003c")});\n`;
 }

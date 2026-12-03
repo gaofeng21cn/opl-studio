@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createCodexModelPolicy } from "./build-renderer.mjs";
+import { createCodexModelPolicy } from "./client-runtime-policy.mjs";
 import { cloneModelPolicyProfile, syntheticProfile } from "./model-policy-fixture.ts";
 
 const missingInjection = spawnSync(
@@ -31,7 +31,7 @@ assert.deepEqual(
   syntheticProfile.gui.home.codex_model_display_options.visible_models.map((option) => option.id)
 );
 assert.equal(codexModelPolicy.defaultModel, syntheticProfile.default_session_profile.model);
-assert.equal(codexModelPolicy.source, "one-person-lab-app/contracts/app-product-profile.json#codex.auto_model_policy");
+assert.equal(codexModelPolicy.source, "opl-studio/contracts/studio-runtime-policy.json#codex.auto_model_policy");
 assert.deepEqual(
   codexModelPolicy.reasoningOptions,
   syntheticProfile.gui.home.codex_model_display_options.user_reasoning_effort_options

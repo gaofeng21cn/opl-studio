@@ -61,7 +61,6 @@ FROM ${NODE_IMAGE} AS renderer-builder
 ARG OPL_BUN_VERSION=1.3.14
 ARG OPL_BUN_LINUX_ARM64_SHA256=97631ecfb616c248a4662599c555a59e2a18140a2ec1c0038a89bff08b815169
 WORKDIR /app
-ENV OPL_APP_REPO_ROOT=/app/one-person-lab-app
 COPY package.json package-lock.json ./
 COPY plugins ./plugins
 COPY vendor ./vendor
@@ -93,7 +92,6 @@ COPY scripts ./scripts
 COPY desktop/deep-links.mjs ./desktop/deep-links.mjs
 COPY src ./src
 COPY tsconfig.json tsconfig.typecheck.json ./
-COPY --from=app-product-profile /src/one-person-lab-app/contracts ./one-person-lab-app/contracts
 RUN npm run build:webui
 
 FROM ${NODE_IMAGE} AS production-dependencies

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "owner": "opl-studio",
+  "purpose": "Studio-owned deep-link route policy used by the desktop and WebUI carriers.",
+  "gui": {
+    "branded_deep_link_policy": {
+      "schema": "opl_app_branded_deep_link.v1",
+      "scheme": "opl",
+      "accepted_schemes": [
+        "opl"
+      ],
+      "allowed_actions": [
+        "navigate"
+      ],
+      "action_authority": "url_hostname_only_with_empty_or_root_path",
+      "route_registry": {
+        "static_exact_routes": [
+          "/guid",
+          "/apps",
+          "/archived",
+          "/scheduled"
+        ],
+        "allowed_section_routes": [
+          "/apps?section=applications",
+          "/apps?section=updates",
+          "/apps?section=activity",
+          "/apps?section=resources",
+          "/apps?section=sources",
+          "/settings/environment?section=updates"
+        ],
+        "match_policy": "exact_path_or_explicit_section_route_allowlist"
+      },
+      "forbidden_parameter_names": [
+        "data",
+        "api_key",
+        "apikey",
+        "authorization",
+        "credential",
+        "key",
+        "password",
+        "secret",
+        "token"
+      ],
+      "secret_like_value_prefixes": [
+        "Bearer ",
+        "eyJ",
+        "ghp_",
+        "github_pat_",
+        "sk-"
+      ]
+    }
+  },
+  "settings": {
+    "ordinary_routes": [
+      {
+        "path": "/settings/general"
+      },
+      {
+        "path": "/settings/gateway"
+      },
+      {
+        "path": "/settings/access"
+      },
+      {
+        "path": "/settings/workspace"
+      },
+      {
+        "path": "/settings/agents"
+      },
+      {
+        "path": "/settings/capabilities"
+      },
+      {
+        "path": "/settings/resources"
+      },
+      {
+        "path": "/settings/environment"
+      },
+      {
+        "path": "/settings/storage"
+      },
+      {
+        "path": "/settings/appearance"
+      }
+    ],
+    "secondary_pages": [
+      {
+        "path": "/settings/about"
+      }
+    ]
+  }
+}

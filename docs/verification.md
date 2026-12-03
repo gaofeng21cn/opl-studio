@@ -42,8 +42,8 @@ for exact script definitions.
 | `npm run test:mcp-apps` | MCP App resource formats, CSP, thread isolation, reset/close races, model context |
 | `npm run test:features` | Feature status, workspace git, workbench task executor, and memory/resource projections |
 | `npm run test:client-cordis` | Studio Client Cordis policy, typed slot/event lifecycle, and contribution actions |
-| `npm run validate:client-conformance` | Framework -> App -> Studio Client compatibility and wire-ref readback |
-| `npm run validate:candidate` | Required source markers, DSH cohort alignment, and false-ready guards |
+| `npm run validate:client-conformance` | Framework projection and Studio Client slot, event, and action behavior |
+| `npm run validate:candidate` | Studio package and carrier inputs, model policy regression, and DSH vendor integrity |
 | `npm run verify:dsh-gui` | Vendored DSH GUI inventory, patch replay, and upstream byte parity |
 | `npm run dsh:status` / `dsh:preflight` / `test:dsh-upgrade` / `dsh:replay` / `dsh:verify` | DSH upstream binding readback and replayable upgrade verification |
 | `npm run validate:state-model` | Legacy `opl` CLI state projection mapping (not in default source CI) |
@@ -95,12 +95,12 @@ ref, package cohort, GUI roots, and file inventory consumed by
 
 ## Three-Carrier And Rendered Acceptance
 
-- **Three-carrier candidate (`npm run package`):** Reads App's
-  `app-shell-adapter.json` (`carrier_evidence_contract`, falling back to
-  `app-shell-candidates.json` for older pinned App commits) from
-  `OPL_APP_REPO_ROOT`, rejects dirty tracked
-  trees, binds outputs to Studio `HEAD`, and emits local Electron, WebUI, Docker
-  smoke, and manifest evidence without proving signing, feeds, or adoption.
+- **Three-carrier candidate (`npm run package`):** Uses
+  `contracts/studio-carrier-evidence.json` for carrier inputs and
+  `OPL_APP_REPO_ROOT` for the Framework bootstrap installer. CI and release
+  builds require tracked-clean Studio source. The local Electron, WebUI, and
+  Docker outputs provide candidate evidence. Signing, feeds, and adoption have
+  separate release qualification.
 - **Rendered browser gates:** `node scripts/acceptance/rendered-ui.mjs` checks
   wide/narrow layouts, inspector tabs, Settings modal focus, and `turn/steer`;
   `node scripts/acceptance/settings-ui.mjs --model-policy-only` checks custom

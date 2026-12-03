@@ -9,21 +9,24 @@ import { PassThrough } from "node:stream";
 import { createLocalNodeHost } from "./local-node-host.mjs";
 import { assertPatchedHostNode, resolveHostNode, resolveCurrentNodeEntrypoint } from "./node-host-runtime.mjs";
 
-test("Node Host admission rejects the compromised TLS cohorts and prereleases", () => {
+test("Node Host admission keeps the supported baseline and warns below patch floors", () => {
   for (const version of ["22.23.4", "22.24.0", "24.22.3", "26.13.1", "28.0.0"]) assert.doesNotThrow(() => assertPatchedHostNode(version));
-  for (const version of ["20.20.0", "22.23.3", "23.0.0", "24.22.2", "25.0.0", "26.13.0", "26.13.1-rc.1"]) {
-    assert.throws(() => assertPatchedHostNode(version), { code: "node_host_security_update_required" });
+  for (const version of ["22.18.0", "22.23.3", "23.0.0", "24.22.2", "25.0.0", "26.13.0"]) {
+    assert.doesNotThrow(() => assertPatchedHostNode(version));
+  }
+  for (const version of ["20.20.0", "21.0.0", "22.17.9", "26.13.1-rc.1"]) {
+    assert.throws(() => assertPatchedHostNode(version), { code: "node_host_runtime_unsupported" });
   }
 });
 
-test("Node Host refuses Electron and unsafe selected Node before starting a Host", context => {
+test("Node Host refuses Electron and accepts a supported standalone Node before starting a Host", context => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-node-admission-"));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const command = path.join(root, "node");
   fs.writeFileSync(command, "fixture", { mode: 0o755 });
   const probe = value => () => ({ status: 0, stdout: JSON.stringify(value) });
   assert.throws(() => resolveHostNode({ nodeExecutable: command, probe: probe({ node: "26.13.1", electron: "44.9.1" }) }), { code: "node_host_runtime_unavailable" });
-  assert.throws(() => resolveHostNode({ nodeExecutable: command, probe: probe({ node: "26.10.0", electron: null }) }), { code: "node_host_security_update_required" });
+  assert.doesNotThrow(() => resolveHostNode({ nodeExecutable: command, probe: probe({ node: "26.10.0", electron: null }) }));
 });
 
 test("Node entrypoints follow carrier upgrades while preserving identity and runtime selection", context => {
