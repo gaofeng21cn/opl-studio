@@ -5,7 +5,6 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolveAppRepoRoot } from "../../scripts/resolve-app-repo-root.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const candidateValidator = "scripts/validate-opl-studio-candidate.mjs";
@@ -19,14 +18,12 @@ test("candidate validation accepts clean archives with the Superagent vendor cli
   execFileSync("git", ["archive", "--format=tar", "--output", archivePath, "HEAD"], { cwd: root });
   execFileSync("tar", ["-xf", archivePath, "-C", temporaryRoot]);
 
-  // Exercise validator edits before commit while keeping plugin inputs source-only.
-  fs.copyFileSync(path.join(root, candidateValidator), path.join(temporaryRoot, candidateValidator));
   fs.symlinkSync(path.join(root, "node_modules"), path.join(temporaryRoot, "node_modules"), "junction");
   assert.deepEqual(fs.globSync("plugins/*/*/lib", { cwd: temporaryRoot }), []);
 
   const validate = () => spawnSync(process.execPath, [candidateValidator], {
     cwd: temporaryRoot,
-    env: { ...process.env, OPL_APP_REPO_ROOT: resolveAppRepoRoot(root) },
+    env: { ...process.env, OPL_APP_REPO_ROOT: path.join(temporaryRoot, "missing-app") },
     encoding: "utf8"
   });
   const accepted = validate();

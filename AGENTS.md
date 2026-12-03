@@ -3,7 +3,7 @@
 - This repository implements the independent OPL Studio Application Host for
   One Person Lab App on the pinned DeepSeek Harness/Cordis application
   skeleton.
-- Keep product truth in `one-person-lab-app` contracts and docs.
+- Keep cross-package product truth in `one-person-lab-app` contracts and docs. Studio-owned renderer defaults and carrier projections live in the local `contracts/studio-*.json` files.
 - Follow App's `app-plugin-composition-taxonomy.json#source_ownership_policy`: shared contracts belong in `packages/host-contracts`, shared Host services in `packages/host-kit`, and plugin behavior in its owning package. Consume public entrypoints or Cordis services; do not add sibling `src`, root `src`, or runtime-to-`scripts` dependencies. Carrier boot and profile composition live in desktop/ and src/host/dsh/.
 - When modifying `plugins/{core,extensions,channels}/*` or shared `packages/*`, run `npm run dsh:plugins:bump` before opening a PR (`non-release-validation.yml` enforces `check:dsh-plugin-bumps` across transitive `packages/*` consumers and `package-lock.json` parity). After merging to `main`, follow the automatic Track 1 (`release-dsh-plugins.yml`) and Track 2 (`release-plugin-composition-test.yml`) runs until green and verify `dsh-plugins-latest`.
 - When the user asks to apply plugin-only changes immediately to their local macOS `/Applications/One Person Lab.app` without waiting for a release, run `npm run apply:local-plugins` (or `npm run link:local-plugins` for iterative symlink dev, `npm run reset:local-plugins` to restore the bundled signed baseline). Never trigger a full Stable carrier release unless Electron, `desktop/`, `src/host/`, `AppWebEntry`, or the pinned DSH cohort changed (or the user explicitly asks to refresh the first-install Stable baseline). Full policy lives in `one-person-lab-app/docs/delivery/dsh-plugin-publication.md`.
@@ -34,10 +34,10 @@
 - Keep the pinned DSH ref, package cohort, vendored GUI manifest, Host profile,
   profile patches, and focused Host/MCP tests synchronized so upstream upgrades
   remain replayable and reviewable.
-- `npm run package` is the App-contract-driven three-carrier build. Bind it to
-  the intended App checkout with `OPL_APP_REPO_ROOT`. CI and `--release` require
-  tracked-clean Studio source. Local dirty builds produce artifacts without a
-  commit-bound candidate manifest.
+- `npm run package` is the three-carrier build. Bind it to the intended App
+  checkout with `OPL_APP_REPO_ROOT` when Framework bootstrap or Full packaging
+  is required. CI and `--release` require tracked-clean Studio source. Local
+  dirty builds produce artifacts without a commit-bound candidate manifest.
 - Candidate evidence must not claim active-shell adoption, release readiness,
   production readiness, domain readiness, or artifact authority.
 - Keep packaged macOS and WebUI on the same renderer and bridge shape.

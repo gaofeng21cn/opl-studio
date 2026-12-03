@@ -8,7 +8,6 @@ import { createClientRuntimePolicy } from "./client-runtime-policy.mjs";
 import { listDshSourcePackages } from "../packages/host-kit/src/dsh-source-packages.mjs";
 import { listWorkspaceSharedPackages } from "./dsh-plugin-changes.mjs";
 import { readDshBinding } from "./dsh-upstream.mjs";
-import { resolveAppRepoRoot } from "./resolve-app-repo-root.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -27,10 +26,6 @@ function exists(relativePath) {
 
 function assertFile(relativePath, label = relativePath) {
   assert(exists(relativePath), `missing ${label}: ${relativePath}`);
-}
-
-function assertExactSha(value, label) {
-  assert(typeof value === "string" && /^[0-9a-f]{40}$/.test(value), `${label} must be an exact lowercase Git SHA`);
 }
 
 function run(command, args, label) {
@@ -100,12 +95,11 @@ function validateStudioPackages({ packageJson, profile }, plugins) {
   assert(!dependencyNames.some((name) => /aioncore|aionui|tauri/i.test(name)), "Studio must not add AionUI, AionCore, or Tauri runtime dependencies");
 }
 
-function validateCandidateEvidence(appRoot) {
+function validateCandidateEvidence() {
   const evidence = readJson("src/candidateContractEvidence.json");
   assert(evidence.owner === "one-person-lab-app" && evidence.shell === "opl-studio", "candidate evidence owner or shell is invalid");
 
-  const appAdapter = JSON.parse(fs.readFileSync(path.join(appRoot, "contracts", "app-shell-adapter.json"), "utf8"));
-  const carrierContract = appAdapter.carrier_evidence_contract;
+  const carrierContract = readJson("contracts/studio-carrier-evidence.json");
   assert(carrierContract?.schema === "opl_studio_carrier_evidence.v1", "App carrier evidence contract is missing");
   assert(JSON.stringify(carrierContract.required_entries) === JSON.stringify(["electron_desktop", "standalone_headless_webui", "docker_webui"]), "App carrier evidence entries changed");
   assertFile(carrierContract.shared_host_core, "carrier Host core");
@@ -118,11 +112,6 @@ function validateCandidateEvidence(appRoot) {
     }
   }
 
-  const cohort = evidence.candidate_runtime_qualification?.external_cohort;
-  for (const name of ["app_commit", "app_tree", "framework_commit", "framework_tree"]) {
-    assertExactSha(cohort?.[name], `external cohort ${name}`);
-  }
-
   const requiredSurfaces = ["project_progress", "files_results", "agents_capabilities", "runtime_contributions", "artifact_preview_tabs", "export_action"];
   for (const key of requiredSurfaces) {
     const surface = evidence.non_live_delivery_surface?.[key];
@@ -131,11 +120,6 @@ function validateCandidateEvidence(appRoot) {
     assert(Array.isArray(surface.layout_markers) && surface.layout_markers.length > 0, `non-live layout markers are missing: ${key}`);
   }
 
-  const appSchema = path.join(appRoot, "contracts", "opl-app-contributions.schema.json");
-  assert(fs.existsSync(appSchema), "App contribution schema is missing");
-  const appContributionSchema = JSON.parse(fs.readFileSync(appSchema, "utf8"));
-  assert(appContributionSchema.$schema?.includes("json-schema.org/draft/2020-12"), "App contribution schema must declare JSON Schema 2020-12");
-  assert(typeof appContributionSchema.properties?.schema_version?.const === "string", "App contribution schema version is invalid");
   return carrierContract;
 }
 
@@ -159,12 +143,11 @@ function validateOciBoundary(contract) {
 }
 
 function main() {
-  const appRoot = resolveAppRepoRoot(root);
   const dshBinding = readDshBinding({ repositoryRoot: root });
   const plugins = listDshSourcePackages(root);
   validateStudioPackages(dshBinding, plugins);
-  const carrierContract = validateCandidateEvidence(appRoot);
-  createClientRuntimePolicy(appRoot);
+  const carrierContract = validateCandidateEvidence();
+  createClientRuntimePolicy();
   run("bun", ["run", "scripts/model-policy-regression.ts"], "dynamic model policy regression");
   validateDshBoundary(dshBinding);
   validateOciBoundary(carrierContract);

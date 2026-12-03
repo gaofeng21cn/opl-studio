@@ -3,16 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolveAppRepoRoot } from "../scripts/resolve-app-repo-root.mjs";
 import {
   createDeepLinkDelivery, createDeepLinkPolicy, extractDeepLinkPayloadFromArgv,
   extractSecondInstanceDeepLinkPayload, parseDeepLinkUrl, validateDeepLinkPayload
 } from "./deep-links.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const appRoot = resolveAppRepoRoot(root);
-const gui = JSON.parse(fs.readFileSync(path.join(appRoot, "contracts/app-gui-product-contract.json"), "utf8"));
-const settings = JSON.parse(fs.readFileSync(path.join(appRoot, "contracts/app-settings-control-plane.json"), "utf8"));
+const localPolicy = JSON.parse(fs.readFileSync(path.join(root, "contracts/studio-deep-link-policy.json"), "utf8"));
+const gui = localPolicy.gui;
+const settings = localPolicy.settings;
 const policy = createDeepLinkPolicy(gui, settings);
 const payload = route => ({ action: "navigate", params: { route } });
 

@@ -1,4 +1,4 @@
-// App contracts provide the only route registry. This module is browser-safe so
+// Studio compiles one route registry for both carriers. This module is browser-safe so
 // the main process and renderer can apply the same validation at both boundaries.
 export const PROTOCOL_SCHEME = "opl";
 export const MAX_DEEP_LINK_URL_LENGTH = 2048;
@@ -38,8 +38,8 @@ export function createDeepLinkPolicy(guiContract, settingsControlPlane) {
   }
   return Object.freeze({
     schema: "opl_studio_deep_link_policy.v1",
-    source: "contracts/app-gui-product-contract.json#branded_deep_link_policy",
-    settingsRouteSource: "contracts/app-settings-control-plane.json#ordinary_routes+secondary_pages",
+    source: "contracts/studio-deep-link-policy.json#gui.branded_deep_link_policy",
+    settingsRouteSource: "contracts/studio-deep-link-policy.json#settings.ordinary_routes+secondary_pages",
     routes: Object.freeze([...new Set(groups.flat())]),
     sectionRoutes: Object.freeze([...new Set(sectionRoutes)]),
     forbiddenParameters: Object.freeze([...source.forbidden_parameter_names]),

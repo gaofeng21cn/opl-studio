@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveAppRepoRoot } from '../resolve-app-repo-root.mjs';
 
 const manifestName = 'renderer-cache.json';
 const hash = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -20,12 +19,12 @@ function inventory(root, relative = '', ignoreManifest = false) {
   });
 }
 
-export function rendererCacheKey({ studioRoot, appRoot = resolveAppRepoRoot(studioRoot), nodeVersion = process.version,
+export function rendererCacheKey({ studioRoot, nodeVersion = process.version,
   platform = process.platform, arch = process.arch }) {
   // Use working bytes so local edits and newly added source also invalidate reuse.
   // Git's ignore rules exclude dependencies, generated plugins and build outputs.
   const trackedFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
-    'src', 'desktop', 'scripts', 'plugins', 'packages', 'vendor', 'LICENSE', '.env*', 'package.json', 'package-lock.json', 'bun.lock', 'bun.lockb', 'tsconfig*.json'], {
+    'contracts', 'src', 'desktop', 'scripts', 'plugins', 'packages', 'vendor', 'LICENSE', '.env*', 'package.json', 'package-lock.json', 'bun.lock', 'bun.lockb', 'tsconfig*.json'], {
     cwd: studioRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
   }).split('\0').filter(Boolean);
   // Vite reads ignored local env files too. Hash their bytes without logging values.
@@ -37,10 +36,9 @@ export function rendererCacheKey({ studioRoot, appRoot = resolveAppRepoRoot(stud
     if (!stat.isFile()) throw new Error(`Renderer input is not a file: ${name}`);
     return [name, hash(fs.readFileSync(file))];
   });
-  const contracts = inventory(path.join(appRoot, 'contracts'));
   const environment = Object.entries(process.env)
     .filter(([name]) => name === 'NODE_ENV' || name === 'OPL_DSH_REGISTRY_PLUGINS' || name.startsWith('VITE_')).sort();
-  return `full-shell-vite-output-v1-${platform}-${arch}-${hash(JSON.stringify({ inputs, contracts, nodeVersion, environment }))}`;
+  return `full-shell-vite-output-v1-${platform}-${arch}-${hash(JSON.stringify({ inputs, nodeVersion, environment }))}`;
 }
 
 export function verifyRendererCache(outDir, key) {

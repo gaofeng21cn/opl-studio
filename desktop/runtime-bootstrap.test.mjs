@@ -350,7 +350,7 @@ test("packaged Standard reuses the exact installed Framework identity without re
   assert.equal(result.env.PRESERVED, "yes");
 });
 
-test("an installed Framework with unsafe Node uses only the canonical Node maintenance entry", async context => {
+test("an installed Framework with an older Node patch starts and leaves maintenance advisory to the operator", async context => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-installed-node-update-"));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const homeDir = path.join(root, "home");
@@ -364,26 +364,16 @@ test("an installed Framework with unsafe Node uses only the canonical Node maint
   const unsafe = path.join(systemBin, "node");
   const unsafeBytes = '#!/bin/sh\necho \'{"node":"26.10.0","electron":null}\'\n';
   fs.writeFileSync(unsafe, unsafeBytes, { mode: 0o755 });
-  const resourcesPath = createStandardBootstrap(root, { installerBody: `#!/bin/bash
-set -euo pipefail
-test "$1" = --headless
-test "$2" = --ensure-node
-mkdir -p "$HOME/.opl/toolchain/node-v22.23.4/bin"
-cat > "$HOME/.opl/toolchain/node-v22.23.4/bin/node" <<'NODE'
-#!/bin/sh
-echo '{"node":"22.23.4","electron":null}'
-NODE
-chmod +x "$HOME/.opl/toolchain/node-v22.23.4/bin/node"
-` });
+  const resourcesPath = createStandardBootstrap(root, { installerBody: "#!/bin/bash\nexit 99\n" });
   const actual = await ensureDesktopHostNode({ resourcesPath, homeDir, env: { PATH: [systemBin, "/usr/bin", "/bin"].join(path.delimiter) }, platform: "linux" });
-  assert.equal(actual.version, "22.23.4");
-  assert.equal(actual.command, path.join(homeDir, ".opl/toolchain/node-v22.23.4/bin/node"));
+  assert.equal(actual.version, "26.10.0");
+  assert.equal(actual.command, unsafe);
   assert.equal(fs.readFileSync(identity, "utf8"), original);
   assert.equal(fs.readFileSync(custom, "utf8"), "preserved");
   assert.equal(fs.readFileSync(unsafe, "utf8"), unsafeBytes);
 });
 
-test("an unsafe Full Node cannot win over an already verified Framework toolchain Node", async context => {
+test("a Full Node below the patch floor remains usable without a replacement install", async context => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-full-node-selection-"));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const homeDir = path.join(root, "home");
@@ -391,13 +381,10 @@ test("an unsafe Full Node cannot win over an already verified Framework toolchai
   const payloadNode = path.join(resourcesPath, "opl-studio-full-runtime/runtime/current/node/bin/node");
   fs.mkdirSync(path.dirname(payloadNode), { recursive: true });
   fs.writeFileSync(payloadNode, '#!/bin/sh\necho \'{"node":"26.10.0","electron":null}\'\n', { mode: 0o755 });
-  const safe = path.join(homeDir, ".opl/toolchain/node-v22.23.4/bin/node");
-  fs.mkdirSync(path.dirname(safe), { recursive: true });
-  fs.writeFileSync(safe, '#!/bin/sh\necho \'{"node":"22.23.4","electron":null}\'\n', { mode: 0o755 });
   const runtime = await ensureStudioDesktopRuntime({ isPackaged: true, resourcesPath, homeDir, env: {}, platform: "linux" });
   const actual = await ensureDesktopHostNode({ runtime, homeDir, env: {} });
-  assert.equal(actual.version, "22.23.4");
-  assert.equal(actual.command, path.resolve(safe));
+  assert.equal(actual.version, "26.10.0");
+  assert.equal(actual.command, path.join(homeDir, "Library/Application Support/opl-studio/runtime/current/node/bin/node"));
 });
 
 test('failed Full copy cleans partial staging so retry does not retain another runtime tree', async context => {

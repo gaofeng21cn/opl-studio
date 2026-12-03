@@ -9,7 +9,6 @@ import { rendererCacheKey, sealRendererCache, verifyRendererCache } from '../../
 test('renderer reuse binds source, plugins, dependencies, contracts, environment and complete output bytes', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-renderer-cache-'));
   const studioRoot = path.join(root, 'studio');
-  const appRoot = path.join(root, 'app');
   const write = (name, bytes) => {
     fs.mkdirSync(path.dirname(name), { recursive: true });
     fs.writeFileSync(name, bytes);
@@ -21,9 +20,9 @@ test('renderer reuse binds source, plugins, dependencies, contracts, environment
     for (const file of ['src/main.tsx', 'plugins/client/src/client.js', 'package-lock.json', 'scripts/build-renderer.mjs']) {
       write(path.join(studioRoot, file), 'original');
     }
-    write(path.join(appRoot, 'contracts/profile.json'), '{}');
+    write(path.join(studioRoot, 'contracts/profile.json'), '{}');
     const outDir = path.join(studioRoot, 'dist/desktop');
-    const key = () => rendererCacheKey({ studioRoot, appRoot });
+    const key = () => rendererCacheKey({ studioRoot });
     const original = key();
     assert.equal(verifyRendererCache(outDir, original), false);
     for (const file of ['index.html', 'renderer.js', 'renderer-build.json']) write(path.join(outDir, file), file);
@@ -39,11 +38,11 @@ test('renderer reuse binds source, plugins, dependencies, contracts, environment
       assert.equal(verifyRendererCache(outDir, key()), false);
       write(path.join(studioRoot, file), 'original');
     }
-    write(path.join(appRoot, 'contracts/profile.json'), '{"changed":true}');
+    write(path.join(studioRoot, 'contracts/profile.json'), '{"changed":true}');
     assert.notEqual(key(), original);
-    write(path.join(appRoot, 'contracts/profile.json'), '{}');
-    assert.notEqual(rendererCacheKey({ studioRoot, appRoot, nodeVersion: 'other' }), original);
-    assert.notEqual(rendererCacheKey({ studioRoot, appRoot, arch: 'other' }), original);
+    write(path.join(studioRoot, 'contracts/profile.json'), '{}');
+    assert.notEqual(rendererCacheKey({ studioRoot, nodeVersion: 'other' }), original);
+    assert.notEqual(rendererCacheKey({ studioRoot, arch: 'other' }), original);
     const oldEnv = process.env.VITE_OPL_CACHE_TEST;
     try {
       process.env.VITE_OPL_CACHE_TEST = 'changed';

@@ -1,0 +1,119 @@
+{
+  "schema": "opl_studio_carrier_evidence.v1",
+  "manifest_path": "out/opl-studio-carrier-evidence-manifest.json",
+  "product_profile_owner": "one-person-lab-app",
+  "shared_renderer": "deepseek_harness_derived_react",
+  "shared_host_core": "plugins/core/opl-host-core/src/service.mjs",
+  "bridge_abi": "opl_app_host_bridge.v1",
+  "required_entries": [
+    "electron_desktop",
+    "standalone_headless_webui",
+    "docker_webui"
+  ],
+  "entries": {
+    "electron_desktop": {
+      "source_refs": [
+        "plugins/core/opl-studio-client/src/client/workbench/App.tsx",
+        "plugins/core/opl-host-core/src/service.mjs",
+        "desktop/main.mjs",
+        "desktop/preload.cjs",
+        "electron-builder.yml"
+      ],
+      "package_artifact_kind": "electron_app_bundle",
+      "qualification_commands": [
+        "npm run test:desktop",
+        "npm run package:desktop",
+        "npm run smoke:desktop-live",
+        "npm run validate:package"
+      ],
+      "user_service_manager_source": {
+        "status": "not_applicable",
+        "platforms": []
+      },
+      "distribution_wiring_status": "not_wired",
+      "update_adapter_source": {
+        "status": "implemented",
+        "ref": "desktop/updater.mjs"
+      },
+      "update_wiring_status": "not_wired",
+      "release": {
+        "signed": "not_proven",
+        "notarized": "not_proven",
+        "public_feed": "not_published",
+        "release_admission": "not_admitted"
+      }
+    },
+    "standalone_headless_webui": {
+      "source_refs": [
+        "plugins/core/opl-studio-client/src/client/workbench/App.tsx",
+        "plugins/core/opl-host-core/src/service.mjs",
+        "scripts/headless/run.mjs",
+        "scripts/headless/server.mjs",
+        "scripts/headless/installer.mjs",
+        "scripts/headless/service-manager.mjs"
+      ],
+      "package_artifact_kind": "standalone_webui_bundle",
+      "qualification_commands": [
+        "npm run test:headless",
+        "npm run smoke:webui"
+      ],
+      "user_service_manager_source": {
+        "status": "implemented",
+        "platforms": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "distribution_wiring_status": "not_wired",
+      "update_adapter_source": {
+        "status": "implemented",
+        "ref": "scripts/headless/update-runner.mjs"
+      },
+      "update_wiring_status": "not_wired",
+      "release": {
+        "signed": "not_applicable",
+        "notarized": "not_applicable",
+        "public_feed": "not_published",
+        "release_admission": "not_admitted"
+      }
+    },
+    "docker_webui": {
+      "source_refs": [
+        "plugins/core/opl-studio-client/src/client/workbench/App.tsx",
+        "plugins/core/opl-host-core/src/service.mjs",
+        "Dockerfile",
+        "docker-compose.distribution.yaml",
+        "scripts/oci/manage.mjs",
+        "scripts/oci/build-plan.mjs",
+        "scripts/oci/handoff.mjs",
+        "packages/host-kit/webui-auth.mjs",
+        "packages/host-kit/staged-inputs.mjs",
+        ".github/workflows/studio-webui-preview.yml"
+      ],
+      "package_artifact_kind": "local_oci_smoke_receipt",
+      "qualification_commands": [
+        "node --test tests/oci/*.test.mjs",
+        "npm run smoke:docker"
+      ],
+      "user_service_manager_source": {
+        "status": "not_applicable",
+        "platforms": []
+      },
+      "distribution_wiring_status": "not_wired",
+      "update_adapter_source": {
+        "status": "implemented",
+        "ref": "scripts/oci/manage.mjs"
+      },
+      "update_wiring_status": "not_wired",
+      "release": {
+        "signed": "not_applicable",
+        "notarized": "not_applicable",
+        "public_feed": "not_published",
+        "release_admission": "not_admitted"
+      },
+      "multi_arch_qualification": "plan_only_not_qualified",
+      "signature_verification": "not_implemented"
+    }
+  }
+}

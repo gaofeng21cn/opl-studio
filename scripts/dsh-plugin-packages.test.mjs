@@ -14,7 +14,6 @@ import { parse } from "@babel/parser";
 import { readPluginInventory } from "@deepseek-ai/dsh-host-plugin-inventory";
 import { ThreadAdapterError } from "../plugins/core/opl-codex-native/src/thread-adapter.mjs";
 import { createClientRuntimePolicy } from "./client-runtime-policy.mjs";
-import { resolveAppRepoRoot } from "./resolve-app-repo-root.mjs";
 import { listDshSourcePackages } from "../packages/host-kit/src/dsh-source-packages.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -177,7 +176,7 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
         const client = registration.factory(resolveFor(name));
         assert.equal(typeof (client.default ?? client).apply, "function", name);
         if (id === "opl-studio-client") {
-          const expected = createClientRuntimePolicy(resolveAppRepoRoot(root));
+          const expected = createClientRuntimePolicy();
           for (const [key, value] of Object.entries(expected)) {
             assert.equal(JSON.stringify(sandbox[key]), JSON.stringify(value), `${key} must travel with the packed product client`);
           }

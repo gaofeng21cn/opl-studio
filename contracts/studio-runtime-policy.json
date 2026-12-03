@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "owner": "opl-studio",
+  "purpose": "Studio-owned renderer defaults and shared client compatibility projection. It contains only values needed to build and validate Studio.",
+  "default_session_profile": {
+    "model": "gpt-6.2-astra",
+    "reasoning_effort": "max"
+  },
+  "gui": {
+    "home": {
+      "codex_model_display_options": {
+        "custom_model_access_option": {
+          "default_enabled": false,
+          "surface": "settings_models_collapsed_advanced_disclosure",
+          "label_zh": "启用自定义模型",
+          "label_en": "Enable custom models",
+          "description_zh": "仅在你明确需要时显示本机 Codex 目录中的自定义与第三方模型；它们可能改变 OPL 标准智能体的行为。自动模式保持不变。",
+          "description_en": "Show custom and third-party models from the local Codex catalog only when explicitly needed; they may change OPL standard-Agent behavior. Auto remains unchanged."
+        },
+        "auto_option": {
+          "label_zh": "自动（推荐）",
+          "label_en": "Auto (recommended)"
+        },
+        "visible_models": [
+          {
+            "id": "gpt-6.2-astra",
+            "label_zh": "6.2 Astra",
+            "label_en": "6.2 Astra"
+          },
+          {
+            "id": "gpt-6.2-sol",
+            "label_zh": "6.2 Sol",
+            "label_en": "6.2 Sol"
+          },
+          {
+            "id": "gpt-6-astra",
+            "label_zh": "6 Astra",
+            "label_en": "6 Astra"
+          },
+          {
+            "id": "gpt-6.1-sol",
+            "label_zh": "6.1 Sol",
+            "label_en": "6.1 Sol"
+          },
+          {
+            "id": "gpt-6.1-terra",
+            "label_zh": "6.1 Terra",
+            "label_en": "6.1 Terra"
+          },
+          {
+            "id": "gpt-6-sol",
+            "label_zh": "6 Sol",
+            "label_en": "6 Sol"
+          },
+          {
+            "id": "gpt-6-luna",
+            "label_zh": "6 Luna",
+            "label_en": "6 Luna"
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "label_zh": "5.6 Sol",
+            "label_en": "5.6 Sol"
+          },
+          {
+            "id": "gpt-5.6-terra",
+            "label_zh": "5.6 Terra",
+            "label_en": "5.6 Terra"
+          },
+          {
+            "id": "gpt-5.6-luna",
+            "label_zh": "5.6 Luna",
+            "label_en": "5.6 Luna"
+          },
+          {
+            "id": "gpt-5.5",
+            "label_zh": "5.5",
+            "label_en": "5.5"
+          }
+        ],
+        "user_reasoning_effort_options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      "home_layout": {
+        "active_studio_primary_navigation": {
+          "customization": {
+            "default_pinned_panel_ids": [
+              "applications",
+              "runtime",
+              "materials",
+              "workspace"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "codex": {
+    "auto_model_policy": {
+      "configured_default": {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "max"
+      },
+      "catalog_unavailable_fallback": {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "max"
+      },
+      "custom_model_access_policy": {
+        "default_enabled": false,
+        "surface": "settings_models_collapsed_advanced_disclosure",
+        "selection": "explicit_fixed_model_only",
+        "auto_behavior": "unchanged",
+        "disabled_selection": "preserve_as_unavailable_and_block_send_until_auto_admitted_model_or_explicit_reenable",
+        "warning_required": true
+      },
+      "frontier_model_preference_order": [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5"
+      ],
+      "known_model_reasoning_effort_overrides": {
+        "gpt-5.6-sol": "max",
+        "gpt-6-astra": "max",
+        "gpt-6.2-astra": "max"
+      },
+      "unknown_default_model_policy": "ignore_catalog_default_for_app_auto",
+      "unknown_model_reasoning_effort_policy": "highest_supported_reasoning_effort_from_catalog",
+      "catalog_without_default_policy": "first_available_known_model_otherwise_unavailable"
+    }
+  },
+  "delivery_topology": {
+    "minimum_complete_product": {
+      "composition_model": {
+        "package_contribution_slots": [
+          "settings.section",
+          "runtime.detail",
+          "composer.palette"
+        ],
+        "app_client_contribution_abi": "opl_app_client_contributions.v1",
+        "framework_host_graph_source": "app_state.ui_contributions",
+        "framework_host_projection_schema": "opl_app_ui_contributions_projection.v1",
+        "host_projection_graph_policy": "allowlisted_closed_graph_from_framework_projection_only",
+        "host_projection_allowlist_contract": "contracts/opl-app-contributions.schema.json",
+        "typed_slot_policy": "mount_only_app_product_profile_declared_slots",
+        "typed_action_policy": "action_refs_only_via_canonical_app_action_bridge",
+        "framework_host_composition_authority": "one-person-lab-framework",
+        "app_authority_policy": "one-person-lab-app_owns_product_profile_gui_abi_active_shell_and_release",
+        "framework_projection_runtime_status": "framework_host_projection_active",
+        "shared_transport_policy": "framework_host_projected_typed_rpc_reads_typed_events_and_canonical_app_actions",
+        "shared_product_state_semantics": true,
+        "package_gui_contribution_policy": "app_schema_admitted_declarative_only_then_framework_host_projected",
+        "client_authority_policy": "render_and_dispatch_only_no_plugin_discovery_install_registry_currentness_release_operation_task_package_or_product_truth",
+        "client_cordis_graph": "derived_from_framework_host_graph_and_app_product_profile_slot_policy",
+        "client_renderer_compatibility_profile": "client_renderer_compatibility",
+        "client_renderer_switch_policy": "explicit_adapter_selection_after_compatibility_admission_never_unverified_hot_switch",
+        "brand_capability_projection_policy": "dynamic_framework_host_projection_no_fixed_brand_or_domain_registry_in_app_or_client",
+        "independent_host_truth_allowed": false,
+        "second_client_composition_graph_allowed": false,
+        "second_package_registry_allowed": false,
+        "second_currentness_authority_allowed": false,
+        "second_state_or_action_truth_allowed": false
+      }
+    }
+  },
+  "client_renderer_compatibility": {
+    "schema": "opl_app_client_renderer_compatibility.v1",
+    "owner": "one-person-lab-app",
+    "host_composition_authority": "one-person-lab-framework",
+    "host_graph_source": "app_state.ui_contributions",
+    "host_projection_schema": "opl_app_ui_contributions_projection.v1",
+    "contribution_abi": "opl_app_client_contributions.v1",
+    "allowlist_contract": "contracts/opl-app-contributions.schema.json",
+    "typed_slots": [
+      "settings.section",
+      "runtime.detail",
+      "composer.palette"
+    ],
+    "typed_state_rpc": "opl app state --profile fast --json",
+    "typed_action_rpc": "opl app action execute --action <action_id> [--payload json] [--dry-run] --json",
+    "typed_client_event": "opl/app-client-contributions/updated",
+    "state_semantics_contract": "contracts/app-runtime-bridge.json",
+    "client_authority_policy": "render_and_dispatch_only_no_plugin_discovery_install_registry_currentness_release_operation_task_package_or_product_truth",
+    "switch_policy": "explicit_adapter_selection_after_compatibility_admission_never_unverified_hot_switch",
+    "hot_switch_without_revalidation_allowed": false,
+    "brand_capability_projection_policy": "dynamic_framework_host_projection_no_fixed_brand_or_domain_registry_in_app_or_client",
+    "app_fixed_brand_registry_allowed": false,
+    "client_fixed_brand_registry_allowed": false,
+    "display_and_allowlist_owner": "one-person-lab-app"
+  }
+}

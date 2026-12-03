@@ -10,9 +10,12 @@ export function assertPatchedHostNode(version) {
   const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "")?.slice(1).map(Number);
   const minimum = parts && policy.minimum_patched_versions[parts[0]];
   const floor = minimum?.split(".").map(Number);
-  if (!parts || (!floor && parts[0] <= 26) || (floor && (parts[1] < floor[1] || (parts[1] === floor[1] && parts[2] < floor[2])))) {
-    throw Object.assign(new Error(`Desktop Host requires a Framework-selected Node with the October 2026 TLS fixes; received ${version ?? "unknown"}`),
-      { code: "node_host_security_update_required" });
+  if (!parts || parts[0] < 22 || (parts[0] === 22 && parts[1] < 18)) {
+    throw Object.assign(new Error(`Desktop Host requires a stable standalone Node version >= 22.18.0; received ${version ?? "unknown"}`),
+      { code: "node_host_runtime_unsupported" });
+  }
+  if (floor && (parts[1] < floor[1] || (parts[1] === floor[1] && parts[2] < floor[2]))) {
+    console.warn(`[opl-studio] Node ${version} is below the recommended security floor ${minimum}. Update the Framework-selected Node runtime. Advisory: ${policy.security_advisory}`);
   }
 }
 

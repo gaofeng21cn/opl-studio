@@ -1,4 +1,4 @@
-// Generated from one-person-lab-app/contracts/software-artwork-assets.json. Do not edit.
+// Generated from contracts/software-artwork-assets.json. Do not edit.
 import artwork0 from "../assets/software-icons/agent-old-photo-workflow.png";
 import artwork1 from "../assets/software-icons/agent-session-vault.png";
 import artwork2 from "../assets/software-icons/codex-models.png";

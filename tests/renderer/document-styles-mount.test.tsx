@@ -1,13 +1,10 @@
 import { act } from "react";
-import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Context } from "@deepseek-ai/cordis";
 import { Window } from "happy-dom";
 import { createClientRuntimePolicy } from "../../scripts/client-runtime-policy.mjs";
-import { resolveAppRepoRoot } from "../../scripts/resolve-app-repo-root.mjs";
 
-const studioRoot = path.resolve(import.meta.dir, "../..");
-const runtimePolicy = createClientRuntimePolicy(resolveAppRepoRoot(studioRoot));
+const runtimePolicy = createClientRuntimePolicy();
 
 let browser: Window;
 let container: HTMLElement;
