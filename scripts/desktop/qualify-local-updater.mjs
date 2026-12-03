@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import {
   cp,
@@ -70,6 +71,106 @@ async function buildApp(options) {
   const args = updaterFixtureBuildArgs(options);
   const { zip } = options;
   await run(builder, args, `${zip ? "updater ZIP" : "directory App"} build`);
+}
+
+function resolveSigningIdentityFromBaseApp(baseAppPath, explicitIdentity) {
+  if (explicitIdentity) return explicitIdentity;
+  const info = spawnSync("/usr/bin/codesign", ["-dvvv", baseAppPath], { encoding: "utf8" });
+  const text = `${info.stdout ?? ""}\n${info.stderr ?? ""}`;
+  const authority = text.match(/^Authority=(Developer ID Application: .+)$/m)?.[1]?.trim();
+  if (!authority) return null;
+  const identities = spawnSync("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" });
+  if (identities.status !== 0 || !(identities.stdout ?? "").includes(`"${authority}"`)) {
+    return null;
+  }
+  return authority;
+}
+
+/**
+ * Clones an already-signed macOS App bundle, bumps its bundle version, re-signs only the outer
+ * wrapper bundle (preserving all inner framework/helper signatures), and writes a store-mode ZIP
+ * plus latest-mac.yml for loopback Squirrel.Mac update qualification without running electron-builder.
+ */
+export async function buildSignedSuccessorFixtureFromBaseApp({
+  baseAppPath,
+  output,
+  version,
+  productName = defaultProductName,
+  architecture = process.arch,
+  signingIdentity,
+}) {
+  invariant(architecture === "arm64" || architecture === "x64", `unsupported macOS architecture ${architecture}`);
+  const identity = resolveSigningIdentityFromBaseApp(baseAppPath, signingIdentity);
+  if (!identity) {
+    return { built: false, reason: "signing_identity_unavailable" };
+  }
+
+  const stagingDir = await mkdtemp(path.join(os.tmpdir(), "opl-updater-successor-clone-"));
+  try {
+    const appBundleName = `${productName}.app`;
+    const stagedApp = path.join(stagingDir, appBundleName);
+    let cloneResult = spawnSync("/bin/cp", ["-c", "-R", baseAppPath, stagedApp], { encoding: "utf8" });
+    if (cloneResult.status !== 0) {
+      await rm(stagedApp, { recursive: true, force: true });
+      cloneResult = spawnSync("/bin/cp", ["-R", baseAppPath, stagedApp], { encoding: "utf8" });
+    }
+    invariant(cloneResult.status === 0, `clone base App failed: ${(cloneResult.stderr || cloneResult.stdout).trim()}`);
+
+    const infoPlist = path.join(stagedApp, "Contents", "Info.plist");
+    for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) {
+      const plistRes = spawnSync("/usr/bin/plutil", ["-replace", key, "-string", version, infoPlist], { encoding: "utf8" });
+      invariant(plistRes.status === 0, `plutil failed updating ${key}: ${(plistRes.stderr || plistRes.stdout).trim()}`);
+    }
+
+    const entResult = spawnSync("/usr/bin/codesign", ["-d", "--entitlements", ":-", "--xml", baseAppPath], { encoding: "utf8" });
+    const entRaw = entResult.stdout ?? "";
+    const xmlStart = entRaw.indexOf("<?xml");
+    let entitlementsPath = null;
+    if (entResult.status === 0 && xmlStart >= 0) {
+      entitlementsPath = path.join(stagingDir, "entitlements.plist");
+      await writeFile(entitlementsPath, entRaw.slice(xmlStart), "utf8");
+    }
+
+    const codesignArgs = ["--force", "--sign", identity, "--timestamp=none"];
+    if (identity !== "-") codesignArgs.push("--options", "runtime");
+    if (entitlementsPath) codesignArgs.push("--entitlements", entitlementsPath);
+    codesignArgs.push(stagedApp);
+    const signRes = spawnSync("/usr/bin/codesign", codesignArgs, { encoding: "utf8" });
+    invariant(signRes.status === 0, `outer bundle resign failed: ${(signRes.stderr || signRes.stdout).trim()}`);
+
+    const verifyRes = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp], { encoding: "utf8" });
+    invariant(verifyRes.status === 0, `resigned successor verification failed: ${(verifyRes.stderr || verifyRes.stdout).trim()}`);
+
+    await mkdir(output, { recursive: true });
+    const zipPrefix = productName === "One Person Lab" ? "One-Person-Lab" : "one-person-lab-preview";
+    const zipName = `${zipPrefix}-${version}-mac-${architecture}.zip`;
+    const zipPath = path.join(output, zipName);
+    const zipRes = spawnSync("/usr/bin/zip", ["-rq0y", zipPath, appBundleName], { cwd: stagingDir, encoding: "utf8" });
+    invariant(zipRes.status === 0, `zip store-mode successor failed: ${(zipRes.stderr || zipRes.stdout).trim()}`);
+
+    const zipBytes = await readFile(zipPath);
+    const sha512 = createHash("sha512").update(zipBytes).digest("base64");
+    const size = zipBytes.length;
+    const metadataPath = path.join(output, "latest-mac.yml");
+    await writeFile(
+      metadataPath,
+      [
+        `version: ${version}`,
+        "files:",
+        `  - url: ${zipName}`,
+        `    sha512: ${sha512}`,
+        `    size: ${size}`,
+        `path: ${zipName}`,
+        `sha512: ${sha512}`,
+        `releaseDate: '${new Date().toISOString()}'`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    return { built: true, zipPath, metadataPath, method: "cloned_base_app_outer_resign" };
+  } finally {
+    await rm(stagingDir, { recursive: true, force: true });
+  }
 }
 
 function plistValue(plistPath, key, { allowFailure = false } = {}) {
@@ -252,7 +353,16 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
     } else if (buildSuccessor) {
       // This proves the signed candidate can install an ordinary future update.
       // It never claims that an old AionUI or Preview binary reached the candidate.
-      await buildApp({ output: targetOutput, version: targetVersion, bundleIdentifier, zip: true, builderConfig });
+      const fastFixture = await buildSignedSuccessorFixtureFromBaseApp({
+        baseAppPath,
+        output: targetOutput,
+        version: targetVersion,
+        productName,
+        architecture: process.arch,
+      });
+      if (!fastFixture.built) {
+        await buildApp({ output: targetOutput, version: targetVersion, bundleIdentifier, zip: true, builderConfig });
+      }
     }
 
     const sourceApp = baseAppPath ?? path.join(baseOutput, `mac-${process.arch}`, `${productName}.app`);
