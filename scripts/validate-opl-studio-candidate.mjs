@@ -80,10 +80,12 @@ function validateStudioPackages({ packageJson, profile }, plugins) {
     if (plugin.manifest.dsh?.client) {
       const clientSource = ["src/client/plugin.tsx", "src/client.js"]
         .some((file) => exists(path.join(plugin.relativeDirectory, file)));
+      const vendorClientSource = plugin.id === "opl-superagent-engine"
+        && exists("vendor/dsh-superagent/src/client/index.tsx");
       const clientExport = plugin.manifest.exports?.["./client"];
       const clientBuild = typeof clientExport === "string"
         && fs.existsSync(path.join(plugin.directory, clientExport));
-      assert(clientSource || clientBuild,
+      assert(clientSource || vendorClientSource || clientBuild,
         `DSH client build entrypoint is missing: ${plugin.relativeDirectory}`);
     }
   }
