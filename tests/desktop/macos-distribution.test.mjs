@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, writeFile, rm, cp } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -15,6 +16,7 @@ import {
 } from "../../scripts/desktop/macos-distribution.mjs";
 import { buildAppUpdateConfig, writeAppUpdateConfig, verifyPackagedHostStartup, verifyDesktopUpdaterDependencies } from "../../scripts/desktop/write-app-update-config.mjs";
 import {
+  buildSignedSuccessorFixtureFromBaseApp,
   nextPatchVersion,
   SQUIRREL_REPLACEMENT_TIMEOUT_MS,
   updaterFixtureBuildArgs,
@@ -386,4 +388,76 @@ test("updater qualification launch env strips NODE_OPTIONS and isolates Framewor
   assert.equal(env.NODE_PATH, undefined);
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   assert.equal(env.OPL_DAEMON_BIN, undefined);
+});
+
+test("buildSignedSuccessorFixtureFromBaseApp clones and re-signs a signed macOS App without electron-builder", async (t) => {
+  if (process.platform !== "darwin") return;
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "opl-fast-successor-fixture-"));
+  t.after(() => rm(workDir, { recursive: true, force: true }));
+
+  const baseApp = path.join(workDir, "base", "One Person Lab.app");
+  const contents = path.join(baseApp, "Contents");
+  const macosDir = path.join(contents, "MacOS");
+  const resourcesDir = path.join(contents, "Resources");
+  await mkdir(macosDir, { recursive: true });
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(contents, "Info.plist"), [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><dict>',
+    '  <key>CFBundleExecutable</key><string>One Person Lab</string>',
+    '  <key>CFBundleIdentifier</key><string>cn.onepersonlab.opl.test</string>',
+    '  <key>CFBundleName</key><string>One Person Lab</string>',
+    '  <key>CFBundleShortVersionString</key><string>26.12.291</string>',
+    '  <key>CFBundleVersion</key><string>26.12.291</string>',
+    '</dict></plist>',
+    '',
+  ].join("\n"));
+  await cp("/bin/echo", path.join(macosDir, "One Person Lab"));
+  await writeFile(path.join(resourcesDir, "sample.txt"), "hello-opl\n");
+  await writeFile(path.join(resourcesDir, "app-update.yml"), "provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\n");
+  // Sign baseApp with ad-hoc identity for deterministic offline testability.
+  const baseSign = spawnSync("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", baseApp], { encoding: "utf8" });
+  assert.equal(baseSign.status, 0, baseSign.stderr);
+
+  const output = path.join(workDir, "target-feed");
+  const built = await buildSignedSuccessorFixtureFromBaseApp({
+    baseAppPath: baseApp,
+    output,
+    version: "26.12.292",
+    productName: "One Person Lab",
+    architecture: "arm64",
+    signingIdentity: "-",
+  });
+  assert.equal(built.built, true);
+  assert.equal(built.method, "cloned_base_app_outer_resign");
+  assert.equal(path.basename(built.zipPath), "One-Person-Lab-26.12.292-mac-arm64.zip");
+
+  // Original base bundle Info.plist remains unmodified.
+  const basePlist = await readFile(path.join(contents, "Info.plist"), "utf8");
+  assert.match(basePlist, /26\.12\.291/);
+
+  // Unpack ZIP with ditto (just like qualifyLocalUpdater and Squirrel.Mac) and verify bumped plist + valid signature.
+  const unpacked = path.join(workDir, "unpacked");
+  await mkdir(unpacked, { recursive: true });
+  const dittoRes = spawnSync("/usr/bin/ditto", ["-x", "-k", built.zipPath, unpacked], { encoding: "utf8" });
+  assert.equal(dittoRes.status, 0, dittoRes.stderr);
+  const unpackedApp = path.join(unpacked, "One Person Lab.app");
+  const bumpedShort = spawnSync("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", path.join(unpackedApp, "Contents", "Info.plist")], { encoding: "utf8" });
+  assert.equal(bumpedShort.stdout.trim(), "26.12.292");
+  const bumpedVer = spawnSync("/usr/bin/plutil", ["-extract", "CFBundleVersion", "raw", path.join(unpackedApp, "Contents", "Info.plist")], { encoding: "utf8" });
+  assert.equal(bumpedVer.stdout.trim(), "26.12.292");
+  const verifyRes = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", unpackedApp], { encoding: "utf8" });
+  assert.equal(verifyRes.status, 0, verifyRes.stderr);
+
+  // Verify latest-mac.yml binds exact ZIP sha512 and size.
+  const feed = parse(await readFile(built.metadataPath, "utf8"));
+  const zipBytes = await readFile(built.zipPath);
+  const expectedSha512 = createHash("sha512").update(zipBytes).digest("base64");
+  assert.equal(feed.version, "26.12.292");
+  assert.equal(feed.path, path.basename(built.zipPath));
+  assert.equal(feed.sha512, expectedSha512);
+  assert.equal(feed.files[0].url, path.basename(built.zipPath));
+  assert.equal(feed.files[0].sha512, expectedSha512);
+  assert.equal(feed.files[0].size, zipBytes.length);
 });
