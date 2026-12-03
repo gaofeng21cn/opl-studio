@@ -20,7 +20,6 @@ import artwork17 from "../assets/software-icons/opl-flow.png";
 import artwork18 from "../assets/software-icons/software-generic.png";
 import artwork19 from "../assets/software-icons/opl-meta-agent.png";
 import artwork20 from "../assets/software-icons/opl-persona.png";
-import artwork21 from "../assets/software-icons/opl-relay.png";
 import artwork22 from "../assets/software-icons/photo-steward.png";
 import artwork23 from "../assets/software-icons/redcube-ai.png";
 import artwork24 from "../assets/software-icons/rednote-steward.png";
@@ -69,8 +68,6 @@ export const softwareArtworkById: Readonly<Record<string, string>> = Object.free
   "opl-meta-agent": artwork19,
   "opl-persona": artwork20,
   "persona": artwork20,
-  "opl-relay": artwork21,
-  "relay": artwork21,
   "photo-steward": artwork22,
   "rca": artwork23,
   "redcube-ai": artwork23,
@@ -78,5 +75,5 @@ export const softwareArtworkById: Readonly<Record<string, string>> = Object.free
   "opl-image": artwork25,
   "opl-image-lab": artwork25,
 });
-export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","glkvm-native","iphone-steward","travel-passport","kindle-pilot","mac-media-assets","med-autocast","mag","med-autopractice","mas","mas-scholar-skills","github:gaofeng21cn/one-person-lab-app","obf","occ","github:gaofeng21cn/opl-fleet-agent","opl-flow","github:gaofeng21cn/one-person-lab","oma","opl-persona","opl-relay","photo-steward","rca","rednote-steward","opl-image"]);
+export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","glkvm-native","iphone-steward","travel-passport","kindle-pilot","mac-media-assets","med-autocast","mag","med-autopractice","mas","mas-scholar-skills","github:gaofeng21cn/one-person-lab-app","obf","occ","github:gaofeng21cn/opl-fleet-agent","opl-flow","github:gaofeng21cn/one-person-lab","oma","opl-persona","photo-steward","rca","rednote-steward","opl-image"]);
 export const genericSoftwareIconUrl = artwork18;
