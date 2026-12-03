@@ -1,5 +1,5 @@
 import { generateSoftwareArtwork } from "./software-artwork.mjs";
-import { createClientRuntimePolicy } from "./client-runtime-policy.mjs";
+import { createClientRuntimePolicy, createCodexModelPolicy, readStudioRuntimeProfile } from "./client-runtime-policy.mjs";
 import fs from "node:fs";
 import { buildDshPlugins } from "./build-dsh-plugins.mjs";
 import path from "node:path";
@@ -8,8 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const templatePath = path.join(root, "src", "renderer-shell.html");
-export function readCodexModelPolicy() {
-  return createClientRuntimePolicy().__OPL_CODEX_MODEL_POLICY__;
+export { createClientCompositionPolicy, createCodexModelPolicy, readStudioRuntimeProfile as readAppProductProfile } from "./client-runtime-policy.mjs";
+export function readCodexModelPolicy(profilePath) {
+  return createCodexModelPolicy(readStudioRuntimeProfile(profilePath));
 }
 
 export function buildRenderer({
