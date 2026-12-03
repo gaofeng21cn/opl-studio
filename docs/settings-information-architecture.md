@@ -101,7 +101,7 @@ Steward 的 contribution 只展示领域 owner 明确提供的事实，不能替
 
 需要用户介入的事项按明确 source/resource identity 合并并列出受影响的软件；版本冲突或校验异常保留真实原因与 owner 动作。未检查、未使用的可选资源和普通更新不制造失败告警。位置回读与安装/更新操作仍完全来自 Framework owner。
 
-图标来自 Studio 的 `contracts/software-artwork-assets.json` 资产清单，由 renderer build 校验 PNG 格式并生成 `softwareArtwork.generated.ts`。该文件只投影离线资产，不参与软件纳管、版本或授权判定。缺图不使用首字母或 SVG 字母拼接。
+图标由 Studio 随包提供。图标映射和 PNG 一同纳入版本管理，映射位于 `softwareArtwork.generated.ts`。这份映射只用于显示离线资产，不参与软件纳管、版本或授权判定。缺图不使用首字母或 SVG 字母拼接。
 
 安装与更新任务共用页头、软件行和窗口级入口的阶段文案。页头显示单一主状态、受影响
 软件数及上次读取时间；更新作为普通待办，未知状态不能显示为健康。确认页使用目录正式

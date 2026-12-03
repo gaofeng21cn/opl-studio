@@ -1,4 +1,3 @@
-import { generateSoftwareArtwork } from "./software-artwork.mjs";
 import { createClientRuntimePolicy, createCodexModelPolicy, readStudioRuntimeProfile } from "./client-runtime-policy.mjs";
 import fs from "node:fs";
 import { buildDshPlugins } from "./build-dsh-plugins.mjs";
@@ -20,7 +19,6 @@ export function buildRenderer({
   format = "esm",
   scriptType = "module"
 } = {}) {
-  generateSoftwareArtwork(root);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   const registryPlugins = process.env.OPL_DSH_REGISTRY_PLUGINS === "1";
