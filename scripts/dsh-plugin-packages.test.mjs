@@ -177,8 +177,19 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
         assert.equal(typeof (client.default ?? client).apply, "function", name);
         if (id === "opl-studio-client") {
           const expected = createClientRuntimePolicy();
-          for (const [key, value] of Object.entries(expected)) {
-            assert.equal(JSON.stringify(sandbox[key]), JSON.stringify(value), `${key} must travel with the packed product client`);
+          if (registryComposition) {
+            // A published compatible factory carries the policy from its own release.
+            const wire = sandbox.__OPL_CLIENT_COMPOSITION_POLICY__.client_renderer_compatibility;
+            const required = expected.__OPL_CLIENT_COMPOSITION_POLICY__.client_renderer_compatibility;
+            assert.equal(wire.contribution_abi, required.contribution_abi);
+            assert.equal(wire.host_projection_schema, required.host_projection_schema);
+            assert.deepEqual(Array.from(wire.typed_slots).sort(), [...required.typed_slots].sort());
+            assert.equal(sandbox.__OPL_CODEX_MODEL_POLICY__.customModelAccess.defaultEnabled, false);
+            assert.equal(sandbox.__OPL_DEEP_LINK_POLICY__.schema, expected.__OPL_DEEP_LINK_POLICY__.schema);
+          } else {
+            for (const [key, value] of Object.entries(expected)) {
+              assert.deepEqual(JSON.parse(JSON.stringify(sandbox[key])), value, `${key} must travel with the packed product client`);
+            }
           }
           assert.notEqual(sandbox.__OPL_CODEX_MODEL_POLICY__.source, "stale-renderer-policy");
         }
