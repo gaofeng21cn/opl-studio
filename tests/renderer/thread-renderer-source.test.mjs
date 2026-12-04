@@ -742,8 +742,8 @@ test("DSH details tools project the current OPL project and a contained read-onl
   assert.match(adapterStyles, /\.opl-dsh-thread \{[^}]*flex: 1 0 auto;/s);
   assert.match(adapterStyles, /\.opl-studio-dsh-root\[data-inspector-open="true"\] > :first-child \{[^}]*padding-right: clamp\(356px, calc\(29vw \+ 16px\), 436px\);/s);
   assert.doesNotMatch(adapterStyles, /data-inspector-open="true"\][^{]*\.opl-dsh-conversation-shell \{[^}]*padding-right:/s);
-  assert.match(app, /const projectProgressWorkspace = currentSession\?\.workspace/);
-  assert.match(app, /\?\? \(codexThreadId \? "" : selectedProject\?\.workspace \?\? ""\)/);
+  assert.match(app, /const effectiveWorkspacePath = codexThreadId/);
+  assert.match(app, /const projectProgressWorkspace = effectiveWorkspacePath;/);
   assert.match(app, /selectProjectProgress\(projectProgressWorkspace/);
   assert.match(app, /tab === "opl-project-progress-panel"[\s\S]*projectProgress\.emptyReason === "projection_unavailable"[\s\S]*stateStatus !== "loading"/);
   assert.match(app, /void loadState\(settings\.runtimeProfile\)/);
