@@ -186,49 +186,6 @@ contract’s pinned revision, run `node scripts/verify-link-remote.mjs --source 
 unchanged Host bundle and protocol schema, and rebuilds only the schema module.
 An upstream revision change first belongs to the App contract.
 
-For the separate local Relay interoperability check, provide the matching
-Relay service checkout and the pinned upstream checkout:
-
-```sh
-node scripts/acceptance/link-remote-interop.mjs --relay-source /path/to/opl-link/service --upstream-source /path/to/ds-harness-remote
-```
-
-This starts the actual Relay and DSH Host, uses the official upstream client,
-Noise and fragmentation, and exercises canonical turns, chunked attachments,
-versioned download, a fresh encrypted reconnect and both credential revocations.
-The default lane requires actual LAN/P2P candidate evidence; `--force-fallback`
-injects an unavailable Host RTC provider and requires an observed RTC attempt
-followed by a fresh Relay/Noise connection. `--relay-only` covers a retained
-Relay-only client. The forced-fallback lane also proves a repeated mutation ID
-does not dispatch another turn.
-Its Gateway account response is a local fixture. It does not prove public WSS
-reachability or native iOS behavior. Public network qualification belongs to the
-Instance protected workflow.
-
-Add `--hold-qr-file /private/test-directory/pairing.txt` to leave that local
-fixture running for the native test. The file contains only the pairing URL,
-is created exclusively with mode 0600 and is removed on shutdown. For a
-short-lived local TURN test, only this fixture accepts `OPL_LINK_TURN_URLS` and
-`OPL_LINK_TURN_SECRET_FILE` to configure its temporary service. The production
-Host has no equivalent environment override; it consumes authenticated service
-ICE configuration. The fixture
-prints its desktop management URL and canonical test thread/file references;
-use the management pairing API to refresh an expired code.
-
-For public WSS/native qualification after the service is deployed, run
-`node scripts/acceptance/link-native-fixture.mjs --qr-file /private/test-directory/public-pairing.txt`.
-This uses the real Framework authorization command and fixed public Relay,
-with a disposable Host and test Codex process. It prints only non-secret
-fixture references and `transportPolicy: "direct_first"`. Its
-`native_public_transport_observed.transportEvidence` contains exactly eight
-fields: selectedTransport, localCandidateType, remoteCandidateType,
-candidatePairState, bytesSent, bytesReceived, directAttempted and relayFallback.
-LAN/P2P/TURN records require an actual succeeded pair and bidirectional frames;
-Relay candidate fields are null. Observations are limited to 16 per transport
-with increasing byte thresholds, keeping stdout below the runner’s 64 KiB cap. `SIGUSR1` refreshes its pairing file; `SIGTERM` closes the
-Host and removes that file and its temporary state. The test does not create
-or alter the user’s ordinary conversations.
-
 ## Advanced direct transport
 
 The existing trusted-HTTPS `/api/link/*` adapter remains available to explicitly

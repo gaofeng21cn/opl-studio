@@ -1,66 +1,8 @@
 # OPL Studio Instructions
 
-- This repository implements the independent OPL Studio Application Host for
-  One Person Lab App on the pinned DeepSeek Harness/Cordis application
-  skeleton.
-- Keep cross-package product truth in `one-person-lab-app` contracts and docs. Studio-owned renderer defaults and carrier projections live in the local `contracts/studio-*.json` files.
-- Follow App's `app-plugin-composition-taxonomy.json#source_ownership_policy`: shared contracts belong in `packages/host-contracts`, shared Host services in `packages/host-kit`, and plugin behavior in its owning package. Consume public entrypoints or Cordis services; do not add sibling `src`, root `src`, or runtime-to-`scripts` dependencies. Carrier boot and profile composition live in desktop/ and src/host/dsh/.
-- When modifying `plugins/{core,extensions,channels}/*` or shared `packages/*`, run `npm run dsh:plugins:bump` before opening a PR (`non-release-validation.yml` enforces `check:dsh-plugin-bumps` across transitive `packages/*` consumers and `package-lock.json` parity). After merging to `main`, follow the automatic Track 1 (`release-dsh-plugins.yml`) and Track 2 (`release-plugin-composition-test.yml`) runs until green and verify `dsh-plugins-latest`.
-- When the user asks to apply plugin-only changes immediately to their local macOS `/Applications/One Person Lab.app` without waiting for a release, run `npm run apply:local-plugins` (or `npm run link:local-plugins` for iterative symlink dev, `npm run reset:local-plugins` to restore the bundled signed baseline). Never trigger a full Stable carrier release unless Electron, `desktop/`, `src/host/`, `AppWebEntry`, or the pinned DSH cohort changed (or the user explicitly asks to refresh the first-install Stable baseline). Full policy lives in `one-person-lab-app/docs/delivery/dsh-plugin-publication.md`.
-- Apply Framework's [proportionate boundary policy](https://github.com/gaofeng21cn/one-person-lab/blob/main/docs/policies/engineering-boundary-policy.md): justify each retained or new execution restriction with a reachable failure and the smallest affected operation. Old code, contracts, and tests alone do not justify a restriction; optional-service failures and development validation must not inherit global release gates.
-- Prefer the pinned official DSH implementation for generic plugin capabilities.
-  Before adding or extending an OPL plugin, inspect the official equivalent.
-  When it covers the required behavior, switch the real caller and remove the
-  superseded implementation in the same change. Keep only the OPL-specific
-  adapter; record the concrete gap when a full replacement is not yet valid.
-  Revisit these gaps on every DSH upgrade without changing OPL state ownership.
-- Do not copy AionUI, Hermes, AGUI, K-Dense, or OpenClaudeScience source into
-  this repository without a separate code-reuse decision.
-- `opl-codex-native` is the only owner of the persistent Codex App Server,
-  canonical threads, approvals, and live turn events inside Studio.
-- DSH Host plugins may contribute tools and application services, but Studio
-  keeps ordinary conversations in Codex. The main profile does not load `dsh-base`;
-  the on-demand collaboration profile loads the complete unmodified official
-  base/Web application, which owns collaboration state and interactions, and `opl-codex-agents` binds members to the same persistent Codex App Server.
-  Superagent runs in an independent official profile with its own model,
-  credentials, Sources, Policy, Tickets and lifecycle; it has no Team dependency.
-- Use OPL App state/action contracts as the only interface to Framework-owned
-  runtime and Package truth; `opl-framework-bridge` remains a consumer bridge,
-  not a second owner.
-- DSH native plugin composition and repeatable upstream upgrades are engineering
-  constraints. Use the official SlotRegistry, Cordis lifecycle and Settings
-  store/actions; do not recreate generic loaders, store/factory hosts or source
-  interception when a public extension point covers the requirement.
-- Keep the pinned DSH ref, package cohort, vendored GUI manifest, Host profile,
-  profile patches, and focused Host/MCP tests synchronized so upstream upgrades
-  remain replayable and reviewable.
-- `npm run package` is the three-carrier build. Bind it to the intended App
-  checkout with `OPL_APP_REPO_ROOT` when Framework bootstrap or Full packaging
-  is required. CI and `--release` require tracked-clean Studio source. Local
-  dirty builds produce artifacts without a commit-bound candidate manifest.
-- Candidate evidence must not claim active-shell adoption, release readiness,
-  production readiness, domain readiness, or artifact authority.
-- Keep packaged macOS and WebUI on the same renderer and bridge shape.
-- OPL Link's primary mission is remote operation of the existing OPL App from a phone. Optional phone connectors follow the App-owned `contracts/app-remote-companion-extensions.json`: default disabled, explicit current-request selection, and no inherited tool catalog. Do not globally register phone tools or use prompt/keyword inference when request-scoped Codex tool admission is unavailable; connector failures must not affect the primary companion path.
-- Write new GitHub-visible text in English: commit subjects and bodies, pull request and issue
-  titles and bodies, comments, and release notes. Product names, code identifiers, paths, commands,
-  and verbatim quotations are excepted. When replying to an issue, pull request, or comment written
-  by someone else, reply in that author's language instead of converting the thread to English;
-  commits already recorded in another language stay in history as they are.
-- Treat third-party pull requests as proposals, not product authority. Before merging a change that
-  affects a default model, Auto resolution, fallback, visibility, or ordinary user behavior, verify
-  the current App-owned contract and the original product intent. A passing CI run, mergeability, or
-  a plausible compatibility fix does not prove that a default behavior change is necessary. Keep
-  optional behavior behind an explicit, default-off advanced setting, add a regression proving the
-  ordinary path is unchanged, and add a separate test for the opt-in path before merging.
-- Follow the topic owners and lifecycle in `docs/README.md`. Fold completed
-  implementation facts into their reference, remove obsolete checklists and
-  prompts, and preserve only history with a durable decision or provenance role.
-- Maintain module cohesion during normal development and PRs rather than via
-  line-count budgets or scheduled split patrols: avoid both multi-responsibility
-  monoliths and over-fragmented `*-parts` micro-files, nested `*-parts/*-parts`,
-  or heavy callback-forwarding wrappers. Prefer eliminating duplication and
-  simplifying call paths over mechanical splitting; preserve behavior, public
-  exports, and protected or unknown capabilities (no static caller is only an
-  investigation signal).
-
+- **Role & Product Truth**: Independent Application Host for One Person Lab App on pinned DeepSeek Harness (DSH) / Cordis. Cross-package product contracts live in `one-person-lab-app`; Studio-owned renderer defaults and carrier projections live in `contracts/studio-*.json`.
+- **Source Ownership**: Shared contracts go in `packages/host-contracts`, shared Host services in `packages/host-kit`, plugin logic in its owning `plugins/{core,extensions,channels}/*` package, and carrier boot/profile composition in `desktop/` and `src/host/dsh/`. Consume public entrypoints or Cordis services (`SlotRegistry`, lifecycle, Settings store/actions); never add sibling `src`, root `src`, or runtime-to-`scripts` imports, and never copy AionUI/Hermes/AGUI/K-Dense/OpenClaudeScience source without an explicit reuse decision.
+- **DSH Plugins & Local Hot-Apply**: Run `npm run dsh:plugins:bump` when changing `plugins/*` or shared `packages/*` (`non-release-validation.yml` enforces `check:dsh-plugin-bumps` + `package-lock.json` parity); after merging to `main`, verify Track 1 (`release-dsh-plugins.yml`), Track 2 (`release-plugin-composition-test.yml`), and `dsh-plugins-latest`. For local macOS `/Applications/One Person Lab.app` updates without a carrier release, use `npm run apply:local-plugins` (`link:local-plugins` / `reset:local-plugins`). Prefer official pinned DSH capabilities before writing custom adapters, and keep pinned DSH refs, vendored GUI manifests, and Host/MCP tests in sync.
+- **Runtime & State Boundaries**: `opl-codex-native` is the sole owner of the persistent Codex App Server, canonical threads, approvals, and turn events; `opl-framework-bridge` only consumes App/Framework contracts. Main profile excludes `dsh-base`; collaboration and Superagent run in their own official profiles. Keep macOS and WebUI on the same renderer/bridge shape; `npm run package` requires clean source for `--release` and candidate evidence never claims release/production authority.
+- **OPL Link**: Remote companion for desktop OPL App. Optional phone connectors stay default-off and strictly request-scoped per `app-remote-companion-extensions.json` (never globally registered or keyword-inferred).
+- **Collaboration & Hygiene**: Write new GitHub-visible text in English (replying to external threads in the author's language). Treat third-party PRs as proposals—keep optional behavior default-off with regressions. Maintain cohesive modules without mechanical line-count splits or `*-parts` micro-files, and justify any execution boundary with a real reachable risk (`engineering-boundary-policy.md`).

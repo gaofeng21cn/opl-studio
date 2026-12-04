@@ -47,9 +47,7 @@ for exact script definitions.
 | `npm run verify:dsh-gui` | Vendored DSH GUI inventory, patch replay, and upstream byte parity |
 | `npm run dsh:status` / `dsh:preflight` / `test:dsh-upgrade` / `dsh:replay` / `dsh:verify` | DSH upstream binding readback and replayable upgrade verification |
 | `npm run validate:state-model` | Legacy `opl` CLI state projection mapping (not in default source CI) |
-| `node scripts/acceptance/settings-ui.mjs --model-policy-only` | Rendered Settings model policy, bilingual search focus, opt-in switch, and blocked custom sends |
 | `node scripts/acceptance/rendered-ui.mjs` | Browser WebUI acceptance across layouts, inspector tabs, Settings, and `turn/steer` |
-| `node scripts/smoke-mcp-apps.mjs` | Browser `McpAppWorkspace` smoke (add `--relay-root <path>` for live Relay draft round-trip) |
 | `npm run smoke:webui` / `smoke:visual` | Local WebUI host/renderer and source-level visual smoke |
 | `OPL_APP_REPO_ROOT=/abs/app/root npm run package` | Electron `.app`, WebUI archive, and Docker receipt. A tracked-clean build also emits a commit-bound candidate manifest. |
 | `npm run validate:package` | Electron/three-platform builder validation (`--distribution` validates Windows WSL payload post-pack) |
@@ -103,8 +101,6 @@ ref, package cohort, GUI roots, and file inventory consumed by
   separate release qualification.
 - **Rendered browser gates:** `node scripts/acceptance/rendered-ui.mjs` checks
   wide/narrow layouts, inspector tabs, Settings modal focus, and `turn/steer`;
-  `node scripts/acceptance/settings-ui.mjs --model-policy-only` checks custom
-  model opt-in, bilingual search focus, draft retention, and blocked sends;
   `node tests/renderer/history-pagination.fixture.mjs` + `history-pagination.mount-check.js`
   and `FAKE_APP_SERVER_EXECUTION_DETAILS=1` + `execution-details.mount-check.js`
   verify pagination and default-collapsed disclosures via Playwright CLI.

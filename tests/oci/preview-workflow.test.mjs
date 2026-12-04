@@ -72,14 +72,17 @@ test("Preview OCI workflow publishes only signed native amd64/arm64 Preview tags
   assert.doesNotMatch(source, /\$IMAGE:stable\b/);
 });
 
-test("Latest alias workflow promotes only the signed current Preview digest", async () => {
-  const source = await readFile(new URL("../../.github/workflows/studio-webui-latest.yml", import.meta.url), "utf8");
+test("Promote-latest mode promotes only the signed current Preview digest", async () => {
+  const source = await readFile(new URL("../../.github/workflows/studio-webui-preview.yml", import.meta.url), "utf8");
   const workflow = YAML.parse(source);
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
-  assert.equal(workflow.permissions.packages, "write");
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.mode.options, ["build-preview", "promote-latest"]);
   assert.equal(workflow.concurrency.group, "opl-studio-webui-preview");
-  assert.match(source, /cosign verify/);
-  assert.match(source, /studio-webui-preview\.yml@refs\/heads\/main/);
-  assert.match(source, /--tag "\$IMAGE:latest"/);
-  assert.doesNotMatch(source, /\$IMAGE:stable\b/);
+  const promote = workflow.jobs["promote-latest"];
+  assert.ok(promote, "expected promote-latest job in studio-webui-preview.yml");
+  assert.equal(promote.if, "inputs.mode == 'promote-latest'");
+  const promoteCommands = promote.steps.map((step) => step.run || "").join("\n");
+  assert.match(promoteCommands, /cosign verify/);
+  assert.match(promoteCommands, /studio-webui-preview\.yml@refs\/heads\/main/);
+  assert.match(promoteCommands, /--tag "\$IMAGE:latest"/);
+  assert.doesNotMatch(promoteCommands, /\$IMAGE:stable\b/);
 });

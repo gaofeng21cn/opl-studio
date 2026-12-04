@@ -2,6 +2,15 @@ name: OPL Studio WebUI Preview OCI
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Build and publish a new Preview OCI cohort or promote signed Preview to latest
+        required: false
+        type: choice
+        default: build-preview
+        options:
+          - build-preview
+          - promote-latest
 
 permissions:
   contents: read
@@ -19,6 +28,7 @@ env:
 jobs:
   source-gate:
     name: Freeze Preview source
+    if: inputs.mode != 'promote-latest'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.cohort.outputs.version }}
@@ -445,3 +455,57 @@ jobs:
           path: out/opl-studio-cloud-workspace-image-handoff.json
           if-no-files-found: error
           retention-days: 30
+
+  promote-latest:
+    name: Point latest at qualified Preview
+    if: inputs.mode == 'promote-latest'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out canonical Studio source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve and verify current Preview digest
+        id: target
+        shell: bash
+        env:
+          OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
+        run: |
+          set -euo pipefail
+          digest="$(docker buildx imagetools inspect "$IMAGE:preview" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          test "${digest#sha256:}" != "$digest"
+          cosign verify \
+            --certificate-identity "https://github.com/$OPL_FAMILY_OWNER/opl-studio/.github/workflows/studio-webui-preview.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE@$digest" > /dev/null
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Move latest to the signed Preview digest
+        shell: bash
+        env:
+          DIGEST: ${{ steps.target.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          test "$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest.Digest}}' | tr -d '"')" = "$DIGEST"
+
+      - name: Read back latest anonymously
+        shell: bash
+        env:
+          DIGEST: ${{ steps.target.outputs.digest }}
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          test "$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest.Digest}}' | tr -d '"')" = "$DIGEST"
