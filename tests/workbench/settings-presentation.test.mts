@@ -1143,6 +1143,19 @@ test("nativeAppUpdateFeedback and formatStatus translate updater outcomes withou
   assert.equal(current.tone, "success");
   assert.match(current.message, /26\.11\.20/);
 
+  const shellSkipped = nativeAppUpdateFeedback({
+    ...base,
+    operation: "check",
+    supported: true,
+    state: "not_available",
+    currentVersion: "26.12.4",
+    targetVersion: "26.12.5",
+    shellEquivalentSkipped: true,
+    skippedTargetVersion: "26.12.5"
+  }, "check", "zh");
+  assert.equal(shellSkipped.tone, "success");
+  assert.match(shellSkipped.message, /已跳过首装基线整包下载/);
+
   const available = nativeAppUpdateFeedback({ ...base, operation: "check", supported: true, state: "available", targetVersion: "26.11.23" }, "check", "zh");
   assert.equal(available.tone, "neutral");
   assert.match(available.message, /26\.11\.23/);

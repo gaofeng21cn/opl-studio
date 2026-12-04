@@ -32,10 +32,22 @@ files:
   - "!node_modules/**/*.map"
   - "!node_modules/**/*.ts"
   - "!node_modules/**/*.tsx"
+  - "!node_modules/**/*.d.mts"
+  - "!node_modules/**/*.d.cts"
+  - "!node_modules/**/*.flow"
+  - "!node_modules/**/*.{pdb,ipdb,iobj,ilk,exp}"
+  - "!node_modules/**/{prebuilds,build}/**/*.lib"
+  - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
   # Prune authoring directories only at a package root. Nested names can be
   # executable code (for example yaml/dist/doc), required by the DSH CLI.
-  - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc}/**"
-  - "!node_modules/**/{README.md,CHANGELOG.md,CHANGES.md}"
+  - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc,demo,demos,.github,website}/**"
+  - "!node_modules/**/{README.*,CHANGELOG.*,CHANGES.*,HISTORY.*,CONTRIBUTING.*,AUTHORS*}"
+  # Browser-only diagram/editor/icon packages are bundled at build time into
+  # dist/desktop and plugin client bundles; retain package manifests while
+  # pruning unbundled browser artifacts never imported by Electron or Node Host.
+  - "!node_modules/{mermaid,cytoscape,cytoscape-fcose,cytoscape-cose-bilkent,cose-base,layout-base,elkjs,simple-icons,lucide-react,shiki,@shikijs/*,@fortune-sheet/*,dagre-d3-es,khroma,katex,pdfjs-dist}/{dist,build,legacy,web,cmaps,standard_fonts,wasm,icons,chunks}/**"
+  - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
+  - "!node_modules/simple-icons/{index.js,index.mjs}"
 extraResources:
   - from: resources/opl-official-profile
     to: opl-official-profile
@@ -54,6 +66,8 @@ extraResources:
       - opl-install.sh
       - manifest.json
 mac:
+  files:
+    - "!node_modules/**/prebuilds/{win32-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.icns
   category: public.app-category.developer-tools
   hardenedRuntime: true
@@ -70,6 +84,8 @@ mac:
 dmg:
   format: ULFO
 win:
+  files:
+    - "!node_modules/**/prebuilds/{darwin-*,linux-*,android-*}/**"
   extraResources:
     - from: resources/opl-wsl-host
       to: opl-wsl-host
@@ -96,6 +112,8 @@ nsis:
   uninstallDisplayName: ${productName}
   differentialPackage: true
 linux:
+  files:
+    - "!node_modules/**/prebuilds/{darwin-*,win32-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   category: Development
   maintainer: Feng Gao <gaofeng21cn@hotmail.com>

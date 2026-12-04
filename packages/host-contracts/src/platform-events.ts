@@ -91,6 +91,9 @@ export type NativeAppUpdateResult = {
     | "error"
     | "unsupported";
   currentVersion?: string;
+  shellFingerprint?: string;
+  shellEquivalentSkipped?: boolean;
+  skippedTargetVersion?: string;
   buildKind?: string;
   localBuildId?: string;
   automatic?: boolean;

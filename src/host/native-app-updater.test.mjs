@@ -53,6 +53,28 @@ test("standalone and Docker carriers execute only their fixed command plans", as
       options: { timeout: 120_000, windowsHide: true }
     }]);
   }
+
+  const shellSkipUpdater = createNativeAppUpdater({
+    carrier: "standalone_headless_webui",
+    currentVersion: "26.12.4",
+    commands: commandSet("/opt/one-person-lab/bin/app-update-runner"),
+    execute: async () => ({
+      stdout: JSON.stringify({
+        schema: "opl_native_app_updater.v1",
+        state: "not_available",
+        currentVersion: "26.12.4",
+        targetVersion: "26.12.5",
+        shellFingerprint: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        shellEquivalentSkipped: true,
+        skippedTargetVersion: "26.12.5",
+        restartRequired: false
+      })
+    })
+  });
+  const skipped = await shellSkipUpdater.perform("check");
+  assert.equal(skipped.shellEquivalentSkipped, true);
+  assert.equal(skipped.skippedTargetVersion, "26.12.5");
+  assert.match(skipped.shellFingerprint ?? "", /^sha256:[0-9a-f]{64}$/);
 });
 
 test("environment configuration requires one absolute executable and explicit argv for every operation", async () => {
