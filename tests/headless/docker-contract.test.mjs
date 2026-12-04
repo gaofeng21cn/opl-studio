@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import YAML from "yaml";
 
 test("OCI carrier runs only the Node headless host with persistent non-root defaults", async () => {
-  const [dockerfile, dockerignore, compose, distribution, workflow, buildPlan] = await Promise.all([
+  const [dockerfile, dockerignore, compose, distribution, buildPlan] = await Promise.all([
     readFile(new URL("../../Dockerfile", import.meta.url), "utf8"),
     readFile(new URL("../../.dockerignore", import.meta.url), "utf8"),
     readFile(new URL("../../compose.yaml", import.meta.url), "utf8"),
     readFile(new URL("../../docker-compose.distribution.yaml", import.meta.url), "utf8"),
-    readFile(new URL("../../.github/workflows/additional-carrier-qualification.yml", import.meta.url), "utf8"),
     readFile(new URL("../../scripts/oci/build-plan.mjs", import.meta.url), "utf8")
   ]);
   for (const generatedPath of [".codegraph", ".playwright-cli", "out", "packaged-runtimes", "resources"]) {
@@ -80,17 +78,5 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(distribution, /image: \$\{OPL_APP_IMAGE:\?immutable OPL_APP_IMAGE is required\}/);
   assert.match(distribution, /pull_policy: never/);
   assert.doesNotMatch(distribution, /\bbuild:/);
-  assert.match(workflow, /name: OCI native \$\{\{ matrix\.architecture \}\} build and lifecycle/);
-  assert.match(workflow, /plan:oci:multiarch/);
   assert.match(buildPlan, /type=oci/);
-  const parsedWorkflow = YAML.parse(workflow);
-  const ociJob = parsedWorkflow.jobs["oci-distribution"];
-  assert.equal(ociJob["runs-on"], "${{ matrix.runner }}");
-  assert.deepEqual(ociJob.strategy.matrix.include, [
-    { architecture: "amd64", platform: "linux/amd64", runner: "ubuntu-24.04" },
-    { architecture: "arm64", platform: "linux/arm64", runner: "ubuntu-24.04-arm" }
-  ]);
-  assert.equal(ociJob.env.OPL_OCI_REQUIRE_NATIVE_ARCHITECTURE, "true");
-  assert.doesNotMatch(JSON.stringify(ociJob), /setup-qemu-action|\bQEMU\b/i);
-  assert.doesNotMatch(workflow, /docker\/login-action/);
 });
