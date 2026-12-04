@@ -2,6 +2,112 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+export const DEFAULT_DESKTOP_MIRROR_ORIGIN = "https://dl.medopl.com";
+const DISABLED_MIRROR_VALUES = new Set(["off", "none", "direct", "false", "0"]);
+const LOOPBACK_MIRROR_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const SIMPLE_APP_UPDATE_KEYS = new Set([
+  "provider",
+  "owner",
+  "repo",
+  "host",
+  "channel",
+  "updaterCacheDirName"
+]);
+
+export function parseSimpleAppUpdateConfig(rawYaml) {
+  if (typeof rawYaml !== "string" || !rawYaml.trim()) return null;
+  const config = {};
+  for (const rawLine of rawYaml.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const match = /^([A-Za-z0-9_]+)\s*:\s*(.*?)\s*$/.exec(line);
+    if (!match) continue;
+    const [, key, rawValue] = match;
+    if (!SIMPLE_APP_UPDATE_KEYS.has(key)) continue;
+    const unquoted = rawValue.replace(/^(['"])(.*)\1$/, "$2").trim();
+    if (unquoted) config[key] = unquoted;
+  }
+  return config.provider ? config : null;
+}
+
+function normalizeDesktopMirrorOrigin(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || DISABLED_MIRROR_VALUES.has(trimmed.toLowerCase())) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.username || parsed.password) return null;
+  const isLoopbackHttp = parsed.protocol === "http:" && LOOPBACK_MIRROR_HOSTS.has(parsed.hostname);
+  if (parsed.protocol !== "https:" && !isLoopbackHttp) return null;
+  return parsed.origin;
+}
+
+function isPrereleaseDesktopVersion(currentVersion, currentReleaseVersion) {
+  if (typeof currentVersion === "string" && currentVersion.includes("-")) return true;
+  if (typeof currentReleaseVersion === "string" && /-(?:nightly|preview|alpha|beta|rc)\b/i.test(currentReleaseVersion)) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveDesktopMirrorFeedUrl({
+  mirrorOrigin,
+  env = process.env,
+  releaseChannel,
+  currentVersion,
+  currentReleaseVersion,
+  qualificationEnabled = false,
+  allowPrerelease = false,
+  fallbackFeedConfig = null
+} = {}) {
+  if (qualificationEnabled || releaseChannel !== "stable" || allowPrerelease) return null;
+  if (isPrereleaseDesktopVersion(currentVersion, currentReleaseVersion)) return null;
+  if (fallbackFeedConfig) {
+    if (
+      fallbackFeedConfig.provider !== "github"
+      || fallbackFeedConfig.owner !== "gaofeng21cn"
+      || fallbackFeedConfig.repo !== "one-person-lab-app"
+    ) {
+      return null;
+    }
+  }
+  const envMirror = typeof env?.OPL_MIRROR_BASE_URL === "string" && env.OPL_MIRROR_BASE_URL.trim()
+    ? env.OPL_MIRROR_BASE_URL
+    : DEFAULT_DESKTOP_MIRROR_ORIGIN;
+  const rawOrigin = mirrorOrigin !== undefined ? mirrorOrigin : envMirror;
+  const normalizedOrigin = normalizeDesktopMirrorOrigin(rawOrigin);
+  if (!normalizedOrigin) return null;
+  return `${normalizedOrigin}/app-releases/latest/`;
+}
+
+function resolveFallbackFeedConfig({ fallbackFeedConfig, updateConfigPath, releaseChannel }) {
+  if (fallbackFeedConfig && typeof fallbackFeedConfig === "object") {
+    return { ...fallbackFeedConfig };
+  }
+  if (typeof updateConfigPath === "string" && updateConfigPath) {
+    try {
+      if (fs.existsSync(updateConfigPath)) {
+        const parsed = parseSimpleAppUpdateConfig(fs.readFileSync(updateConfigPath, "utf8"));
+        if (parsed) return parsed;
+      }
+    } catch {
+      // Ignore transient read errors; fallback configuration stays null unless known stable.
+    }
+  }
+  if (releaseChannel === "stable") {
+    return {
+      provider: "github",
+      owner: "gaofeng21cn",
+      repo: "one-person-lab-app"
+    };
+  }
+  return null;
+}
+
 const SHELL_FINGERPRINT_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const patchedProviders = new WeakSet();
 
@@ -155,6 +261,12 @@ export function createDesktopUpdater({
   autoUpdater,
   isPackaged,
   updateConfigAvailable = true,
+  updateConfigPath,
+  fallbackFeedConfig,
+  releaseChannel,
+  qualificationEnabled = false,
+  mirrorOrigin,
+  env = process.env,
   currentVersion,
   currentReleaseVersion,
   currentShellFingerprint,
@@ -171,6 +283,28 @@ export function createDesktopUpdater({
     ? currentReleaseVersion.trim()
     : undefined;
   const installedShellFingerprint = isPackaged ? normalizeShellFingerprint(currentShellFingerprint) : undefined;
+  const resolvedFallbackFeedConfig = supported
+    ? resolveFallbackFeedConfig({ fallbackFeedConfig, updateConfigPath, releaseChannel })
+    : null;
+  const mirrorFeedUrl = supported
+    ? resolveDesktopMirrorFeedUrl({
+        mirrorOrigin,
+        env,
+        releaseChannel,
+        currentVersion: installedVersion,
+        currentReleaseVersion: installedReleaseVersion,
+        qualificationEnabled,
+        allowPrerelease: autoUpdater?.allowPrerelease === true,
+        fallbackFeedConfig: resolvedFallbackFeedConfig
+      })
+    : null;
+  const mirrorConfigured = Boolean(
+    mirrorFeedUrl
+    && resolvedFallbackFeedConfig
+    && typeof autoUpdater?.setFeedURL === "function"
+  );
+  let activeFeedSource = mirrorConfigured ? "mirror" : undefined;
+  let suppressMirrorErrors = 0;
   let lastSkippedShellEquivalentVersion = null;
 
   let state = supported
@@ -182,11 +316,57 @@ export function createDesktopUpdater({
         reasonCode: buildKind === "local-development" ? "local_development_updates_disabled" : isPackaged ? "desktop_update_config_unavailable" : "desktop_updater_requires_packaged_app"
       };
 
-  state = { ...state, ...(buildKind ? { buildKind } : {}), ...(localBuildId ? { localBuildId } : {}), automatic };
+  state = {
+    ...state,
+    ...(buildKind ? { buildKind } : {}),
+    ...(localBuildId ? { localBuildId } : {}),
+    ...(activeFeedSource ? { feedSource: activeFeedSource } : {}),
+    automatic
+  };
 
   const update = (next) => {
     state = { ...state, ...next };
     onStateChange({ ...state });
+  };
+
+  const activateMirrorFeed = () => {
+    activeFeedSource = "mirror";
+    if ("clientPromise" in autoUpdater) autoUpdater.clientPromise = null;
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: mirrorFeedUrl,
+      useMultipleRangeRequest: false
+    });
+  };
+
+  const activateGitHubFallbackFeed = (reason) => {
+    activeFeedSource = "github_fallback";
+    if (reason) {
+      console.warn(`[OPL:updater] HK mirror failed (${reason}); falling back to GitHub`);
+    }
+    if ("clientPromise" in autoUpdater) autoUpdater.clientPromise = null;
+    autoUpdater.setFeedURL({ ...resolvedFallbackFeedConfig });
+  };
+
+  const downloadViaGitHubFallback = async (operation, reason = "download_failed") => {
+    activateGitHubFallbackFeed(reason);
+    const previousAutoDownload = autoUpdater.autoDownload;
+    autoUpdater.autoDownload = false;
+    try {
+      await autoUpdater.checkForUpdates();
+      if (state.state !== "available") {
+        return false;
+      }
+      installProviderBlockMapResolver(autoUpdater.updateInfoAndProvider?.provider, {
+        installedVersion,
+        installedReleaseVersion
+      });
+      update({ state: "downloading", operation, feedSource: "github_fallback", errorCode: undefined, message: undefined });
+      await autoUpdater.downloadUpdate();
+      return state.state === "downloaded";
+    } finally {
+      autoUpdater.autoDownload = previousAutoDownload;
+    }
   };
 
   if (supported) {
@@ -269,11 +449,14 @@ export function createDesktopUpdater({
       targetVersion: info?.version ?? state.targetVersion,
       restartRequired: true
     }));
-    autoUpdater.on("error", (error) => update({
-      state: "error",
-      errorCode: "desktop_updater_error",
-      message: error?.message ?? String(error)
-    }));
+    autoUpdater.on("error", (error) => {
+      if (suppressMirrorErrors > 0) return;
+      update({
+        state: "error",
+        errorCode: "desktop_updater_error",
+        message: error?.message ?? String(error)
+      });
+    });
   }
 
   return {
@@ -285,6 +468,50 @@ export function createDesktopUpdater({
       if (!supported) return this.snapshot(operation);
       if (operation === "check") {
         if (["checking", "downloading", "downloaded", "installing"].includes(state.state)) return this.snapshot(operation);
+        if (mirrorConfigured) {
+          activateMirrorFeed();
+          update({ state: "checking", operation, feedSource: "mirror", errorCode: undefined, message: undefined });
+          suppressMirrorErrors += 1;
+          let mirrorCheckResult;
+          try {
+            mirrorCheckResult = await autoUpdater.checkForUpdates();
+          } catch (mirrorError) {
+            suppressMirrorErrors = Math.max(0, suppressMirrorErrors - 1);
+            activateGitHubFallbackFeed(mirrorError?.message ?? String(mirrorError));
+            update({ state: "checking", operation, feedSource: "github_fallback", errorCode: undefined, message: undefined });
+            try {
+              await autoUpdater.checkForUpdates();
+            } catch (fallbackError) {
+              update({ state: "error", errorCode: "desktop_updater_error", message: fallbackError?.message ?? String(fallbackError) });
+              throw fallbackError;
+            }
+            return this.snapshot(operation);
+          }
+          if (mirrorCheckResult?.downloadPromise && typeof mirrorCheckResult.downloadPromise.then === "function") {
+            void mirrorCheckResult.downloadPromise.then(
+              () => {
+                suppressMirrorErrors = Math.max(0, suppressMirrorErrors - 1);
+              },
+              async (downloadError) => {
+                suppressMirrorErrors = Math.max(0, suppressMirrorErrors - 1);
+                if (activeFeedSource !== "mirror") return;
+                try {
+                  await downloadViaGitHubFallback("apply", downloadError?.message ?? String(downloadError));
+                } catch (fallbackError) {
+                  update({
+                    state: "error",
+                    operation: "apply",
+                    errorCode: "desktop_updater_error",
+                    message: fallbackError?.message ?? String(fallbackError)
+                  });
+                }
+              }
+            );
+          } else {
+            suppressMirrorErrors = Math.max(0, suppressMirrorErrors - 1);
+          }
+          return this.snapshot(operation);
+        }
         update({ state: "checking", operation });
         try {
           await autoUpdater.checkForUpdates();
@@ -302,6 +529,37 @@ export function createDesktopUpdater({
           installedVersion,
           installedReleaseVersion
         });
+        if (mirrorConfigured && activeFeedSource === "mirror") {
+          update({ state: "downloading", operation, feedSource: "mirror", errorCode: undefined, message: undefined });
+          suppressMirrorErrors += 1;
+          let releasedSuppression = false;
+          const releaseSuppression = () => {
+            if (!releasedSuppression) {
+              releasedSuppression = true;
+              suppressMirrorErrors = Math.max(0, suppressMirrorErrors - 1);
+            }
+          };
+          try {
+            await autoUpdater.downloadUpdate();
+            releaseSuppression();
+            return { ...this.snapshot(operation), accepted: state.state === "downloaded" };
+          } catch (mirrorError) {
+            releaseSuppression();
+            try {
+              const downloaded = await downloadViaGitHubFallback(operation, mirrorError?.message ?? String(mirrorError));
+              return { ...this.snapshot(operation), accepted: downloaded };
+            } catch (fallbackError) {
+              update({
+                state: "error",
+                errorCode: "desktop_updater_error",
+                message: fallbackError?.message ?? String(fallbackError)
+              });
+              return { ...this.snapshot(operation), accepted: false };
+            }
+          } finally {
+            releaseSuppression();
+          }
+        }
         update({ state: "downloading", operation });
         try {
           await autoUpdater.downloadUpdate();

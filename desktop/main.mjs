@@ -312,7 +312,8 @@ async function createDesktopHost(appLogDirectory) {
   if (app.isPackaged && process.platform === "darwin") {
     try { buildIdentity = JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", path.join(process.resourcesPath, "..", "Info.plist")], { encoding: "utf8" })); } catch { /* Other carriers keep their native identity. */ }
   }
-  const updateConfigAvailable = fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
+  const updateConfigPath = path.join(process.resourcesPath, "app-update.yml");
+  const updateConfigAvailable = fs.existsSync(updateConfigPath);
   updaterQualificationEnabled = configureDesktopUpdaterQualification({
     autoUpdater,
     feedUrl: process.env.OPL_DESKTOP_UPDATE_QUALIFICATION_FEED_URL
@@ -323,6 +324,9 @@ async function createDesktopHost(appLogDirectory) {
     autoUpdater,
     isPackaged: app.isPackaged,
     updateConfigAvailable,
+    updateConfigPath,
+    releaseChannel: packageMetadata.oplReleaseChannel,
+    qualificationEnabled: updaterQualificationEnabled,
     currentVersion: app.getVersion(),
     currentReleaseVersion: packageMetadata.oplReleaseVersion,
     currentShellFingerprint: packageMetadata.oplShellFingerprint,

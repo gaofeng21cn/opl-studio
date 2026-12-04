@@ -10,7 +10,10 @@ import {
   performDesktopUpdaterQualification,
   createDesktopUpdater,
   decodeDisplayVersionFromMachineVersion,
-  resolveOplBlockMapUrls
+  resolveOplBlockMapUrls,
+  DEFAULT_DESKTOP_MIRROR_ORIGIN,
+  parseSimpleAppUpdateConfig,
+  resolveDesktopMirrorFeedUrl
 } from "./updater.mjs";
 
 class FakeAutoUpdater extends EventEmitter {
@@ -317,4 +320,309 @@ test("resolves cross-tag release blockmap URLs across OPL display and machine ve
     newWinBlockmap.pathname,
     "/org/app/releases/download/v26.12.5-r1/One-Person-Lab-26.12.5-r1-win-x64.exe.blockmap"
   );
+});
+
+test("resolveDesktopMirrorFeedUrl gates Stable HK mirror and honors OPL_MIRROR_BASE_URL overrides", () => {
+  const stableFallback = { provider: "github", owner: "gaofeng21cn", repo: "one-person-lab-app" };
+  assert.equal(DEFAULT_DESKTOP_MIRROR_ORIGIN, "https://dl.medopl.com");
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      currentReleaseVersion: "26.12.3",
+      fallbackFeedConfig: stableFallback,
+      env: {}
+    }),
+    "https://dl.medopl.com/app-releases/latest/"
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      fallbackFeedConfig: stableFallback,
+      env: { OPL_MIRROR_BASE_URL: "https://mirror.example.com/custom/ignored" }
+    }),
+    "https://mirror.example.com/app-releases/latest/"
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      fallbackFeedConfig: stableFallback,
+      env: { OPL_MIRROR_BASE_URL: "http://127.0.0.1:8080" }
+    }),
+    "http://127.0.0.1:8080/app-releases/latest/"
+  );
+  for (const disabled of ["off", "none", "direct", "false", "0", "OFF"]) {
+    assert.equal(
+      resolveDesktopMirrorFeedUrl({
+        releaseChannel: "stable",
+        currentVersion: "26.12.391",
+        fallbackFeedConfig: stableFallback,
+        env: { OPL_MIRROR_BASE_URL: disabled }
+      }),
+      null
+    );
+  }
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      fallbackFeedConfig: stableFallback,
+      env: { OPL_MIRROR_BASE_URL: "http://insecure.example.com" }
+    }),
+    null
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      qualificationEnabled: true,
+      fallbackFeedConfig: stableFallback,
+      env: {}
+    }),
+    null
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "preview",
+      currentVersion: "0.1.0",
+      fallbackFeedConfig: stableFallback,
+      env: {}
+    }),
+    null
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.591-nightly.1",
+      currentReleaseVersion: "26.12.5-nightly",
+      fallbackFeedConfig: stableFallback,
+      env: {}
+    }),
+    null
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      allowPrerelease: true,
+      fallbackFeedConfig: stableFallback,
+      env: {}
+    }),
+    null
+  );
+  assert.equal(
+    resolveDesktopMirrorFeedUrl({
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      fallbackFeedConfig: { provider: "github", owner: "other", repo: "one-person-lab-app" },
+      env: {}
+    }),
+    null
+  );
+  assert.deepEqual(
+    parseSimpleAppUpdateConfig("provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\nupdaterCacheDirName: 'One Person Lab'\n"),
+    { provider: "github", owner: "gaofeng21cn", repo: "one-person-lab-app", updaterCacheDirName: "One Person Lab" }
+  );
+});
+
+test("Track 4 mirror resolves cross-tag blockmap URLs on dl.medopl.com and disables multi-range requests", async () => {
+  const capturedFeeds = [];
+  const fakeProvider = {
+    getBlockMapFiles() {
+      throw new Error("should be replaced by OPL cross-tag blockmap resolver");
+    }
+  };
+  const autoUpdater = new FakeAutoUpdater();
+  autoUpdater.setFeedURL = (value) => {
+    capturedFeeds.push(value);
+    autoUpdater.feed = value;
+  };
+  autoUpdater.updateInfoAndProvider = { provider: fakeProvider };
+  autoUpdater.nextUpdateInfo = { version: "26.12.591" };
+
+  const updater = createDesktopUpdater({
+    autoUpdater,
+    isPackaged: true,
+    releaseChannel: "stable",
+    fallbackFeedConfig: { provider: "github", owner: "gaofeng21cn", repo: "one-person-lab-app" },
+    currentVersion: "26.12.391",
+    currentReleaseVersion: "26.12.3",
+    automatic: false,
+    env: {}
+  });
+  const checked = await updater.perform("check");
+  assert.equal(checked.state, "available");
+  assert.equal(checked.feedSource, "mirror");
+  assert.deepEqual(capturedFeeds, [{
+    provider: "generic",
+    url: "https://dl.medopl.com/app-releases/latest/",
+    useMultipleRangeRequest: false
+  }]);
+
+  const [oldMacBlockmap, newMacBlockmap] = fakeProvider.getBlockMapFiles(
+    new URL("https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.5-mac-arm64.zip"),
+    "26.12.391",
+    "26.12.591",
+    null
+  );
+  assert.equal(oldMacBlockmap.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.3-mac-arm64.zip.blockmap");
+  assert.equal(newMacBlockmap.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.5-mac-arm64.zip.blockmap");
+
+  const [oldWinBlockmap, newWinBlockmap] = fakeProvider.getBlockMapFiles(
+    new URL("https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.5-win-x64.exe"),
+    "26.12.391",
+    "26.12.591",
+    null
+  );
+  assert.equal(oldWinBlockmap.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.3-win-x64.exe.blockmap");
+  assert.equal(newWinBlockmap.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-26.12.5-win-x64.exe.blockmap");
+});
+
+test("Track 4 falls back cleanly from HK mirror to GitHub on check, manual apply, and automatic download failures", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-updater-fallback-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const appUpdateYml = path.join(tmpDir, "app-update.yml");
+  fs.writeFileSync(appUpdateYml, "provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\nupdaterCacheDirName: One Person Lab\n");
+
+  // 1. Check failure on HK mirror -> falls back without emitting transient error state.
+  {
+    const feeds = [];
+    const states = [];
+    const autoUpdater = new FakeAutoUpdater();
+    autoUpdater.setFeedURL = (val) => { feeds.push(val); autoUpdater.feed = val; };
+    autoUpdater.checkForUpdates = async () => {
+      if (autoUpdater.feed?.provider === "generic") {
+        const err = new Error("mirror timeout");
+        autoUpdater.emit("error", err);
+        throw err;
+      }
+      autoUpdater.emit("update-available", { version: "26.12.591" });
+      return { isUpdateAvailable: true, updateInfo: { version: "26.12.591" } };
+    };
+    const updater = createDesktopUpdater({
+      autoUpdater,
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      automatic: false,
+      onStateChange: (s) => states.push(s),
+      env: {}
+    });
+    const checked = await updater.perform("check");
+    assert.equal(checked.state, "available");
+    assert.equal(checked.feedSource, "github_fallback");
+    assert.equal(states.some((s) => s.state === "error"), false);
+    assert.deepEqual(feeds.map((f) => f.provider), ["generic", "github"]);
+  }
+
+  // 2. Manual apply failure on HK mirror -> re-checks GitHub, installs blockmap resolver, and downloads.
+  {
+    const feeds = [];
+    const states = [];
+    const fakeGithubProvider = {
+      getBlockMapFiles() {
+        throw new Error("should be replaced on fallback");
+      }
+    };
+    const autoUpdater = new FakeAutoUpdater();
+    autoUpdater.setFeedURL = (val) => {
+      feeds.push(val);
+      autoUpdater.feed = val;
+      if (val.provider === "github") {
+        autoUpdater.updateInfoAndProvider = { provider: fakeGithubProvider };
+      }
+    };
+    autoUpdater.downloadUpdate = async () => {
+      if (autoUpdater.feed?.provider === "generic") {
+        const err = new Error("mirror 502");
+        autoUpdater.emit("error", err);
+        throw err;
+      }
+      autoUpdater.emit("download-progress", { percent: 100 });
+      autoUpdater.emit("update-downloaded", { version: "26.12.591" });
+    };
+    const updater = createDesktopUpdater({
+      autoUpdater,
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      automatic: false,
+      onStateChange: (s) => states.push(s),
+      env: {}
+    });
+    await updater.perform("check");
+    const applied = await updater.perform("apply");
+    assert.equal(applied.accepted, true);
+    assert.equal(applied.state, "downloaded");
+    assert.equal(applied.feedSource, "github_fallback");
+    assert.equal(states.some((s) => s.state === "error"), false);
+    const [oldBm, newBm] = fakeGithubProvider.getBlockMapFiles(
+      new URL("https://github.com/gaofeng21cn/one-person-lab-app/releases/download/v26.12.5/One-Person-Lab-26.12.5-mac-arm64.zip"),
+      "26.12.391",
+      "26.12.591",
+      null
+    );
+    assert.equal(oldBm.pathname, "/gaofeng21cn/one-person-lab-app/releases/download/v26.12.3/One-Person-Lab-26.12.3-mac-arm64.zip.blockmap");
+    assert.equal(newBm.pathname, "/gaofeng21cn/one-person-lab-app/releases/download/v26.12.5/One-Person-Lab-26.12.5-mac-arm64.zip.blockmap");
+  }
+
+  // 3. Automatic background downloadPromise failure on HK mirror -> falls back to GitHub cleanly.
+  {
+    const states = [];
+    const autoUpdater = new FakeAutoUpdater();
+    autoUpdater.setFeedURL = (val) => { autoUpdater.feed = val; };
+    autoUpdater.checkForUpdates = async () => {
+      const candidate = { version: "26.12.591" };
+      autoUpdater.emit("update-available", candidate);
+      if (autoUpdater.feed?.provider === "generic" && autoUpdater.autoDownload) {
+        const err = new Error("mirror background download 504");
+        const downloadPromise = Promise.reject(err);
+        downloadPromise.catch(() => {});
+        queueMicrotask(() => autoUpdater.emit("error", err));
+        return { isUpdateAvailable: true, updateInfo: candidate, downloadPromise };
+      }
+      return { isUpdateAvailable: true, updateInfo: candidate };
+    };
+    const updater = createDesktopUpdater({
+      autoUpdater,
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      automatic: true,
+      onStateChange: (s) => states.push(s),
+      env: {}
+    });
+    await updater.perform("check");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const snap = updater.snapshot();
+    assert.equal(snap.state, "downloaded");
+    assert.equal(snap.feedSource, "github_fallback");
+    assert.equal(states.some((s) => s.state === "error"), false);
+  }
+
+  // 4. Both mirror and GitHub fail -> surfaces structured error.
+  {
+    const autoUpdater = new FakeAutoUpdater();
+    autoUpdater.setFeedURL = (val) => { autoUpdater.feed = val; };
+    autoUpdater.checkForUpdates = async () => {
+      throw new Error(`failed on ${autoUpdater.feed?.provider}`);
+    };
+    const updater = createDesktopUpdater({
+      autoUpdater,
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      currentVersion: "26.12.391",
+      automatic: false,
+      env: {}
+    });
+    await assert.rejects(() => updater.perform("check"), /failed on github/);
+    assert.equal(updater.snapshot().state, "error");
+    assert.match(updater.snapshot().message, /failed on github/);
+  }
 });

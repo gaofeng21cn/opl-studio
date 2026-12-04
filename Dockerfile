@@ -26,6 +26,7 @@ RUN tar -xzf /tmp/opl-framework-artifact/one-person-lab-framework-*.tar.gz --str
   && npm cache clean --force
 
 FROM ${NODE_IMAGE} AS codex-builder
+ARG TARGETARCH
 ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
 ARG OPL_CODEX_PLATFORM_VERSION
@@ -40,7 +41,11 @@ RUN --mount=type=bind,target=/mnt/build-context \
     && tar -xzf /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz --strip-components=1 -C /opt/codex/lib/node_modules/@openai/codex-linux-arm64 \
     && node -e 'const fs=require("fs");const p="/opt/codex/lib/node_modules/@openai/codex-linux-arm64/package.json";const x=JSON.parse(fs.readFileSync(p));if(x.name!=="@openai/codex"||x.version!==process.argv[1]||x.os?.[0]!=="linux"||x.cpu?.[0]!=="arm64")throw new Error("Unexpected Codex ARM64 package identity")' "${OPL_CODEX_PLATFORM_VERSION}"; \
   else \
-    npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" "@openai/codex-linux-arm64@npm:@openai/codex@${OPL_CODEX_PACKAGE_VERSION}-linux-arm64"; \
+    if [ "${TARGETARCH}" = "amd64" ]; then \
+      npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" "@openai/codex-linux-x64@npm:@openai/codex@${OPL_CODEX_PACKAGE_VERSION}-linux-x64"; \
+    else \
+      npm install --global --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" "@openai/codex-linux-arm64@npm:@openai/codex@${OPL_CODEX_PACKAGE_VERSION}-linux-arm64"; \
+    fi; \
   fi \
   && /opt/codex/bin/codex --version
 RUN npm cache clean --force
