@@ -188,7 +188,9 @@ test('Windows and Linux updater metadata is written inside the native resources 
         appId: 'cn.onepersonlab.opl', productName: 'One Person Lab', publish: { provider: 'github', owner: 'gaofeng21cn', repo: 'one-person-lab-app' }
       } });
       assert.equal(output, path.join(root, platform, 'resources', 'app-update.yml'));
-      assert.match(fs.readFileSync(output, 'utf8'), /repo: one-person-lab-app/);
+      const text = fs.readFileSync(output, 'utf8');
+      assert.match(text, /repo: one-person-lab-app/);
+      assert.match(text, /updaterCacheDirName: One Person Lab/);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -203,6 +205,7 @@ test('Stable Linux metadata binds the existing DEB namespace and exact bytes', (
     finalizeStableMetadata({ outputRoot: root, plan });
     const metadata = parse(fs.readFileSync(path.join(root, 'latest-linux.yml'), 'utf8'));
     assert.equal(metadata.version, env.OPL_UPDATER_VERSION);
+    assert.match(metadata.oplShellFingerprint, /^sha256:[0-9a-f]{64}$/);
     assert.equal(metadata.path, name);
     assert.equal(metadata.sha512, crypto.createHash('sha512').update(bytes).digest('base64'));
     assert.deepEqual(metadata.files, [{ url: name, sha512: metadata.sha512, size: bytes.length }]);

@@ -13,7 +13,24 @@ body {
   font-family: var(--dsw-font-family);
 }
 
-html[data-platform="darwin"] body { background: transparent; }
+html[data-platform="darwin"] body {
+  background: transparent;
+  --dsw-specific-sidebar-wash-top: transparent;
+  --dsw-specific-sidebar-wash-top-clear: transparent;
+  --dsw-specific-sidebar-wash-bottom: transparent;
+  --dsw-specific-sidebar-wash-bottom-clear: transparent;
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 32%, transparent);
+}
+
+html[data-platform="darwin"] body[data-ds-dark-theme] {
+  --dsw-specific-sidebar-wash-top: transparent;
+  --dsw-specific-sidebar-wash-bottom: transparent;
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 38%, transparent);
+}
+
+html[data-platform="darwin"] .opl-studio-dsh-root [class*="logoRow"]:not(:has(button[data-sidebar-toggle])) {
+  display: none;
+}
 
 .opl-studio-dsh-root {
   width: 100%;
@@ -1110,6 +1127,14 @@ select {
   align-items: center;
   gap: 8px;
   max-width: calc(100% - 88px);
+}
+.opl-shell-status-actions:empty {
+  display: none;
+}
+.opl-shell-status-actions:not([data-primary-view="conversation"]) {
+  top: auto;
+  bottom: 16px;
+  right: 16px;
 }
 .opl-shell-status-actions[data-inspector-open] { right: calc(clamp(340px, 29vw, 420px) + 28px); }
 .opl-shell-package-activity { min-width: 0; }

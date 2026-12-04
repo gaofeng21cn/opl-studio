@@ -85,6 +85,24 @@ function intentKey(intent: OplFlowHostNavigationIntent): string {
   ].join("|");
 }
 
+function formatOplFlowHostError(rawError: string, zh: boolean): { summary: string; details?: string } {
+  const technical = /(?:Traceback \(most recent call last\)|ModuleNotFoundError:|ImportError:|File "\/Users\/|# noqa)/.test(rawError);
+  if (!technical) return { summary: rawError };
+  const redacted = rawError
+    .replace(/\/Users\/[^/\s"']+/g, "~")
+    .replace(/\s*#\s*noqa[^\n]*/g, "")
+    .trim();
+  const missingDep = /ModuleNotFoundError:|No module named/.test(rawError);
+  const summary = missingDep
+    ? (zh
+        ? "OPL Flow 运行环境缺少必需组件，请点击右侧「重新加载」重试，或在「软件中心」检查更新。"
+        : "OPL Flow is missing a required runtime module. Reload or check updates in Software Center.")
+    : (zh
+        ? "OPL Flow 总控服务未能完成读取，请重新加载或在「软件中心」检查运行状态。"
+        : "OPL Flow failed to load. Reload or inspect its runtime state in Software Center.");
+  return { summary, details: redacted };
+}
+
 export function OplFlowWorkbenchInner({ shell, bridge: explicitBridge }: OplFlowWorkbenchPanelProps) {
   const snapshot = useOplStudioShellSnapshot(shell as OplStudioShellService);
   const zh = snapshot.locale === "zh";
@@ -286,18 +304,29 @@ export function OplFlowWorkbenchInner({ shell, bridge: explicitBridge }: OplFlow
       data-testid="opl-flow-workbench"
       aria-label={zh ? "OPL Flow 总控工作台" : "OPL Flow Control Tower"}
     >
-      {error ? (
-        <div className="opl-flow-host-state" role="alert" data-testid="opl-flow-host-error">
-          <p>{error}</p>
-          <Button
-            variant="outline"
-            type="button"
-            onClick={() => setReloadCount((count) => count + 1)}
-          >
-            {zh ? "重新加载" : "Reload"}
-          </Button>
-        </div>
-      ) : null}
+      {error ? (() => {
+        const formattedError = formatOplFlowHostError(error, zh);
+        return (
+          <div className="opl-flow-host-state" role="alert" data-testid="opl-flow-host-error">
+            <div className="opl-flow-host-state-copy">
+              <p>{formattedError.summary}</p>
+              {formattedError.details ? (
+                <details className="opl-flow-host-details">
+                  <summary>{zh ? "查看诊断摘要" : "Diagnostic details"}</summary>
+                  <pre>{formattedError.details}</pre>
+                </details>
+              ) : null}
+            </div>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setReloadCount((count) => count + 1)}
+            >
+              {zh ? "重新加载" : "Reload"}
+            </Button>
+          </div>
+        );
+      })() : null}
       {!error && (loading || !ready) ? (
         <p className="opl-flow-host-loading" role="status" data-testid="opl-flow-host-loading">
           {zh ? "正在加载 OPL Flow 规范决策看板…" : "Loading canonical OPL Flow decision dashboard…"}

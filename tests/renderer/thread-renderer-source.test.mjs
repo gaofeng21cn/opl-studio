@@ -1105,7 +1105,7 @@ test("composer places dynamic OPL standard agents before Skills and keeps other 
 
 test("capability surfaces project dynamic OPL packages and dependency checks", () => {
   assert.match(app, /id: "opl-modules"/);
-  assert.match(app, /model\.packageLifecycle\s*\.filter\(\(item\) => item\.appEnabled && item\.official && item\.packageId !== "missing_bridge"\)/s);
+  assert.match(app, /model\.packageLifecycle\s*\.filter\(\(item\) => item\.appEnabled && \(item\.official \|\| item\.managementScope === "opl_packages"\) && item\.packageId !== "missing_bridge"\)/s);
   assert.match(app, /model\.packageLifecycle\.filter\(\(owner\) => owner\.appEnabled\)\.flatMap\(\(owner\) => owner\.dependencies\.map/);
   assert.match(app, /group\.id === "opl-modules" \|\| normalizedCapabilityQuery/);
   assert.doesNotMatch(app, /item\.packageId\.startsWith\("opl-"\)/);

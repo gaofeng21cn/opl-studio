@@ -125,11 +125,32 @@ One DSH/Cordis Application Host, one DSH-derived React renderer, and one
 against a clean committed Studio `HEAD` (`OPL_APP_REPO_ROOT` selects the App
 checkout). Candidate artifacts do not prove release readiness or adoption.
 
-## Runtime Independence
+## Runtime Independence And Dual-Backend Execution Routing
 
-Studio runs solely on Codex App Server (`codex app-server --stdio` via
-`opl-codex-native`, resolving `OPL_CODEX_BIN` or exact external Codex). `pi`
-and `hermes` remain reserved disabled identifiers in
+Studio supports both **Codex App Server** (`codex app-server --stdio` via
+`opl-codex-native`, resolving `OPL_CODEX_BIN` or exact external Codex) and
+**Antigravity CLI** (`agy acp --stdio` via `opl-agy-native`, resolving
+`OPL_AGY_BIN`, App-managed runtime, `/Applications/Antigravity.app/Contents/Resources/app/bin/agy`,
+`~/.local/bin/agy`, or Homebrew) behind `OplExecutionRouter` inside
+`opl-host-core`:
+
+- **Model-family transparent routing:** Selecting GPT models (`gpt-*`) routes to
+  `opl-codex-native`; selecting Gemini models (`gemini-*`, led by OPL Gateway's
+  `gemini-4-neon` defaulting to `xhigh` reasoning effort) routes to
+  `opl-agy-native`. No backend selector is exposed in ordinary UI.
+- **Unified capability & MCP injection:** `opl-host-core` builds a shared
+  `HostMcpTopology` (`opl_studio_dsh` loopback HTTP MCP, `sharedAppsMcp`,
+  `dsh_cua` computer-use MCP, plus enabled OPL Package MCP servers) and compiles
+  it into both Codex `-c mcp_servers.*` overrides and AGY ACP `session/new` /
+  `--settings` payloads alongside enabled Package `skillDirs`, standard Agent
+  routing snapshots, and mirrored user instructions (`--gemini-dir`).
+- **Single-store thread continuity:** Neither `opl-studio` nor `OplExecutionRouter`
+  creates a second SQLite conversation database. Native threads stay with their
+  canonical CLI owners (`codex` or `agy`), while mid-conversation cross-family
+  model switches use a lightweight companion-thread handoff index (`thread-handoff-index.json`)
+  that injects bounded context summaries without copying transcript storage.
+
+`pi` and `hermes` remain reserved disabled identifiers in
 `contracts/opl-studio-profile.json` with zero runtime dependencies or fallback
 routes. No retired shell runtime (AionUI/AionCore), database, or migration store
 is loaded or imported.

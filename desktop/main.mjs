@@ -51,7 +51,7 @@ if (stableIdentity) {
   });
   app.on("second-instance", (_event, argv, _directory, additionalData) => {
     deepLinks.acceptSecondInstance(argv, additionalData);
-    if (!mainWindow && app.isReady()) createWindow();
+    if ((!mainWindow || mainWindow.isDestroyed()) && app.isReady()) createWindow();
     mainWindow?.show();
     mainWindow?.focus();
   });
@@ -75,7 +75,37 @@ let installingUpdate = false;
 let quittingApplication = false;
 let updaterQualificationEnabled = false;
 let updaterQualificationAutomatic = false;
+let workbenchEmbedTargets = new Map();
+const configuredEmbedHeaderSessions = new WeakSet();
 const appProcessInstanceId = randomUUID();
+
+async function refreshWorkbenchEmbedTargets(core = hostCore) {
+  if (!core) return;
+  try {
+    const targets = await core.invoke("readWorkbenchEmbedTargets", {});
+    const next = new Map();
+    if (Array.isArray(targets)) {
+      for (const entry of targets) {
+        if (typeof entry?.origin === "string" && typeof entry?.embedSecret === "string" && entry.embedSecret) {
+          next.set(entry.origin, entry.embedSecret);
+        }
+      }
+    }
+    workbenchEmbedTargets = next;
+  } catch {
+    // Host may not expose workbench embed targets during shutdown or legacy boot.
+  }
+}
+
+function isAllowedExternalOrWorkbenchUrl(rawUrl) {
+  if (/^https:\/\//.test(rawUrl)) return true;
+  if (!/^http:\/\/127\.0\.0\.1:\d+(?:\/|$)/.test(rawUrl)) return false;
+  try {
+    return workbenchEmbedTargets.has(new URL(rawUrl).origin);
+  } catch {
+    return false;
+  }
+}
 // Ephemeral presentation snapshot, replayed before Host readiness. No installed truth.
 let desktopSetupSnapshot = null;
 function reportDesktopSetup(progress) {
@@ -142,7 +172,7 @@ function createWindow() {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 16, y: 18 },
       vibrancy: "sidebar",
-      visualEffectState: "active",
+      visualEffectState: "followWindow",
       backgroundColor: "#00000000"
     } : {}),
     webPreferences: {
@@ -182,11 +212,33 @@ function createWindow() {
     }
   };
   window.once("ready-to-show", () => { void showMainWindow(); });
+  if (!configuredEmbedHeaderSessions.has(window.webContents.session)) {
+    configuredEmbedHeaderSessions.add(window.webContents.session);
+    window.webContents.session.webRequest.onBeforeSendHeaders(
+      { urls: ["http://127.0.0.1:*/*", "ws://127.0.0.1:*/*"] },
+      (details, callback) => {
+        const requestHeaders = { ...details.requestHeaders };
+        delete requestHeaders["x-opl-workbench-embed"];
+        if (
+          mainWindow
+          && !mainWindow.isDestroyed()
+          && details.webContentsId === mainWindow.webContents.id
+          && trustedRendererUrl(mainWindow.webContents.mainFrame.url)
+        ) {
+          try {
+            const secret = workbenchEmbedTargets.get(new URL(details.url).origin);
+            if (secret) requestHeaders["x-opl-workbench-embed"] = secret;
+          } catch {}
+        }
+        callback({ requestHeaders });
+      }
+    );
+  }
   window.webContents.on("will-navigate", (event, url) => {
     if (!trustedRendererUrl(url)) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//.test(url)) void shell.openExternal(url);
+    if (isAllowedExternalOrWorkbenchUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
   window.on("close", (event) => {
@@ -272,6 +324,8 @@ async function createDesktopHost(appLogDirectory) {
     isPackaged: app.isPackaged,
     updateConfigAvailable,
     currentVersion: app.getVersion(),
+    currentReleaseVersion: packageMetadata.oplReleaseVersion,
+    currentShellFingerprint: packageMetadata.oplShellFingerprint,
     buildKind: buildIdentity.OPLBuildKind,
     localBuildId: buildIdentity.OPLLocalBuildID,
     automatic: !updaterQualificationEnabled || updaterQualificationAutomatic,
@@ -595,7 +649,7 @@ app.whenReady().then(async () => {
     ? packagedPreviewPlan(process.resourcesPath, app.isPackaged) : null;
   if (previewPlan) {
     terminalPreviewBridge = true;
-    const progress = new BrowserWindow({ width:620,height:300,webPreferences:{ sandbox:true,nodeIntegration:false,contextIsolation:true } });
+    const progress = new BrowserWindow({ width:620,height:300,resizable:false,...(process.platform === "darwin" ? { titleBarStyle:"hiddenInset" } : {}),webPreferences:{ sandbox:true,nodeIntegration:false,contextIsolation:true } });
     await progress.loadFile(path.join(desktopRoot,"migration.html"));
     try {
       await runPreviewHandoff({ app,plan:previewPlan });
@@ -624,7 +678,6 @@ app.whenReady().then(async () => {
       || event.senderFrame !== owner.webContents.mainFrame || !trustedRendererUrl(event.senderFrame.url)) return;
     if (source === "light" || source === "dark" || source === "system") nativeTheme.themeSource = source;
   });
-  createWindow();
   ipcMain.handle("opl:invoke", async (event, request) => {
     if (quittingApplication) throw new Error("Application is closing");
     if (!trustedRendererUrl(event.senderFrame.url)) {
@@ -663,9 +716,13 @@ app.whenReady().then(async () => {
     const activeHost = await desktopHost(appLogDirectory, { retry });
     if (retry) return { status: "ready" };
     const result = await activeHost.core.invoke(request?.method, request?.payload ?? {});
+    if (["readTeamBots", "executeTeamBot", "readSuperagent", "executeSuperagent"].includes(request?.method)) {
+      await refreshWorkbenchEmbedTargets(activeHost.core);
+    }
     if (request?.method === "readInitialize") void activeHost.core.applyOfficialProfileWhenReady?.(result);
     return result;
   });
+  createWindow();
   void desktopHost(appLogDirectory).then(async (activeHost) => {
     if (importedHandoff) {
       // Read real owners after storage import; failure keeps the source and backup.

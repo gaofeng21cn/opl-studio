@@ -203,6 +203,7 @@ export function deriveWorkbenchModelFromState(state: unknown, fallback: Workbenc
 
   const starters = deriveWorkbenchStarters({
     starters: fallback.starters,
+    packageLifecycle,
     moduleItems,
     taskDrilldowns,
     actionMap,

@@ -298,6 +298,7 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
     useWorkspaceAccess={useStudioWorkspaceAccess}
     useContextMenu={menus.useContextMenu}
     useContextMenuTarget={menus.useContextMenuTarget}
+    useContextMenuOpener={menus.useContextMenuOpener}
     openSessionMenu={menus.openSessionMenu}
     openWorkspaceMenu={menus.openWorkspaceMenu}
     useWorkspaceActionRequest={menus.useWorkspaceActionRequest}
@@ -370,6 +371,7 @@ function RecentSessionsSection({ list, current, locale, open, menus, renderFacto
         useSessionAccess={useStudioSessionAccess}
         useContextMenu={menus.useContextMenu}
         useContextMenuTarget={menus.useContextMenuTarget}
+        useContextMenuOpener={menus.useContextMenuOpener}
         openSessionMenu={menus.openSessionMenu}
         renderSlot={() => null}
         renderFactorySlot={renderFactorySlot}

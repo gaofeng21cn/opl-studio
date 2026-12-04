@@ -35,6 +35,46 @@ html[data-opl-host="desktop"] .opl-flow-host-shell {
 }
 
 .opl-flow-host-state {
+  align-items: flex-start;
   color: var(--dsw-alias-state-error-primary);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.opl-flow-host-state-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.opl-flow-host-state-copy > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.opl-flow-host-state > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.opl-flow-host-details summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxs-12-font-size);
+}
+
+.opl-flow-host-details pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

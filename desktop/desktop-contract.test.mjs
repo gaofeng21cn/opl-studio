@@ -38,7 +38,7 @@ test("desktop readiness reports the exact running package version", () => {
 });
 
 test("macOS desktop exposes the official DSH platform and sidebar material", () => {
-  assert.match(main, /titleBarStyle: "hiddenInset"[\s\S]+trafficLightPosition: \{ x: 16, y: 18 \}[\s\S]+vibrancy: "sidebar"[\s\S]+visualEffectState: "active"[\s\S]+backgroundColor: "#00000000"/);
+  assert.match(main, /titleBarStyle: "hiddenInset"[\s\S]+trafficLightPosition: \{ x: 16, y: 18 \}[\s\S]+vibrancy: "sidebar"[\s\S]+visualEffectState: "followWindow"[\s\S]+backgroundColor: "#00000000"/);
   assert.match(main, /window\.setVibrancy\(null\)[\s\S]+window\.setBackgroundColor\(chromeFallbackFill\(\)\)[\s\S]+window\.on\("show", applyBackdrop\)/);
   assert.match(main, /ipcMain\.on\("opl:native-theme-source"[\s\S]+event\.senderFrame !== owner\.webContents\.mainFrame[\s\S]+!trustedRendererUrl\(event\.senderFrame\.url\)[\s\S]+source === "system"\) nativeTheme\.themeSource = source/);
   assert.match(preload, /document\.documentElement\.dataset\.platform = process\.platform/);

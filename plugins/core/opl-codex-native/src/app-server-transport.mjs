@@ -48,7 +48,7 @@ export class CodexAppServerTransport extends EventEmitter {
     const cwd = options.cwd ?? env.OPL_STUDIO_CODEX_CWD ?? process.cwd();
     const host = options.host ?? os.hostname();
     const clientVersion = options.clientVersion ?? env.OPL_APP_VERSION ?? "unknown";
-    const requestTimeoutMs = options.requestTimeoutMs ?? 45_000;
+    const requestTimeoutMs = options.requestTimeoutMs ?? 60_000;
     const turnTimeoutMs = options.turnTimeoutMs ?? 300_000;
     this.command = command;
     this.args = args;
@@ -270,7 +270,7 @@ export class CodexAppServerTransport extends EventEmitter {
         requestAttestation: false,
         extensions: MCP_APP_EXTENSION
       }
-    }, 30_000, { skipStart: true });
+    }, 60_000, { skipStart: true });
   }
 
   async stop() {

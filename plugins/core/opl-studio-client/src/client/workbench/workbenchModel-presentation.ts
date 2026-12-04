@@ -68,7 +68,14 @@ function actionStatus(action: WorkbenchActionRef): ActionReceiptSummary["status"
   return action.payloadFields.length ? "payload_required" : "preview";
 }
 
-const starterPreviewRouteIds: Record<WorkbenchStarter["id"], string[]> = {
+const defaultStarterPreviewRouteIds = [
+  "workspace_ensure",
+  "task_action_receipt_preview",
+  "task_export_bundle_preview",
+  "settings_sync_capabilities"
+];
+
+const starterPreviewRouteIds: Record<string, string[]> = {
   // Source-marker contract: live starter actions are preview_route_not_domain_execution.
   mas: ["task_action_receipt_preview", "task_export_bundle_preview", "settings_sync_capabilities"],
   mag: ["task_export_bundle_preview", "task_action_receipt_preview", "settings_sync_capabilities"],
@@ -83,19 +90,20 @@ function firstPreviewAction(actions: WorkbenchActionRef[]): WorkbenchActionRef |
 }
 
 function moduleKey(value: string): WorkbenchStarter["id"] | null {
-  const key = value.toLowerCase();
-  if (key.includes("medautoscience") || key.includes("med auto science")) return "mas";
-  if (key.includes("medautogrant") || key.includes("med auto grant")) return "mag";
-  if (key.includes("redcube") || key.includes("redcube ai")) return "rca";
-  if (key.includes("oplbookforge") || key.includes("opl book forge") || key.includes("bookforge")) return "bookforge";
-  return null;
+  const key = value.toLowerCase().trim();
+  if (key.includes("medautoscience") || key.includes("med auto science") || /\bmas\b/.test(key)) return "mas";
+  if (key.includes("medautogrant") || key.includes("med auto grant") || /\bmag\b/.test(key)) return "mag";
+  if (key.includes("redcube") || key.includes("redcube ai") || /\brca\b/.test(key)) return "rca";
+  if (key.includes("oplbookforge") || key.includes("opl book forge") || key.includes("bookforge") || /\bobf\b/.test(key)) return "bookforge";
+  const token = key.split(/\s+/)[0];
+  return token && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(token) ? token : null;
 }
 
 function starterPreviewAction(starter: WorkbenchStarter, actions: WorkbenchActionRef[]): WorkbenchActionRef | undefined {
   const exactIds = [`starter.${starter.id}`, `starter_${starter.id}`, `${starter.id}_starter`];
   const dedicated = actions.find((action) => action.dryRunSupported && exactIds.some((id) => action.id.includes(id)));
   if (dedicated) return dedicated;
-  const routeIds = starterPreviewRouteIds[starter.id];
+  const routeIds = starterPreviewRouteIds[starter.id] ?? defaultStarterPreviewRouteIds;
   return routeIds.map((id) => actions.find((action) => action.id === id && action.dryRunSupported)).find(Boolean);
 }
 

@@ -1,4 +1,5 @@
 import type {
+  AgentPackageLifecycleRef,
   WorkbenchActionRef,
   WorkbenchStarter
 } from "./workbenchModel-contracts";
@@ -19,19 +20,74 @@ import {
 
 export type WorkbenchStartersInput = {
   starters: WorkbenchStarter[];
+  packageLifecycle?: AgentPackageLifecycleRef[];
   moduleItems: Record<string, unknown>[];
   taskDrilldowns: Record<string, unknown>[];
   actionMap: Map<string, WorkbenchActionRef>;
   contextActions: WorkbenchActionRef[];
 };
 
+const legacyStarterIdAliases: Readonly<Record<string, string>> = {
+  obf: "bookforge"
+};
+
+function dynamicAgentStarters(
+  existing: WorkbenchStarter[],
+  packageLifecycle: AgentPackageLifecycleRef[]
+): WorkbenchStarter[] {
+  const coveredIds = new Set<string>(existing.map((starter) => starter.id));
+  const coveredSkills = new Set<string>(existing.map((starter) => starter.requiredSkill));
+  const generated: WorkbenchStarter[] = [];
+
+  for (const pkg of packageLifecycle) {
+    if (
+      pkg.packageRole !== "standard_agent"
+      || !pkg.appEnabled
+      || !(pkg.official || pkg.managementScope === "opl_packages")
+    ) {
+      continue;
+    }
+    const normalizedId = legacyStarterIdAliases[pkg.packageId] ?? pkg.packageId;
+    const primarySkill = pkg.requiredSkillIds[0] ?? pkg.packageId;
+    if (coveredIds.has(normalizedId) || coveredSkills.has(primarySkill)) {
+      continue;
+    }
+    coveredIds.add(normalizedId);
+    coveredSkills.add(primarySkill);
+    const displayTitle = pkg.displayNameI18n.en ?? pkg.label ?? pkg.packageId;
+    const defaultPrompt = pkg.defaultPrompts?.[0] ?? "";
+    generated.push({
+      id: normalizedId,
+      purpose: pkg.packageId,
+      title: displayTitle,
+      requiredSkill: primarySkill,
+      module: displayTitle,
+      intent: pkg.sessionRoutingSummaryI18n.en ?? pkg.description ?? `${displayTitle} starter request.`,
+      fields: [
+        {
+          name: "goal",
+          label: "Goal",
+          input: "textarea",
+          value: defaultPrompt
+        }
+      ],
+      available: Boolean(pkg.readiness.selectable),
+      status: pkg.readiness.selectable ? "preview" : "unavailable",
+      sourceRef: pkg.sourceRef
+    });
+  }
+  return generated;
+}
+
 export function deriveWorkbenchStarters({
   starters,
+  packageLifecycle = [],
   moduleItems,
   taskDrilldowns,
   actionMap,
   contextActions
 }: WorkbenchStartersInput): WorkbenchStarter[] {
+  const combinedStarters = [...starters, ...dynamicAgentStarters(starters, packageLifecycle)];
   const moduleAvailability = new Map<WorkbenchStarter["id"], { status: string; sourceRef: string }>();
   const moduleRecords = new Map<WorkbenchStarter["id"], Record<string, unknown>>();
   for (const item of moduleItems) {
@@ -60,7 +116,7 @@ export function deriveWorkbenchStarters({
     }
   }
 
-  return starters.map((starter): WorkbenchStarter => {
+  return combinedStarters.map((starter): WorkbenchStarter => {
     const availability = moduleAvailability.get(starter.id);
     const moduleRecord = moduleRecords.get(starter.id) ?? null;
     const task = starterTasks.get(starter.id) ?? null;
@@ -72,7 +128,7 @@ export function deriveWorkbenchStarters({
     );
     const starterAction = [taskAction, exportAction, starterPreviewAction(starter, contextActions)]
       .find((action): action is WorkbenchActionRef => Boolean(action?.dryRunSupported));
-    const routeStatus = starterAction ? actionStatus(starterAction) : "unavailable";
+    const routeStatus = starterAction ? actionStatus(starterAction) : (starter.status ?? "unavailable");
     const taskArtifact = asRecord(task?.artifact_or_blocker);
     const taskActionReceipt = asRecord(task?.action_receipt);
     const starterTitle = asString(task?.title)
@@ -84,7 +140,7 @@ export function deriveWorkbenchStarters({
       module: asString(moduleRecord?.label) ?? starter.module,
       intent: compactText(task?.next_visible_step, asString(moduleRecord?.description) ?? starter.intent),
       fields: buildStarterFields(starter, starterAction, task, moduleRecord),
-      available: Boolean(starterAction?.dryRunSupported),
+      available: Boolean(starterAction?.dryRunSupported) || Boolean(starter.available),
       status: routeStatus,
       sourceRef: asString(taskActionReceipt?.preview_ref)
         ?? asString(taskArtifact?.current_ref)

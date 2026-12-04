@@ -439,6 +439,21 @@ export function MaterialsSpacePanel({
         </div>
       ) : null}
 
+      {catalogStatus === "ready" && (catalog?.projects.length ?? 0) === 0 && !projectSearch.trim() ? (
+        <div className="materials-shell is-empty">
+          <div className="materials-empty-stage" role="status">
+            <FolderKanban aria-hidden="true" size={28} />
+            <strong>{copy.noAgents}</strong>
+            <p>{copy.noAgentsHint}</p>
+            {onStartConversation ? (
+              <button type="button" className="materials-btn" onClick={() => onStartConversation("")}>
+                <MessageSquarePlus aria-hidden="true" size={14} />
+                <span>{zh ? "前往对话开始任务" : "Start a task in Chat"}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
       <div className="materials-shell">
         <aside className="materials-projects-rail" aria-label={zh ? "智能体与项目目录" : "Agents and project workspaces"}>
           <label className="materials-search-box">
@@ -845,6 +860,7 @@ export function MaterialsSpacePanel({
           )}
         </section>
       </div>
+      )}
     </section>
   );
 }

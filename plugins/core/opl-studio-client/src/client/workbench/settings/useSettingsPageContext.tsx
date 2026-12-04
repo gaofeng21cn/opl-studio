@@ -171,6 +171,19 @@ export function useSettingsPageContext({
     ? resolvedReasoning
     : projection?.codex.reasoningEffort ?? resolvedReasoning;
 
+  const autoCheckedOverviewRef = useRef(false);
+  useEffect(() => {
+    if (selectedDestination !== "overview") {
+      autoCheckedOverviewRef.current = false;
+      return;
+    }
+    if (autoCheckedOverviewRef.current || initializationStatus === "loading") return;
+    if (startupCheck.status === "unknown") {
+      autoCheckedOverviewRef.current = true;
+      onRefreshInitialization();
+    }
+  }, [initializationStatus, onRefreshInitialization, selectedDestination, startupCheck.status]);
+
   useEffect(() => {
     if (["capabilities", "resources"].includes(selectedDestination) && capabilityStatus === "idle") onRefreshCapabilities();
   }, [capabilityStatus, onRefreshCapabilities, selectedDestination]);
@@ -201,7 +214,7 @@ export function useSettingsPageContext({
     }
   }
   if (projection?.workspace.writable === false || projection?.workspace.exists === false) issues.push({ id: "workspace", title: zh ? "工作目录无法写入" : "Working directory is not writable", detail: zh ? "选择可访问的目录以保存新项目。" : "Choose an accessible folder for new projects.", destination: "workspace" });
-  const issueList = <div className="settings-issue-list">{issues.length ? issues.map(issue => <div className="settings-issue" key={issue.id}><AlertCircle size={16} aria-hidden="true" /><div><strong>{issue.title}</strong><p>{issue.detail}</p></div><button className="settings-inline-command" type="button" onClick={() => navigate(issue.destination)}>{copy[issue.destination]}</button></div>) : <p className="settings-inline-note">{stateStatus === "ready" ? (startupCheck.status === "unknown" || startupCheck.status === "error" ? (zh ? "启动检查结果尚未确认，请在下方重新检查。" : "Startup checks are not confirmed; retry below.") : (zh ? "当前读取范围内没有发现需要处理的问题。" : "No issues found in the current readback.")) : (zh ? "正在确认状态…" : "Checking status…")}</p>}</div>;
+  const issueList = <div className="settings-issue-list">{issues.length ? issues.map(issue => <div className="settings-issue" key={issue.id}><AlertCircle size={16} aria-hidden="true" /><div><strong>{issue.title}</strong><p>{issue.detail}</p></div><button className="settings-inline-command" type="button" onClick={() => navigate(issue.destination)}>{copy[issue.destination]}</button></div>) : <p className="settings-inline-note">{stateStatus === "ready" ? (startupCheck.status === "checking" ? (zh ? "正在读取启动检查结果…" : "Checking startup status…") : startupCheck.status === "unknown" || startupCheck.status === "error" ? (zh ? "启动检查结果尚未确认，请在下方重新检查。" : "Startup checks are not confirmed; retry below.") : (zh ? "当前读取范围内没有发现需要处理的问题。" : "No issues found in the current readback.")) : (zh ? "正在确认状态…" : "Checking status…")}</p>}</div>;
 
   function settingValueLabel(key: SettingKey, value: WorkbenchSettings[SettingKey]): string {
     if (key === "modelAccess") return value === "__auto" ? (settings.locale === "zh" ? "自动" : "Auto") : modelLabel(value as string, settings.locale, modelOptions);

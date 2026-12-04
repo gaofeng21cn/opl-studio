@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdir, writeFile, symlink, readlink, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -17,6 +18,7 @@ export class CodexWorkbenchProfile {
     this.transport = codex.transport;
     this.home = path.join(options.dshHome, `opl-${kind}`);
     this.state = "stopped"; this.url = null; this.error = null;
+    this.embedSecret = null;
     this.child = null; this.starting = null; this.generation = 0;
     this.diagnostic = "";
     this.turns = new Map(); this.threads = new Set(); this.toolRequests = new Set();
@@ -25,7 +27,12 @@ export class CodexWorkbenchProfile {
     this.engine = path.dirname(require.resolve("@gaofeng21cn/opl-codex-agents/package.json"));
   }
   read() { return { state: this.state, url: this.url, error: this.error, dataDirectory: this.home }; }
-  async prepare(defaultModel) {
+  embedTarget() {
+    if (this.state !== "running" || !this.url || !this.embedSecret) return null;
+    try { return { origin: new URL(this.url).origin, embedSecret: this.embedSecret }; }
+    catch { return null; }
+  }
+  async prepare(defaultModel, embedSecret) {
     const dir = path.join(this.home, "profiles/web");
     initProfile(dir, this.bundles);
     const manifest = readProfileManifest("OPL collaboration", dir);
@@ -41,7 +48,8 @@ export class CodexWorkbenchProfile {
     await writeFile(patch, JSON.stringify([
       { insert: [{ id: "opl-parent-transport", name: "@gaofeng21cn/opl-codex-agents/parent-transport", config: {
         codexEnvironmentStateDir: this.kind === "superagent" ? path.join(this.home, "state") : undefined,
-        parentHome: this.options.dshHome, bindingHome: this.kind === "superagent" ? this.home : this.options.dshHome, workspaceRoot: this.options.workspaceRoot, defaultModel } }] },
+        parentHome: this.options.dshHome, bindingHome: this.kind === "superagent" ? this.home : this.options.dshHome,
+        workspaceRoot: this.options.workspaceRoot, defaultModel, ...(embedSecret ? { embedSecret } : {}) } }] },
       { id: "session-persistence-jsonl", config: { root: this.kind === "superagent" ? path.join(this.home, "sessions") : path.join(this.options.dshHome, "opl/sessions") } },
       { id: "fs-sandbox", config: { cwd: this.options.workspaceRoot } },
       { id: "session-telemetry-otel", disabled: true },
@@ -82,12 +90,13 @@ export class CodexWorkbenchProfile {
   }
   async launch() {
     const generation = this.generation;
-    this.state = "starting"; this.error = null; this.diagnostic = "";
+    const embedSecret = randomBytes(32).toString("base64url");
+    this.state = "starting"; this.error = null; this.diagnostic = ""; this.embedSecret = embedSecret;
     try {
       const models = (await this.transport.listModels()).data ?? [];
       const model = models.find(item => item.isDefault) ?? models[0];
       if (!model) throw Error("Codex has no available models. Sign in or configure Codex in App settings.");
-      const patch = await this.prepare(model.id ?? model.model);
+      const patch = await this.prepare(model.id ?? model.model, embedSecret);
       if (generation !== this.generation) return this.read();
       const child = spawn(process.execPath, [this.cli, "--profile", "web", "--patch", patch, "--host", "127.0.0.1", "--port", "0", "--no-open"], {
         cwd: this.home, env: { ...(this.options.env ?? process.env), DSH_HOME: this.home, ELECTRON_RUN_AS_NODE: "1" }, stdio: ["ignore", "pipe", "pipe", "ipc"]
@@ -103,7 +112,7 @@ export class CodexWorkbenchProfile {
       child.once("exit", () => {
         this.transport.off("serverRequest", onRequest);
         if (this.child === child) {
-          this.child = null; this.url = null;
+          this.child = null; this.url = null; this.embedSecret = null;
           void Promise.allSettled([...this.turns].map(([turnId, threadId]) => this.transport.request("turn/interrupt", { threadId, turnId })));
           this.turns.clear(); this.threads.clear(); this.toolRequests.clear();
           if (this.state === "running") { this.state = "error"; this.error = "Codex workbench stopped."; }
@@ -137,7 +146,7 @@ export class CodexWorkbenchProfile {
     throw Error("Use the official DSH workbench to manage sessions, presets and teamwork.");
   }
   async stop() {
-    this.generation++; this.state = "stopped"; this.url = null; this.error = null;
+    this.generation++; this.state = "stopped"; this.url = null; this.error = null; this.embedSecret = null;
     const child = this.child;
     await Promise.allSettled([...this.turns].map(([turnId, threadId]) => this.transport.request("turn/interrupt", { threadId, turnId })));
     if (child && child.exitCode === null) await new Promise(resolve => {
@@ -149,4 +158,3 @@ export class CodexWorkbenchProfile {
   }
   dispose() { return this.stop(); }
 }
-

@@ -11,7 +11,7 @@ import { VoiceInput } from "./VoiceInput";
 import { appendVoiceTranscript, voiceInputContextKey, type VoiceInputContext } from "../composition/voiceInputModel";
 import { DshScheduledTasksPanel } from "./plugins/WorkbenchServicesPanel";
 import { SettingsActionDialog } from "./settings/SettingsActionDialog";
-import { agentAvailabilityDetail } from "./settings/packages";
+import { agentAvailabilityDetail, localizedPackageDescription } from "./settings/packages";
 import { gatewayAccountErrorMessage } from "./settings/gatewayAccountMessages";
 import { actionReceiptView } from "./actionReceiptView";
 import {
@@ -450,7 +450,7 @@ export function App({
       || left.label.localeCompare(right.label)
     ))
     .map((agent) => {
-      const description = (settings.locale === "zh" ? agent.descriptionI18n.zh : agent.descriptionI18n.en) ?? agent.description;
+      const description = localizedPackageDescription(agent, settings.locale);
       const formalName = agent.displayNameI18n.en ?? agent.label;
       return {
         id: agent.packageId,
@@ -464,7 +464,7 @@ export function App({
       };
     }), [model.packageLifecycle, settings.locale]);
   const oplCapabilityOptions = useMemo<ComposerOplCapabilityOption[]>(() => model.packageLifecycle
-    .filter((item) => item.appEnabled && item.official && item.packageId !== "missing_bridge" && item.packageRole !== "standard_agent")
+    .filter((item) => item.appEnabled && (item.official || item.managementScope === "opl_packages") && item.packageId !== "missing_bridge" && item.packageRole !== "standard_agent")
     .flatMap((item) => {
       // A package owns one shortcut; its remaining required Skills stay available in the generic Skills group.
       const skill = item.requiredSkillIds
@@ -483,7 +483,7 @@ export function App({
     }), [capabilityCatalog.skills, model.packageLifecycle, settings.locale]);
   const oplModuleItems = useMemo(() => {
     const packageItems = model.packageLifecycle
-      .filter((item) => item.appEnabled && item.official && item.packageId !== "missing_bridge")
+      .filter((item) => item.appEnabled && (item.official || item.managementScope === "opl_packages") && item.packageId !== "missing_bridge")
       .map((item) => ({
         id: `package:${item.packageId}`,
         name: settings.locale === "zh" ? item.displayNameI18n.zh ?? item.label : item.displayNameI18n.en ?? item.label,
@@ -711,6 +711,15 @@ export function App({
     media.addEventListener("change", applyTheme);
     return () => media.removeEventListener("change", applyTheme);
   }, [settings.theme]);
+
+  if (typeof document !== "undefined") {
+    const nextLang = settings.locale === "zh" ? "zh-CN" : "en";
+    if (document.documentElement.lang !== nextLang) document.documentElement.lang = nextLang;
+  }
+
+  useEffect(() => {
+    document.documentElement.lang = settings.locale === "zh" ? "zh-CN" : "en";
+  }, [settings.locale]);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--dsh-content-font-size", `${settings.fontSize}px`);
@@ -1453,6 +1462,10 @@ export function App({
             setThreadDirectoryError(openError);
             return;
           }
+        } else if (active && active.data.length < 100) {
+          selectedThreadIdRef.current = undefined;
+          setCodexThreadId(undefined);
+          updateUiMetadata({ selectedThreadId: undefined });
         }
       }
       if (!mountedRef.current) return;
@@ -2863,7 +2876,7 @@ export function App({
         selection: null
       },
       ...model.packageLifecycle.filter((item) => (
-        item.appEnabled && item.packageRole === "standard_agent" && item.official
+        item.appEnabled && item.packageRole === "standard_agent" && (item.official || item.managementScope === "opl_packages")
           && (item.homeShortcuts.some(shortcut => Boolean(shortcut.route) && shortcut.visible)
             || !item.readiness.selectable)
       )).sort((left, right) => (

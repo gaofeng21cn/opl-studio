@@ -141,8 +141,8 @@ export type WorkbenchStarterField = {
 };
 
 export type WorkbenchStarter = {
-  id: "mas" | "mag" | "rca" | "bookforge";
-  purpose: "research" | "grant" | "presentation" | "book";
+  id: string;
+  purpose: string;
   title: string;
   requiredSkill: string;
   module: string;

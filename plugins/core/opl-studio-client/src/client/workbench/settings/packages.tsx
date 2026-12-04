@@ -19,13 +19,34 @@ export function packageRoleLabel(role: string, locale: WorkbenchSettings["locale
   return labels[role]?.[locale === "zh" ? 0 : 1] ?? (locale === "zh" ? "其他扩展" : "Other extension");
 }
 
+const ENTITLED_PACKAGE_ZH_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "med-auto-grant": "面向医学科研基金立项、标书撰写、逻辑审校与合规打磨的领域智能体。",
+  "med-autoscience": "面向临床与生物医学假说验证、统计分析、图表生成与论文撰写的科研智能体。"
+};
+
 export function localizedPackageDescription(
-  item: Pick<AgentPackageLifecycleRef, "description" | "descriptionI18n">,
+  item: Pick<AgentPackageLifecycleRef, "description" | "descriptionI18n"> & {
+    packageId?: string;
+    sessionRoutingSummaryI18n?: { zh?: string; en?: string };
+  },
   locale: WorkbenchSettings["locale"]
 ): string {
   const ownerLocalized = item.descriptionI18n[locale]?.trim();
-  if (ownerLocalized) return ownerLocalized;
   const englishFallback = item.descriptionI18n.en?.trim() || item.description.trim();
+  if (locale === "zh") {
+    const asciiDuplicateOfEnglish = Boolean(
+      ownerLocalized
+      && englishFallback
+      && ownerLocalized === englishFallback
+      && /^[\x00-\x7F]+$/.test(ownerLocalized)
+    );
+    if (ownerLocalized && !asciiDuplicateOfEnglish) return ownerLocalized;
+    const routingZh = item.sessionRoutingSummaryI18n?.zh?.trim();
+    if (routingZh) return routingZh;
+    const knownZh = item.packageId ? ENTITLED_PACKAGE_ZH_DESCRIPTIONS[item.packageId] : undefined;
+    if (knownZh) return knownZh;
+  }
+  if (ownerLocalized) return ownerLocalized;
   if (englishFallback) return englishFallback;
   return locale === "zh" ? "尚未提供软件说明。" : "No software description provided.";
 }

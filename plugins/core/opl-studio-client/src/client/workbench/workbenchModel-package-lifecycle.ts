@@ -530,11 +530,12 @@ function packageLifecycleItem(
   const packageRole = firstStringField(record, ["package_role"]) ?? "unknown";
   const provenance = readCatalogProvenance(record);
   const official = provenance.catalogOrigin === "opl";
+  const oplManaged = official || record.management_scope === "opl_packages";
   const roleGroup: AgentPackageLifecycleRef["roleGroup"] = packageRole === "standard_agent"
-    ? (official ? "agent" : "other")
+    ? (oplManaged ? "agent" : "other")
     : packageRole === "workflow_profile"
       ? "workflow"
-      : official
+      : oplManaged
         ? "supporting"
         : "other";
   const installed = asOptionalBoolean(record.installed ?? asRecord(record.installed_readiness)?.installed);
@@ -575,7 +576,7 @@ function packageLifecycleItem(
       ? { managementScope: record.management_scope } : {}),
     ...(record.deployment_target === "cloud" || record.deployment_target === "mobile" || record.deployment_target === "device" || record.deployment_target === "remote_service" || record.deployment_target === "unknown" || record.deployment_target === "local"
       ? { deploymentTarget: record.deployment_target } : {}),
-    ...(typeof record.icon_url === "string" ? { iconUrl: record.icon_url } : {}),
+    ...(firstStringField(record, ["icon_data_url", "icon_url"]) ? { iconUrl: firstStringField(record, ["icon_data_url", "icon_url"]) as string } : {}),
     ...(asRecord(record.miniapp_entry) && /^ui:\/\/[^#]+$/.test(String(asRecord(record.miniapp_entry)?.resource_uri)) ? { miniAppEntry: {
       resourceUri: String(asRecord(record.miniapp_entry)?.resource_uri),
       arguments: Object.fromEntries(Object.entries(asRecord(asRecord(record.miniapp_entry)?.arguments) ?? {}).filter(([key, value]) => ["package_id", "view_id"].includes(key) && typeof value === "string")) as Record<string, string>
@@ -601,6 +602,7 @@ function packageLifecycleItem(
     displayNameI18n: asLocalizedText(record.display_name_i18n),
     descriptionI18n: asLocalizedText(record.description_i18n),
     sessionRoutingSummaryI18n: asLocalizedText(record.session_routing_summary_i18n),
+    ...(asStringArray(record.default_prompts).length ? { defaultPrompts: asStringArray(record.default_prompts) } : {}),
     ...capabilityMetadata,
     dependencies,
     ...(requiredByPackageIds.length ? { requiredByPackageIds } : {}),

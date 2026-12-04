@@ -48,7 +48,7 @@ export function SuperagentPanel() {
         {state?.error && <p role="alert">{state.error}</p>}
         {state?.state !== "running" && <p>{zh ? "复用应用的默认模型与登录状态。启动后配置仓库专用账号、来源、授权策略和执行目录；配置与工单会在停止后保留。" : "Uses the app's default models and sign-in. Start the workbench to configure its repository account, Sources, Policy and execution directory. Settings and Tickets persist after stopping."}</p>}
         {state?.state === "running" && state.url && (local
-          ? <div className="opl-superagent-launch"><p>{zh ? "工单工作台首次打开需在新标签页完成一次本机授权验证，完成后即可直接使用。" : "The ticket workbench completes a one-time local authorization check in a new tab before use."}</p><a href={state.url} target="_blank" rel="noopener noreferrer">{zh ? "打开工作台" : "Open workbench"}</a></div>
+          ? <div className="opl-superagent-launch"><div className="opl-superagent-launch-bar"><p>{zh ? "工单工作台已就绪，可直接在下方操作或在新窗口打开。" : "The ticket workbench is ready inline below or in a separate browser tab."}</p><a href={state.url} target="_blank" rel="noopener noreferrer">{zh ? "打开工作台" : "Open workbench"}</a></div><iframe title={zh ? "Superagent 工单工作台" : "Superagent Workbench"} src={state.url} referrerPolicy="no-referrer" /></div>
           : <p>{zh ? "工作台监听当前运行主机的本地回环地址。请在该主机打开，或通过 SSH 转发工作台端口后访问。" : "The workbench listens on the host machine's loopback address. Open it there or forward its port over SSH."}<br /><a href={state.url} target="_blank" rel="noreferrer">{zh ? "本机工作台地址" : "Local workbench address"}</a></p>)}
       </section>
     </PluginErrorBoundary>

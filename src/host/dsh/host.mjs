@@ -18,6 +18,7 @@ import {
   readProfileOplOverrides
 } from "../../../packages/host-kit/profile-boot-recovery.mjs";
 import {
+  readActiveBundledPluginVersions,
   readDisabledOptionalPluginIds,
   readDisabledPluginPatches,
   reconcileUserExternalPluginsOnBoot
@@ -57,6 +58,7 @@ export async function bootOplStudioHost(options = {}, { web = false } = {}) {
     const dshProfile = loadProfile(profileName, profileName, installAnchor, dshHome);
     const resolution = await createRuntimeResolution({ installAnchor, profile: dshProfile, home: dshHome });
     const disabledAtBoot = readDisabledOptionalPluginIds(profileDir);
+    const activePluginVersions = readActiveBundledPluginVersions({ dshProfileDir: profileDir, dshInstallAnchor: installAnchor });
     const activeExternalPlugins = dshProfile.layers.map(layer => layer.packageName).filter(Boolean);
     const activeExternalPluginVersions = Object.fromEntries(dshProfile.layers.flatMap(({ packageName, packageDir }) => {
       try {
@@ -100,6 +102,7 @@ export async function bootOplStudioHost(options = {}, { web = false } = {}) {
           dshInstallAnchor: installAnchor,
           dshProfileDir: profileDir,
           dshDisabledAtBoot: disabledAtBoot,
+          dshActivePluginVersions: activePluginVersions,
           dshActiveExternalPlugins: activeExternalPlugins,
           dshActiveExternalPluginVersions: activeExternalPluginVersions,
           billionContextAdmitted: dshProfile.layers.some(layer => layer.packageName === "billion-context")

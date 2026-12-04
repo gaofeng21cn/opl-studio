@@ -1,7 +1,32 @@
+import { timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
 
 export const name = "opl-codex-parent-transport";
+export const EMBED_HEADER = "x-opl-workbench-embed";
 const CHANNEL = "opl-codex-parent.v1";
+
+function readHeader(headers, key) {
+  if (!headers) return undefined;
+  if (typeof headers.get === "function") return headers.get(key) ?? undefined;
+  const direct = headers[key] ?? headers[key.toLowerCase()];
+  return typeof direct === "string" ? direct : undefined;
+}
+
+function isLoopbackHostHeader(host) {
+  if (typeof host !== "string" || !host) return false;
+  try {
+    const hostname = new URL(`http://${host}`).hostname;
+    return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+function secretMatches(actual, expectedBytes) {
+  if (typeof actual !== "string" || !actual) return false;
+  const actualBytes = Buffer.from(actual, "utf8");
+  return actualBytes.byteLength === expectedBytes.byteLength && timingSafeEqual(actualBytes, expectedBytes);
+}
 
 /** A transport reference, never another Codex App Server or execution owner. */
 export class ParentTransport extends EventEmitter {
@@ -57,8 +82,39 @@ export function apply(ctx, config) {
   const transport = new ParentTransport(process, () => ctx.get("appExit")?.(0));
   ctx.provide("oplCodexNative", { transport });
   ctx.provide("oplCodexDefaultModel", config.defaultModel);
-  ctx.provide("oplStudioHostOptions", { dshHome: config.bindingHome ?? config.parentHome, workspaceRoot: config.workspaceRoot, codexEnvironmentStateDir: config.codexEnvironmentStateDir });
+  ctx.provide("oplStudioHostOptions", {
+    dshHome: config.bindingHome ?? config.parentHome,
+    workspaceRoot: config.workspaceRoot,
+    codexEnvironmentStateDir: config.codexEnvironmentStateDir
+  });
   ctx.effect(() => () => transport.dispose(), "parent-owned Codex transport reference");
+
+  if (typeof config?.embedSecret === "string" && config.embedSecret.length >= 16) {
+    const expectedBytes = Buffer.from(config.embedSecret, "utf8");
+    const isAuthorizedEmbed = (headers) =>
+      isLoopbackHostHeader(readHeader(headers, "host"))
+      && secretMatches(readHeader(headers, EMBED_HEADER), expectedBytes);
+
+    ctx.inject(["connection", "connection.authentication", "webServer"], (webCtx) => {
+      const embedPeer = webCtx.connection.createPeer({ principal: { kind: "owner" } });
+      webCtx.effect(() => webCtx.connection.authentication.register({
+        authenticate: (request) => isAuthorizedEmbed(request?.headers) ? embedPeer : undefined
+      }), "opl-parent-transport: desktop embed authentication");
+      webCtx.on(webCtx.webServer, "webserver/authorize", (request) => {
+        if (isAuthorizedEmbed(request?.headers)) return { kind: "allow", peer: embedPeer };
+        return undefined;
+      }, { prepend: true });
+      webCtx.on("webserver/request", async (request, _response, next) => {
+        if (request?.method === "GET" && isAuthorizedEmbed(request?.headers)) {
+          const parsed = new URL(request.url ?? "/", "http://127.0.0.1");
+          if (parsed.pathname === "/" && parsed.searchParams.has("token")) {
+            request.url = "/";
+          }
+        }
+        await next();
+      }, { prepend: true });
+    });
+  }
 }
 
 export { CHANNEL };

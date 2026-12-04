@@ -16,7 +16,15 @@ const updateAction = hostUpdateActions.find((intent) => intent.operation === "re
       ?? hostUpdateActions.find((intent) => intent.operation === "apply" && intent.availability === "ready")
       ?? hostUpdateActions.find((intent) => intent.operation === "check" && intent.availability === "ready");
 const unpackagedPreview = nativeAppUpdate?.reasonCode === "desktop_updater_requires_packaged_app";
-const appVersion = unpackagedPreview ? (zh ? "未发布" : "Unreleased") : nativeAppUpdate?.currentVersion ?? appUpdateComponent?.installedVersion ?? "--";
+const isLocalDevelopmentBuild = nativeAppUpdate?.buildKind === "local-development";
+const appVersion = unpackagedPreview
+      ? (zh ? "未发布" : "Unreleased")
+      : !isLocalDevelopmentBuild
+        && appUpdateComponent?.installedVersion
+        && nativeAppUpdate?.currentVersion
+        && appUpdateComponent.installedVersion !== nativeAppUpdate.currentVersion
+        ? `${appUpdateComponent.installedVersion} (${zh ? "构建 " : "build "}${nativeAppUpdate.currentVersion})`
+        : nativeAppUpdate?.currentVersion ?? appUpdateComponent?.installedVersion ?? "--";
 const updateChannel = appUpdateComponent?.channel
       ?? managedUpdate?.channel
       ?? projection?.localEnvironment.releaseChannel

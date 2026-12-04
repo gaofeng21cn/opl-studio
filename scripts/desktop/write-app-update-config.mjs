@@ -17,7 +17,12 @@ function requireGitHubProvider(config) {
     || (stable && config.productName !== "One Person Lab")) {
     throw new Error("Studio updater provider must remain the dedicated identity-bound GitHub feed");
   }
-  return { provider, owner, repo };
+  const updaterCacheDirName = typeof config?.updaterCacheDirName === "string" && config.updaterCacheDirName.trim()
+    ? config.updaterCacheDirName.trim()
+    : (typeof config?.productName === "string" && config.productName.trim()
+      ? config.productName.trim()
+      : (stable ? "One Person Lab" : "One Person Lab Preview"));
+  return { provider, owner, repo, updaterCacheDirName };
 }
 
 export function buildAppUpdateConfig(builderConfig) {
@@ -45,6 +50,12 @@ export function writeAppUpdateConfig({ appOutDir, builderConfig, platform = proc
     : path.join(appOutDir, "resources");
   fs.mkdirSync(resourcesDir, { recursive: true });
   const outputPath = path.join(resourcesDir, "app-update.yml");
+  if (fs.existsSync(outputPath)) {
+    const existingMatch = fs.readFileSync(outputPath, "utf8").match(/^updaterCacheDirName:\s*(.+?)\s*$/m);
+    if (existingMatch?.[1] && !builderConfig?.updaterCacheDirName) {
+      config.updaterCacheDirName = existingMatch[1].replace(/^['"]|['"]$/g, "");
+    }
+  }
   fs.writeFileSync(outputPath, `${Object.entries(config).map(([key, value]) => `${key}: ${value}`).join("\n")}\n`);
   return outputPath;
 }

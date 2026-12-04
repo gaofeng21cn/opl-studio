@@ -623,6 +623,16 @@ function readInstalledBundledVersion(packageName, { dshProfileDir, dshInstallAnc
   return { version: null, overridden: false };
 }
 
+export function readActiveBundledPluginVersions({ dshProfileDir, dshInstallAnchor } = {}) {
+  const activeVersions = {};
+  for (const descriptor of DSH_PLUGIN_DESCRIPTORS) {
+    if (descriptor.tier === "external_plugin") continue;
+    const { version } = readInstalledBundledVersion(descriptor.packageName, { dshProfileDir, dshInstallAnchor });
+    activeVersions[descriptor.packageName] = version ?? null;
+  }
+  return activeVersions;
+}
+
 /**
  * Builds the unified DSH plugin catalog combining core runtime components,
  * toggleable first-party DSH product plugins, external npm/DSH plugins, and activity log.
@@ -631,6 +641,7 @@ export function buildDshPluginCatalog({
   dshProfileDir,
   dshInstallAnchor,
   disabledAtBoot = [],
+  activePluginVersions = {},
   activeExternalPlugins = [],
   activeExternalPluginVersions = {},
   nativeWeixin = false,
@@ -680,18 +691,26 @@ export function buildDshPluginCatalog({
     const { version, overridden } = readInstalledBundledVersion(descriptor.packageName, { dshProfileDir, dshInstallAnchor });
     const updateInfo = updatesMap[descriptor.packageName];
     const updateAvailable = updateInfo?.state === "update_available";
+    const currentInstalledVersion = updateInfo?.installed ?? version;
     const enabled = descriptor.tier === "optional_product" ? !disabledSet.has(descriptor.pluginId) : true;
     const active = descriptor.tier === "optional_product" ? !bootDisabledSet.has(descriptor.pluginId) : true;
+    const hasBootVersion = activePluginVersions !== null
+      && typeof activePluginVersions === "object"
+      && Object.hasOwn(activePluginVersions, descriptor.packageName);
+    const bootVersion = hasBootVersion ? activePluginVersions[descriptor.packageName] : undefined;
+    const versionChangedSinceBoot = hasBootVersion
+      ? Boolean(currentInstalledVersion && currentInstalledVersion !== bootVersion)
+      : Boolean(overridden && updateInfo?.installed && version && updateInfo.installed !== version);
     const pendingRestart = (descriptor.tier === "optional_product" && enabled !== active)
-      || (overridden && updateInfo?.installed !== version);
+      || versionChangedSinceBoot;
     if (pendingRestart) restartRequired = true;
     return {
       ...descriptor,
-      installed: Boolean(version),
+      installed: Boolean(currentInstalledVersion),
       enabled,
       active,
-      version: updateInfo?.installed ?? version,
-      activeVersion: active ? version : null,
+      version: currentInstalledVersion,
+      activeVersion: active ? (hasBootVersion ? (bootVersion ?? currentInstalledVersion) : version) : null,
       availableVersion: updateInfo?.available ?? null,
       updateAvailable,
       startupFailed: false,

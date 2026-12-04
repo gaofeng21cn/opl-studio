@@ -24,8 +24,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
   .opl-app-management-summary > button { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .opl-app-management-summary > button.opl-summary-filter { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: var(--dsw-radius-sm); text-decoration: none; color: var(--opl-muted); }
   .opl-app-management-summary > button.opl-summary-filter:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-  .opl-app-management-summary > button.opl-summary-filter[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
-  .opl-app-management-summary > button.opl-summary-filter[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 4px 0; border-block-end: 2px solid var(--dsw-alias-label-primary); }
+  .opl-app-management-summary > button.opl-summary-filter[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover)); font-weight: 500; }
   .opl-app-management-summary > button:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 4px; }
   .opl-app-management-summary .opl-software-observed { margin-inline-start: auto; gap: 12px; flex-wrap: wrap; }
   .opl-software-observed > [role="status"]:empty { position: absolute; }
@@ -678,8 +677,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
   .opl-catalog-scope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
   .opl-catalog-scope-options { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; gap: 2px; padding: 4px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); }
   .opl-catalog-scope-options button { position: relative; flex: none; background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); }
-  .opl-catalog-scope-options button[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-1); border-color: var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary); }
-  .opl-catalog-scope-options button[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 8px 0; border-block-end: 2px solid var(--dsw-alias-label-primary); }
+  .opl-catalog-scope-options button[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-1); border-color: var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary); font-weight: 500; }
   .opl-catalog-scope p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); }
   .opl-catalog-more { position: relative; }
   .opl-catalog-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); font-size: var(--dsw-font-xs-13-font-size); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); }

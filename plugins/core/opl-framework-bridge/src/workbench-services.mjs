@@ -1,0 +1,919 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_RECLAIM_FILES_PER_CATEGORY = 400;
+const MAX_PROTECTED_SCAN_ENTRIES = 2000;
+const MEMORY_EXTENSIONS = new Set([".md", ".markdown", ".txt", ".json", ".jsonl", ".yaml", ".yml"]);
+
+function errReq(message, code = "invalid_request") {
+  return Object.assign(new Error(message), { code });
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function resolveHomeDir(env) {
+  return env.HOME || env.USERPROFILE || os.homedir();
+}
+
+function resolveCodexHome(env) {
+  if (typeof env.CODEX_HOME === "string" && env.CODEX_HOME.trim()) {
+    return path.resolve(env.CODEX_HOME.trim());
+  }
+  return path.join(resolveHomeDir(env), ".codex");
+}
+
+function resolveWorkbenchStateFile(env) {
+  const root = env.OPL_STUDIO_DATA_ROOT
+    || env.OPL_STATE_DIR
+    || path.join(resolveHomeDir(env), ".opl", "state");
+  return path.join(path.resolve(root), "workbench-schedule-history.json");
+}
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, filePath);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+function sha256Short(text) {
+  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+}
+
+function calendarPartsInZone(date, timeZone) {
+  if (!timeZone || timeZone === "local") {
+    return {
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      hour: date.getHours(),
+      minute: date.getMinutes()
+    };
+  }
+  if (timeZone === "UTC" || timeZone === "Etc/UTC") {
+    return {
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: date.getUTCHours(),
+      minute: date.getUTCMinutes()
+    };
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== "literal") map[part.type] = Number.parseInt(part.value, 10);
+  }
+  return {
+    month: map.month || 1,
+    day: map.day || 1,
+    hour: (map.hour ?? 0) % 24,
+    minute: map.minute ?? 0
+  };
+}
+
+function cronAndNextRunFromSchedule(schedule, nowMs = Date.now()) {
+  if (!isRecord(schedule) || typeof schedule.kind !== "string") {
+    throw errReq("Invalid task schedule");
+  }
+  const timeZone = typeof schedule.timeZone === "string" && schedule.timeZone.trim()
+    ? schedule.timeZone.trim()
+    : "UTC";
+
+  if (schedule.kind === "once") {
+    const targetMs = Date.parse(String(schedule.at ?? ""));
+    if (!Number.isFinite(targetMs)) throw errReq("Invalid one-shot schedule timestamp");
+    const parts = calendarPartsInZone(new Date(targetMs), timeZone);
+    return {
+      cronExpr: `${parts.minute} ${parts.hour} ${parts.day} ${parts.month} *`,
+      timeZone,
+      nextRunAt: new Date(targetMs).toISOString()
+    };
+  }
+
+  if (schedule.kind === "interval") {
+    const minutes = Number(schedule.minutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 525_600) {
+      throw errReq("Invalid interval minutes");
+    }
+    let cronExpr = "* * * * *";
+    if (minutes < 60) {
+      cronExpr = `*/${minutes} * * * *`;
+    } else if (minutes % 60 === 0 && minutes / 60 <= 23) {
+      cronExpr = `0 */${minutes / 60} * * *`;
+    } else if (minutes % 1440 === 0 && minutes / 1440 <= 28) {
+      cronExpr = `0 0 */${minutes / 1440} * *`;
+    }
+    const nextRunAt = new Date(Math.ceil((nowMs + 1000) / 60_000) * 60_000 + minutes * 60_000).toISOString();
+    return { cronExpr, timeZone, nextRunAt };
+  }
+
+  if (schedule.kind === "daily" || schedule.kind === "weekly") {
+    const rawTime = String(schedule.time ?? "");
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(rawTime);
+    if (!match) throw errReq("Invalid schedule time");
+    const hour = Number.parseInt(match[1], 10);
+    const minute = Number.parseInt(match[2], 10);
+    if (schedule.kind === "daily") {
+      return { cronExpr: `${minute} ${hour} * * *`, timeZone, nextRunAt: undefined };
+    }
+    const weekdays = Array.isArray(schedule.weekdays)
+      ? [...new Set(schedule.weekdays.map((d) => Number(d) % 7))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b)
+      : [];
+    if (weekdays.length === 0) throw errReq("Invalid weekly schedule weekdays");
+    return { cronExpr: `${minute} ${hour} * * ${weekdays.join(",")}`, timeZone, nextRunAt: undefined };
+  }
+
+  throw errReq(`Unsupported schedule kind: ${String(schedule.kind)}`);
+}
+
+function inferScheduleFromCron(cronExpr, timezone) {
+  const timeZone = typeof timezone === "string" && timezone.trim() && timezone !== "local"
+    ? timezone.trim()
+    : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const parts = String(cronExpr ?? "").trim().split(/\s+/);
+  if (parts.length === 5) {
+    const [min, hour, dom, mon, dow] = parts;
+    if (/^\*\/\d+$/.test(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") {
+      return { kind: "interval", minutes: Math.max(1, Number.parseInt(min.slice(2), 10)), timeZone };
+    }
+    if (min === "0" && /^\*\/\d+$/.test(hour) && dom === "*" && mon === "*" && dow === "*") {
+      return { kind: "interval", minutes: Math.max(1, Number.parseInt(hour.slice(2), 10) * 60), timeZone };
+    }
+    if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
+      const hh = String(Number.parseInt(hour, 10)).padStart(2, "0");
+      const mm = String(Number.parseInt(min, 10)).padStart(2, "0");
+      if (dow === "*") {
+        return { kind: "daily", time: `${hh}:${mm}`, timeZone };
+      }
+      const weekdays = dow.split(",").map((v) => Number.parseInt(v, 10) % 7).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+      if (weekdays.length > 0) {
+        return { kind: "weekly", time: `${hh}:${mm}`, timeZone, weekdays };
+      }
+    }
+  }
+  return { kind: "daily", time: "09:00", timeZone };
+}
+
+function parseSchedulePayload(row) {
+  if (isRecord(row?.payload)) return row.payload;
+  if (typeof row?.payload_json === "string" && row.payload_json.trim()) {
+    try {
+      const parsed = JSON.parse(row.payload_json);
+      if (isRecord(parsed)) return parsed;
+    } catch {}
+  }
+  return {};
+}
+
+function mapRunwayTaskStatus(status) {
+  if (status === "completed") return "completed";
+  if (status === "failed") return "failed";
+  if (status === "cancelled") return "cancelled";
+  if (status === "active" || status === "awaiting_human" || status === "paused_by_human") return "running";
+  return "pending";
+}
+
+function scanSafeCategory(categoryId, dirPath, cutoffMs) {
+  if (typeof dirPath !== "string" || !dirPath.trim()) {
+    return { id: categoryId, reclaimableBytes: 0, files: [], totalBytes: 0 };
+  }
+  const root = path.resolve(dirPath);
+  if (!fs.existsSync(root)) {
+    return { id: categoryId, reclaimableBytes: 0, files: [], totalBytes: 0 };
+  }
+  const files = [];
+  let reclaimableBytes = 0;
+  let totalBytes = 0;
+  const stack = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      let stat;
+      try {
+        stat = fs.statSync(fullPath);
+      } catch {
+        continue;
+      }
+      totalBytes += stat.size;
+      const lower = entry.name.toLowerCase();
+      if (lower.endsWith(".lock") || lower === "host-failure.json") continue;
+      if (stat.mtimeMs > cutoffMs) continue;
+      const rel = path.relative(root, fullPath).split(path.sep).join("/");
+      if (!rel || rel.startsWith("..")) continue;
+      reclaimableBytes += stat.size;
+      if (files.length < MAX_RECLAIM_FILES_PER_CATEGORY) {
+        files.push({
+          id: `${categoryId}:${rel}`,
+          name: rel,
+          bytes: stat.size
+        });
+      }
+    }
+  }
+  files.sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
+  return { id: categoryId, reclaimableBytes, files, totalBytes };
+}
+
+function measureProtectedRoot(id, dirPath, excludedSubdirs = []) {
+  if (typeof dirPath !== "string" || !dirPath.trim()) return null;
+  const root = path.resolve(dirPath);
+  if (!fs.existsSync(root)) return null;
+  const excluded = new Set(excludedSubdirs.filter(Boolean).map((p) => path.resolve(p)));
+  let bytes = 0;
+  let scanned = 0;
+  let truncated = false;
+  const stack = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (excluded.has(current)) continue;
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      scanned += 1;
+      if (scanned > MAX_PROTECTED_SCAN_ENTRIES) {
+        truncated = true;
+        return { id, bytes, truncated };
+      }
+      const fullPath = path.join(current, entry.name);
+      if (excluded.has(fullPath)) continue;
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          bytes += fs.statSync(fullPath).size;
+        } catch {}
+      }
+    }
+  }
+  return { id, bytes, truncated };
+}
+
+function isSafeRelativePath(rel) {
+  if (typeof rel !== "string" || !rel.trim() || path.isAbsolute(rel) || rel.includes("\0")) return false;
+  const normalized = path.posix.normalize(rel.replaceAll("\\", "/"));
+  return !normalized.startsWith("../") && normalized !== ".." && normalized !== ".";
+}
+
+function resolveInsideRoot(rootDir, rel) {
+  if (!isSafeRelativePath(rel)) return null;
+  const root = path.resolve(rootDir);
+  const resolved = path.resolve(root, ...rel.split("/"));
+  const relative = path.relative(root, resolved);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return resolved;
+}
+
+export function createWorkbenchServicesAdapter({ client, env = process.env, defaultCwd } = {}) {
+  const historyFile = () => resolveWorkbenchStateFile(env);
+
+  function readHistoryStore() {
+    const data = readJsonSafe(historyFile(), { runs: [] });
+    return Array.isArray(data?.runs) ? data.runs : [];
+  }
+
+  function appendHistoryRecords(records) {
+    if (!records.length) return;
+    const existing = readHistoryStore();
+    const byKey = new Map(existing.map((item) => [`${item.workflowId}:${item.runId}`, item]));
+    for (const record of records) {
+      byKey.set(`${record.workflowId}:${record.runId}`, { ...byKey.get(`${record.workflowId}:${record.runId}`), ...record });
+    }
+    const merged = [...byKey.values()]
+      .sort((a, b) => String(b.startTime ?? "").localeCompare(String(a.startTime ?? "")))
+      .slice(0, 200);
+    writeJsonAtomic(historyFile(), { schema: "opl_workbench_schedule_history.v1", runs: merged });
+  }
+
+  async function ensureWorkspaceForCwd(rawCwd) {
+    const cwd = typeof rawCwd === "string" && rawCwd.trim()
+      ? path.resolve(rawCwd.trim())
+      : path.resolve(defaultCwd || resolveHomeDir(env));
+    const listed = await client.call("workspace.list", {});
+    const workspaces = Array.isArray(listed?.workspaces) ? listed.workspaces : [];
+    const matched = workspaces.find((ws) => typeof ws?.root_path === "string" && path.resolve(ws.root_path) === cwd);
+    if (matched?.workspace_id) return { workspaceId: matched.workspace_id, cwd };
+    const targetPath = fs.existsSync(cwd) ? cwd : resolveHomeDir(env);
+    const fallbackMatch = workspaces.find((ws) => typeof ws?.root_path === "string" && path.resolve(ws.root_path) === targetPath);
+    if (fallbackMatch?.workspace_id) return { workspaceId: fallbackMatch.workspace_id, cwd };
+    const created = await client.call("workspace.init", {
+      root_path: targetPath,
+      name: path.basename(targetPath) || "Workspace"
+    });
+    const workspaceId = created?.workspace_id ?? created?.workspace?.workspace_id;
+    if (!workspaceId) throw errReq("Could not register workspace for scheduled task");
+    return { workspaceId, cwd };
+  }
+
+  async function listOwnerTasks() {
+    const [scheduleRes, workspaceRes, taskRes] = await Promise.all([
+      client.call("runway.schedule.list", {}),
+      client.call("workspace.list", {}),
+      client.call("runway.task.list", {})
+    ]);
+    const schedules = Array.isArray(scheduleRes?.schedules) ? scheduleRes.schedules : [];
+    const workspaces = new Map(
+      (Array.isArray(workspaceRes?.workspaces) ? workspaceRes.workspaces : [])
+        .filter((ws) => ws?.workspace_id)
+        .map((ws) => [ws.workspace_id, ws.root_path])
+    );
+    const activeTasks = new Set(
+      (Array.isArray(taskRes?.tasks) ? taskRes.tasks : [])
+        .filter((t) => t?.status === "active" || t?.status === "awaiting_human")
+        .map((t) => t.task_id)
+    );
+    const nowMs = Date.now();
+    const items = [];
+
+    for (const row of schedules) {
+      if (!row?.schedule_id) continue;
+      const payload = parseSchedulePayload(row);
+      const schedule = isRecord(payload.schedule) && typeof payload.schedule.kind === "string"
+        ? payload.schedule
+        : inferScheduleFromCron(row.cron_expr, row.timezone);
+      const cwd = (typeof payload.cwd === "string" && payload.cwd.startsWith("/") ? payload.cwd : null)
+        || workspaces.get(row.workspace_id)
+        || defaultCwd
+        || resolveHomeDir(env);
+      const enabled = row.enabled === 1 || row.enabled === true;
+      const explicitPaused = payload.paused === true;
+      const onceCompleted = schedule.kind === "once" && Boolean(
+        (row.last_run_at && Date.parse(row.last_run_at) >= Date.parse(schedule.at))
+        || Date.parse(schedule.at) <= nowMs
+      );
+      if (schedule.kind === "once" && onceCompleted && enabled && !explicitPaused) {
+        void client.call("runway.schedule.toggle", { schedule_id: row.schedule_id, enabled: false }).catch(() => {});
+      }
+      const paused = schedule.kind === "once" && onceCompleted ? explicitPaused : !enabled;
+      const candidateRunIds = [
+        ...(Array.isArray(payload.run_task_ids) ? payload.run_task_ids : []),
+        ...(row.last_task_id ? [row.last_task_id] : [])
+      ];
+      const running = [...new Set(candidateRunIds)].filter((taskId) => activeTasks.has(taskId));
+      const nextRuns = paused
+        ? []
+        : schedule.kind === "once"
+          ? (onceCompleted ? [] : [new Date(schedule.at).toISOString()])
+          : (row.next_run_at ? [row.next_run_at] : []);
+
+      if (row.last_task_id && row.last_run_at) {
+        appendHistoryRecords([{
+          workflowId: row.schedule_id,
+          runId: row.last_task_id,
+          taskId: row.schedule_id,
+          runwayTaskId: row.last_task_id,
+          title: typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : row.schedule_id,
+          startTime: row.last_run_at
+        }]);
+      }
+
+      items.push({
+        id: row.schedule_id,
+        title: typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : row.schedule_id,
+        prompt: typeof payload.prompt === "string" && payload.prompt.trim()
+          ? payload.prompt
+          : (typeof payload.goal_prompt === "string" && payload.goal_prompt.trim() ? payload.goal_prompt : row.cron_expr),
+        cwd,
+        permissions: payload.permissions === ":workspace" ? ":workspace" : ":read-only",
+        timeoutMinutes: Number.isSafeInteger(payload.timeoutMinutes) && payload.timeoutMinutes >= 1 ? payload.timeoutMinutes : 30,
+        revision: Number.isSafeInteger(payload.revision) && payload.revision >= 1 ? payload.revision : 1,
+        schedule,
+        ...(paused ? { paused: true } : {}),
+        nextRuns,
+        ...(running.length ? { running } : {}),
+        ...(typeof payload.model === "string" ? { model: payload.model } : {}),
+        ...(typeof payload.reasoningEffort === "string" ? { reasoningEffort: payload.reasoningEffort } : {})
+      });
+    }
+
+    return {
+      status: "available",
+      readAt: new Date().toISOString(),
+      items
+    };
+  }
+
+  async function readHistory(input = {}) {
+    const filterTaskId = typeof input?.id === "string" && input.id.trim() ? input.id.trim() : undefined;
+    const [scheduleRes, taskRes] = await Promise.all([
+      client.call("runway.schedule.list", {}),
+      client.call("runway.task.list", {})
+    ]);
+    const schedules = Array.isArray(scheduleRes?.schedules) ? scheduleRes.schedules : [];
+    const tasksById = new Map(
+      (Array.isArray(taskRes?.tasks) ? taskRes.tasks : [])
+        .filter((t) => t?.task_id)
+        .map((t) => [t.task_id, t])
+    );
+
+    const discovered = [];
+    for (const row of schedules) {
+      const payload = parseSchedulePayload(row);
+      const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : row.schedule_id;
+      const runIds = [...new Set([
+        ...(Array.isArray(payload.run_task_ids) ? payload.run_task_ids : []),
+        ...(row.last_task_id ? [row.last_task_id] : [])
+      ])];
+      for (const runTaskId of runIds) {
+        const taskRow = tasksById.get(runTaskId);
+        discovered.push({
+          workflowId: row.schedule_id,
+          runId: runTaskId,
+          taskId: row.schedule_id,
+          runwayTaskId: runTaskId,
+          title: taskRow?.title || title,
+          startTime: taskRow?.created_at || row.last_run_at || row.updated_at
+        });
+      }
+    }
+    if (discovered.length > 0) appendHistoryRecords(discovered);
+
+    const stored = readHistoryStore().filter((item) => !filterTaskId || item.taskId === filterTaskId || item.workflowId === filterTaskId);
+    const recent = stored.slice(0, 30);
+    const items = await Promise.all(recent.map(async (entry) => {
+      const taskRow = tasksById.get(entry.runwayTaskId);
+      let threadId = entry.threadId;
+      let status = taskRow ? mapRunwayTaskStatus(taskRow.status) : (entry.status ?? "completed");
+      let reason = entry.reason;
+      if (taskRow && !threadId) {
+        try {
+          const detail = await client.call("runway.task.get", { task_id: entry.runwayTaskId });
+          const attempts = Array.isArray(detail?.attempts) ? detail.attempts : [];
+          const sessionRef = [...attempts].reverse().find((a) => typeof a?.executor_session_ref === "string" && a.executor_session_ref)?.executor_session_ref;
+          if (sessionRef) threadId = sessionRef;
+          status = mapRunwayTaskStatus(detail?.status ?? taskRow.status);
+        } catch {}
+      }
+      return {
+        workflowId: entry.workflowId,
+        runId: entry.runId,
+        taskId: entry.taskId,
+        title: taskRow?.title || entry.title || entry.taskId,
+        startTime: taskRow?.created_at || entry.startTime,
+        result: {
+          status,
+          ...(reason ? { reason } : {}),
+          ...(threadId ? { threadId } : {})
+        }
+      };
+    }));
+
+    return { status: "available", items };
+  }
+
+  function readInventory() {
+    const codexHome = resolveCodexHome(env);
+    const codexLogsDir = path.join(codexHome, "log");
+    const appLogsDir = env.OPL_STUDIO_LOG_ROOT || "";
+    const appCacheDir = env.OPL_STUDIO_CACHE_ROOT || "";
+    const cutoffMs = Date.now() - RETENTION_MS;
+
+    const scanned = [
+      scanSafeCategory("codex_logs", codexLogsDir, cutoffMs),
+      scanSafeCategory("app_logs", appLogsDir, cutoffMs),
+      scanSafeCategory("app_cache", appCacheDir, cutoffMs)
+    ];
+
+    const categories = scanned
+      .filter((cat) => cat.files.length > 0 || cat.totalBytes > 0)
+      .map(({ id, reclaimableBytes, files }) => ({ id, reclaimableBytes, files }));
+
+    const protectedCategories = [
+      measureProtectedRoot("codex_home", codexHome, [codexLogsDir]),
+      measureProtectedRoot("app_data", env.OPL_STUDIO_DATA_ROOT || "", [appCacheDir]),
+      measureProtectedRoot("runtime_substrate", env.OPL_FULL_RUNTIME_HOME || env.OPL_STATE_DIR || "")
+    ].filter(Boolean);
+
+    const reclaimableBytes = scanned.reduce((sum, cat) => sum + cat.reclaimableBytes, 0);
+    const protectedBytes = protectedCategories.reduce((sum, cat) => sum + (cat.bytes ?? 0), 0);
+    const totalBytes = scanned.reduce((sum, cat) => sum + cat.totalBytes, 0) + protectedBytes;
+
+    return {
+      schema: "opl_local_data_lifecycle_inventory.v1",
+      observed_at: new Date().toISOString(),
+      total_bytes: totalBytes,
+      reclaimable_bytes: reclaimableBytes,
+      categories,
+      protectedCategories
+    };
+  }
+
+  function listMemories() {
+    const memRoot = path.join(resolveCodexHome(env), "memories");
+    const notesRoot = path.join(memRoot, "user_notes");
+    const items = [];
+
+    if (fs.existsSync(memRoot)) {
+      const stack = [memRoot];
+      while (stack.length > 0) {
+        const current = stack.pop();
+        if (path.resolve(current) === path.resolve(notesRoot)) continue;
+        let entries;
+        try {
+          entries = fs.readdirSync(current, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
+          if (entry.isSymbolicLink()) continue;
+          const full = path.join(current, entry.name);
+          if (entry.isDirectory()) {
+            if (path.resolve(full) !== path.resolve(notesRoot)) stack.push(full);
+            continue;
+          }
+          if (!entry.isFile() || !MEMORY_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
+          try {
+            const stat = fs.statSync(full);
+            const rel = path.relative(memRoot, full).split(path.sep).join("/");
+            items.push({
+              id: `canon:${rel}`,
+              name: rel,
+              editable: false,
+              modifiedAt: new Date(stat.mtimeMs).toISOString(),
+              bytes: stat.size
+            });
+          } catch {}
+        }
+      }
+    }
+
+    if (fs.existsSync(notesRoot)) {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(notesRoot, { withFileTypes: true });
+      } catch {}
+      for (const entry of entries) {
+        if (entry.isSymbolicLink() || !entry.isFile()) continue;
+        if (!MEMORY_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
+        const full = path.join(notesRoot, entry.name);
+        try {
+          const stat = fs.statSync(full);
+          items.push({
+            id: `note:${entry.name}`,
+            name: entry.name,
+            editable: true,
+            modifiedAt: new Date(stat.mtimeMs).toISOString(),
+            bytes: stat.size
+          });
+        } catch {}
+      }
+    }
+
+    items.sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt)) || a.name.localeCompare(b.name));
+    return { status: "available", items };
+  }
+
+  function readMemoryItem(input = {}) {
+    const rawId = typeof input?.id === "string" ? input.id : "";
+    const memRoot = path.join(resolveCodexHome(env), "memories");
+    const notesRoot = path.join(memRoot, "user_notes");
+    let targetPath = null;
+    let editable = false;
+    if (rawId.startsWith("note:")) {
+      editable = true;
+      targetPath = resolveInsideRoot(notesRoot, rawId.slice(5));
+    } else if (rawId.startsWith("canon:")) {
+      targetPath = resolveInsideRoot(memRoot, rawId.slice(6));
+      if (targetPath && targetPath.startsWith(`${path.resolve(notesRoot)}${path.sep}`)) targetPath = null;
+    }
+    if (!targetPath || !fs.existsSync(targetPath) || fs.lstatSync(targetPath).isSymbolicLink()) {
+      throw errReq("Memory file not found", "not_found");
+    }
+    const content = fs.readFileSync(targetPath, "utf8");
+    const stat = fs.statSync(targetPath);
+    return {
+      id: rawId,
+      name: path.basename(targetPath),
+      editable,
+      content,
+      revision: sha256Short(content),
+      modifiedAt: new Date(stat.mtimeMs).toISOString()
+    };
+  }
+
+  async function findScheduleRow(scheduleId) {
+    const res = await client.call("runway.schedule.list", {});
+    const rows = Array.isArray(res?.schedules) ? res.schedules : [];
+    return rows.find((item) => item?.schedule_id === scheduleId) ?? null;
+  }
+
+  return {
+    async read(ref, input = {}) {
+      const op = String(ref ?? "").replace(/^workbench#/, "");
+      switch (op) {
+        case "tasks":
+          return listOwnerTasks();
+        case "history":
+          return readHistory(input);
+        case "inventory":
+          return readInventory();
+        case "memory":
+          return listMemories();
+        case "memory_read":
+          return readMemoryItem(input);
+        default:
+          throw errReq(`Unknown workbench read operation: ${op}`);
+      }
+    },
+
+    preview(ref, input = {}) {
+      const op = String(ref ?? "").replace(/^workbench#/, "");
+      const supported = new Set([
+        "task_create",
+        "task_update",
+        "task_pause",
+        "task_resume",
+        "task_delete",
+        "task_run",
+        "cleanup",
+        "memory_correct",
+        "memory_update_note",
+        "memory_delete_note"
+      ]);
+      if (!supported.has(op)) throw errReq(`Unknown workbench action: ${op}`);
+      return {
+        status: "preview_ready",
+        confirmation_required: true,
+        operation: op,
+        summary: op === "cleanup"
+          ? { selectedCount: Array.isArray(input?.ids) ? input.ids.length : 0 }
+          : { id: input?.id ?? null, title: input?.title ?? null }
+      };
+    },
+
+    async execute(ref, input = {}) {
+      const op = String(ref ?? "").replace(/^workbench#/, "");
+      const receiptId = `wb-${randomUUID()}`;
+
+      if (op === "task_create") {
+        const id = typeof input.id === "string" && /^[a-z0-9-]{1,64}$/.test(input.id)
+          ? input.id
+          : `task-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+        const title = typeof input.title === "string" ? input.title.trim() : "";
+        const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+        if (!title || !prompt) throw errReq("Scheduled task title and prompt are required");
+        const existing = await findScheduleRow(id);
+        if (existing) {
+          return { status: "executed", receipt_id: receiptId, result: { id } };
+        }
+        const { workspaceId, cwd } = await ensureWorkspaceForCwd(input.cwd);
+        const { cronExpr, timeZone, nextRunAt } = cronAndNextRunFromSchedule(input.schedule);
+        const payload = {
+          opl_workbench_task_v1: true,
+          title,
+          prompt,
+          goal_prompt: prompt,
+          cwd,
+          permissions: input.permissions === ":workspace" ? ":workspace" : ":read-only",
+          timeoutMinutes: Number.isSafeInteger(input.timeoutMinutes) && input.timeoutMinutes >= 1 ? input.timeoutMinutes : 30,
+          revision: 1,
+          paused: false,
+          schedule: input.schedule,
+          run_task_ids: [],
+          ...(typeof input.model === "string" ? { model: input.model } : {}),
+          ...(typeof input.reasoningEffort === "string" ? { reasoningEffort: input.reasoningEffort } : {})
+        };
+        await client.call("runway.schedule.create", {
+          schedule_id: id,
+          workspace_id: workspaceId,
+          cron_expr: cronExpr,
+          timezone: timeZone,
+          overlap_policy: "skip",
+          payload,
+          enabled: true,
+          ...(nextRunAt ? { next_run_at: nextRunAt } : {})
+        });
+        return { status: "executed", receipt_id: receiptId, result: { id, revision: 1 } };
+      }
+
+      if (op === "task_update" || op === "task_pause" || op === "task_resume") {
+        const id = typeof input.id === "string" ? input.id.trim() : "";
+        const existing = id ? await findScheduleRow(id) : null;
+        if (!existing) throw errReq("Scheduled task not found", "not_found");
+        const prevPayload = parseSchedulePayload(existing);
+        const prevRevision = Number.isSafeInteger(prevPayload.revision) && prevPayload.revision >= 1 ? prevPayload.revision : 1;
+        if (Number.isSafeInteger(input.revision) && input.revision > 0 && input.revision !== prevRevision) {
+          throw errReq("Scheduled task revision conflict", "revision_conflict");
+        }
+        const nextRevision = prevRevision + 1;
+
+        if (op === "task_pause" || op === "task_resume") {
+          const paused = op === "task_pause";
+          const schedule = isRecord(prevPayload.schedule) ? prevPayload.schedule : inferScheduleFromCron(existing.cron_expr, existing.timezone);
+          const { cronExpr, timeZone, nextRunAt } = cronAndNextRunFromSchedule(schedule);
+          const nextPayload = { ...prevPayload, opl_workbench_task_v1: true, paused, revision: nextRevision };
+          await client.call("runway.schedule.create", {
+            schedule_id: id,
+            workspace_id: existing.workspace_id,
+            agent_id: existing.agent_id ?? undefined,
+            cron_expr: cronExpr,
+            timezone: timeZone,
+            overlap_policy: existing.overlap_policy ?? "skip",
+            payload: nextPayload,
+            enabled: !paused,
+            ...(nextRunAt ? { next_run_at: nextRunAt } : {})
+          });
+          return { status: "executed", receipt_id: receiptId, result: { id, revision: nextRevision, paused } };
+        }
+
+        const title = typeof input.title === "string" ? input.title.trim() : String(prevPayload.title ?? id);
+        const prompt = typeof input.prompt === "string" ? input.prompt.trim() : String(prevPayload.prompt ?? "");
+        const schedule = isRecord(input.schedule) ? input.schedule : prevPayload.schedule;
+        const { workspaceId, cwd } = await ensureWorkspaceForCwd(input.cwd ?? prevPayload.cwd);
+        const { cronExpr, timeZone, nextRunAt } = cronAndNextRunFromSchedule(schedule);
+        const paused = prevPayload.paused === true || !(existing.enabled === 1 || existing.enabled === true);
+        const nextPayload = {
+          ...prevPayload,
+          opl_workbench_task_v1: true,
+          title,
+          prompt,
+          goal_prompt: prompt,
+          cwd,
+          permissions: input.permissions === ":workspace" ? ":workspace" : ":read-only",
+          timeoutMinutes: Number.isSafeInteger(input.timeoutMinutes) && input.timeoutMinutes >= 1 ? input.timeoutMinutes : 30,
+          revision: nextRevision,
+          paused,
+          schedule
+        };
+        await client.call("runway.schedule.create", {
+          schedule_id: id,
+          workspace_id: workspaceId,
+          agent_id: existing.agent_id ?? undefined,
+          cron_expr: cronExpr,
+          timezone: timeZone,
+          overlap_policy: existing.overlap_policy ?? "skip",
+          payload: nextPayload,
+          enabled: !paused,
+          ...(nextRunAt ? { next_run_at: nextRunAt } : {})
+        });
+        return { status: "executed", receipt_id: receiptId, result: { id, revision: nextRevision } };
+      }
+
+      if (op === "task_delete") {
+        const id = typeof input.id === "string" ? input.id.trim() : "";
+        const existing = id ? await findScheduleRow(id) : null;
+        if (!existing) return { status: "no_op", receipt_id: receiptId };
+        await client.call("runway.schedule.delete", { schedule_id: id });
+        return { status: "executed", receipt_id: receiptId, result: { id, deleted: true } };
+      }
+
+      if (op === "task_run") {
+        const id = typeof input.id === "string" ? input.id.trim() : "";
+        const existing = id ? await findScheduleRow(id) : null;
+        if (!existing) throw errReq("Scheduled task not found", "not_found");
+        const payload = parseSchedulePayload(existing);
+        const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : id;
+        const prompt = typeof payload.prompt === "string" && payload.prompt.trim()
+          ? payload.prompt.trim()
+          : String(payload.goal_prompt ?? existing.cron_expr);
+        const created = await client.call("runway.task.create", {
+          workspace_id: existing.workspace_id,
+          agent_id: existing.agent_id ?? undefined,
+          title,
+          goal_prompt: prompt,
+          auto_start: true
+        });
+        const runTaskId = created?.task_id;
+        if (runTaskId) {
+          const nowIso = new Date().toISOString();
+          appendHistoryRecords([{
+            workflowId: id,
+            runId: runTaskId,
+            taskId: id,
+            runwayTaskId: runTaskId,
+            title,
+            startTime: nowIso
+          }]);
+          const runIds = [...new Set([...(Array.isArray(payload.run_task_ids) ? payload.run_task_ids : []), runTaskId])].slice(-50);
+          await client.call("runway.schedule.create", {
+            schedule_id: id,
+            workspace_id: existing.workspace_id,
+            agent_id: existing.agent_id ?? undefined,
+            cron_expr: existing.cron_expr,
+            timezone: existing.timezone,
+            overlap_policy: existing.overlap_policy ?? "skip",
+            payload: { ...payload, run_task_ids: runIds },
+            enabled: existing.enabled === 1 || existing.enabled === true,
+            ...(existing.next_run_at ? { next_run_at: existing.next_run_at } : {})
+          });
+        }
+        return { status: "executed", receipt_id: receiptId, result: { id, taskId: runTaskId ?? null } };
+      }
+
+      if (op === "cleanup") {
+        const ids = Array.isArray(input.ids) ? input.ids.filter((v) => typeof v === "string") : [];
+        const roots = {
+          codex_logs: path.join(resolveCodexHome(env), "log"),
+          app_logs: env.OPL_STUDIO_LOG_ROOT || "",
+          app_cache: env.OPL_STUDIO_CACHE_ROOT || ""
+        };
+        const cutoffMs = Date.now() - RETENTION_MS;
+        let deletedCount = 0;
+        let freedBytes = 0;
+        for (const rawId of ids) {
+          const sep = rawId.indexOf(":");
+          if (sep <= 0) continue;
+          const category = rawId.slice(0, sep);
+          const rel = rawId.slice(sep + 1);
+          const rootDir = roots[category];
+          if (!rootDir) continue;
+          const target = resolveInsideRoot(rootDir, rel);
+          if (!target || !fs.existsSync(target)) continue;
+          try {
+            const lstat = fs.lstatSync(target);
+            if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
+            const lower = path.basename(target).toLowerCase();
+            if (lower.endsWith(".lock") || lower === "host-failure.json" || lstat.mtimeMs > cutoffMs) continue;
+            fs.unlinkSync(target);
+            deletedCount += 1;
+            freedBytes += lstat.size;
+          } catch {}
+        }
+        return { status: "executed", receipt_id: receiptId, result: { deletedCount, freedBytes } };
+      }
+
+      if (op === "memory_correct") {
+        const content = typeof input.content === "string" ? input.content.trim() : "";
+        if (!content) throw errReq("Correction content is required");
+        const notesRoot = path.join(resolveCodexHome(env), "memories", "user_notes");
+        fs.mkdirSync(notesRoot, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const fileName = `correction-${stamp}-${randomUUID().slice(0, 8)}.md`;
+        const filePath = path.join(notesRoot, fileName);
+        const header = typeof input.source_id === "string" && input.source_id.trim()
+          ? `<!-- source: ${input.source_id.trim()} -->\n\n`
+          : "";
+        fs.writeFileSync(filePath, `${header}${content}\n`, { encoding: "utf8", mode: 0o600 });
+        return { status: "executed", receipt_id: receiptId, result: { id: `note:${fileName}` } };
+      }
+
+      if (op === "memory_update_note" || op === "memory_delete_note") {
+        const rawId = typeof input.id === "string" ? input.id : "";
+        if (!rawId.startsWith("note:")) throw errReq("Only user correction notes can be modified");
+        const notesRoot = path.join(resolveCodexHome(env), "memories", "user_notes");
+        const target = resolveInsideRoot(notesRoot, rawId.slice(5));
+        if (!target || !fs.existsSync(target) || fs.lstatSync(target).isSymbolicLink()) {
+          throw errReq("Correction note not found", "not_found");
+        }
+        const currentContent = fs.readFileSync(target, "utf8");
+        if (typeof input.revision === "string" && input.revision && sha256Short(currentContent) !== input.revision) {
+          throw errReq("Correction note changed on disk; reload before saving", "revision_conflict");
+        }
+        if (op === "memory_delete_note") {
+          fs.unlinkSync(target);
+          return { status: "executed", receipt_id: receiptId, result: { id: rawId, deleted: true } };
+        }
+        const nextContent = typeof input.content === "string" ? input.content : "";
+        fs.writeFileSync(target, nextContent, { encoding: "utf8", mode: 0o600 });
+        return {
+          status: "executed",
+          receipt_id: receiptId,
+          result: { id: rawId, revision: sha256Short(nextContent) }
+        };
+      }
+
+      throw errReq(`Unknown workbench action: ${op}`);
+    }
+  };
+}

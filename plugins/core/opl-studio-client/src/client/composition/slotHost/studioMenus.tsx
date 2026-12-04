@@ -33,7 +33,10 @@ function createStudioMenus(ctx: Context) {
   const menus = menuScope.get("contextMenus", false) as ContextMenus;
   const slots = menuScope.get("slots", false) as SlotRegistry;
   slots.installLocale(locale);
-  const bindings = createContextMenuBindings((target, point) => menus.open(target, point), () => !disposed);
+  const bindings = createContextMenuBindings(
+    (target, point, opener) => (opener === undefined ? menus.open(target, point) : menus.open(target, point, { opener })),
+    () => !disposed
+  );
   const t = (key: string, params?: Record<string, unknown>) => translate(surface?.locale ?? "en", key, params);
   const currentSession = (id: string) => surface?.threadDirectoryStatus === "ready"
     ? surface.threadProjects.flatMap(project => project.threads).find(thread => thread.id === id) : undefined;
@@ -100,6 +103,7 @@ function createStudioMenus(ctx: Context) {
       }
     },
     useContextMenu: () => bindings,
+    useContextMenuOpener: <T,>(selector: (opener: string | null) => T): T => useDshSnapshot(menus.opener, selector),
     useContextMenuTarget: <T,>(selector: (target: ContextMenuTarget | null) => T): T => useDshSnapshot(menus.active, selector),
     useWorkspaceActionRequest: <T,>(selector: (request: WorkspaceActionRequest | null) => T): T => useDshSnapshot(workspaceAction, selector),
     useWorkspaceShortcuts: <T,>(selector: (state: ReturnType<typeof shortcutState.getSnapshot>) => T): T => useDshSnapshot(shortcutState, selector),

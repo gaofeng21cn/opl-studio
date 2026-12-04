@@ -77,13 +77,20 @@ while App owns the shared toolchain, signing/notarization stages, and public rea
   `qualify:desktop:fixture-vm -- --dmg <DMG>` drives the real packaged App with
   `tests/fixtures/studio-vm-fixture` (`out/feature-vm-ui.json`). Neither replaces
   App release qualification.
-- **Managed updates & Gateway persistence:** `npm run diagnose:gateway:persistence`
+- **Managed updates, shell-equivalence skip & differential blockmaps:** `npm run diagnose:gateway:persistence`
   verifies Framework `credentials.json`/`account.json`/`installation.json` across
   cold start. Main process injects `OPL_CODEX_BIN` and `OPL_APP_OPL_BIN` before
   Host boot; `src/host/managed-update-maintenance.mjs` schedules background App
-  downloads (installed on idle exit) and `opld` `pack.updatePlan` / `pack.updateAll` /
-  `codex.install` maintenance via `opl.runManagedUpdate` (`OPL_STUDIO_MANAGED_UPDATES=0` disables it). Host
-  failures never block native App update IPC recovery.
+  checks, DSH plugin syncs (`dsh-plugins-latest`), and `opld` `pack.updatePlan` /
+  `pack.updateAll` / `codex.install` maintenance via `opl.runManagedUpdate`
+  (`OPL_STUDIO_MANAGED_UPDATES=0` disables it). Desktop builds stamp deterministic
+  `oplShellFingerprint` (`scripts/desktop/shell-fingerprint.mjs`) into `package.json`
+  and `latest*.yml` so `desktop/updater.mjs` skips downloading carrier bundles whose
+  shell fingerprint already matches (`shellEquivalentSkipped: true`), while genuine
+  carrier upgrades use repaired `.blockmap` differential block transfers (preserving
+  `updaterCacheDirName` in `app-update.yml`, syncing post-staple `blockMapSize`, and
+  resolving prior GitHub Release tag `.blockmap` URLs across display/machine version
+  mappings). Host failures never block native App update IPC recovery.
 - **Joint Full & OCI builds:** For joint OCI releases, follow
   [publication order](../oci-distribution.md#publication-order) before tagging
   `v<version>`. Use `OPL_APP_REPO_ROOT=/path/to/one-person-lab-app npm run build:full -- --out-dir ... --skip-gui-build`,

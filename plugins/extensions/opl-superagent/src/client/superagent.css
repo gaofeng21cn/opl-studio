@@ -10,7 +10,12 @@
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
 }
-.opl-superagent header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.opl-superagent header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.opl-superagent header > div { flex: 1 1 auto; min-width: 0; }
+.opl-superagent header > button { flex: 0 0 auto; white-space: nowrap; }
 .opl-superagent h1 { margin: 0 0 6px; font-size: var(--dsw-font-l-20-font-size, 20px); line-height: var(--dsw-font-l-20-line-height, 28px); font-weight: 500; }
 .opl-superagent p { margin: 0; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
+.opl-superagent-launch { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.opl-superagent-launch-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.opl-superagent-launch-bar a { flex: 0 0 auto; white-space: nowrap; color: var(--dsw-alias-label-primary); }
 .opl-superagent iframe { flex: 1; width: 100%; min-height: 520px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: transparent; }

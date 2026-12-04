@@ -8,7 +8,9 @@ import {
   configureDesktopUpdaterQualification,
   configureDesktopUpdaterQualificationState,
   performDesktopUpdaterQualification,
-  createDesktopUpdater
+  createDesktopUpdater,
+  decodeDisplayVersionFromMachineVersion,
+  resolveOplBlockMapUrls
 } from "./updater.mjs";
 
 class FakeAutoUpdater extends EventEmitter {
@@ -17,7 +19,16 @@ class FakeAutoUpdater extends EventEmitter {
   }
 
   async checkForUpdates() {
-    this.emit("update-available", { version: "1.1.0" });
+    const candidate = this.nextUpdateInfo ?? { version: "1.1.0" };
+    if (typeof this.isUpdateSupported === "function") {
+      const supported = await this.isUpdateSupported(candidate);
+      if (!supported) {
+        this.emit("update-not-available", candidate);
+        return { isUpdateAvailable: false, updateInfo: candidate };
+      }
+    }
+    this.emit("update-available", candidate);
+    return { isUpdateAvailable: true, updateInfo: candidate };
   }
 
   async downloadUpdate() {
@@ -207,4 +218,103 @@ test("desktop updater catches download errors into structured updater state inst
   assert.equal(result.state, "error");
   assert.equal(result.errorCode, "desktop_updater_error");
   assert.equal(result.message, "network reset");
+});
+
+test("desktop updater skips carrier download when oplShellFingerprint matches installed shell", async () => {
+  const shellFp = `sha256:${"a".repeat(64)}`;
+  const changedShellFp = `sha256:${"b".repeat(64)}`;
+  const autoUpdater = new FakeAutoUpdater();
+  let downloaded = false;
+  autoUpdater.downloadUpdate = async () => { downloaded = true; };
+  autoUpdater.nextUpdateInfo = {
+    version: "26.12.591",
+    oplShellFingerprint: shellFp
+  };
+
+  const updater = createDesktopUpdater({
+    autoUpdater,
+    isPackaged: true,
+    currentVersion: "26.12.491",
+    currentReleaseVersion: "26.12.4",
+    currentShellFingerprint: shellFp,
+    automatic: true
+  });
+
+  const skipped = await updater.perform("check");
+  assert.equal(skipped.state, "not_available");
+  assert.equal(skipped.shellEquivalentSkipped, true);
+  assert.equal(skipped.skippedTargetVersion, "26.12.591");
+  assert.equal(skipped.shellFingerprint, shellFp);
+  assert.equal(downloaded, false);
+
+  autoUpdater.nextUpdateInfo = {
+    version: "26.12.691",
+    oplShellFingerprint: changedShellFp
+  };
+  const available = await updater.perform("check");
+  assert.equal(available.state, "available");
+  assert.equal(available.shellEquivalentSkipped, undefined);
+  assert.equal(available.targetVersion, "26.12.691");
+});
+
+test("resolves cross-tag release blockmap URLs across OPL display and machine versions", async () => {
+  assert.equal(decodeDisplayVersionFromMachineVersion("26.12.491"), "26.12.4");
+  assert.equal(decodeDisplayVersionFromMachineVersion("26.12.492"), "26.12.4-r1");
+  assert.equal(decodeDisplayVersionFromMachineVersion("26.12.491-nightly.1"), "26.12.4-nightly");
+  assert.equal(decodeDisplayVersionFromMachineVersion("26.12.491-nightly.2"), "26.12.4-nightly.r1");
+  assert.equal(decodeDisplayVersionFromMachineVersion("1.0.0"), "1.0.0");
+
+  const hostOrigin = "http://127.0.0.1:41781";
+  const macNewZipUrl = new URL(
+    "/org/app/releases/download/v26.12.5/One-Person-Lab-26.12.5-mac-arm64.zip",
+    hostOrigin
+  );
+  const [oldMacBlockmap, newMacBlockmap] = resolveOplBlockMapUrls(macNewZipUrl, {
+    oldVersion: "26.12.491",
+    newVersion: "26.12.591",
+    oldReleaseVersion: "26.12.4"
+  });
+  assert.equal(
+    oldMacBlockmap.pathname,
+    "/org/app/releases/download/v26.12.4/One-Person-Lab-26.12.4-mac-arm64.zip.blockmap"
+  );
+  assert.equal(
+    newMacBlockmap.pathname,
+    "/org/app/releases/download/v26.12.5/One-Person-Lab-26.12.5-mac-arm64.zip.blockmap"
+  );
+
+  const winNewExeUrl = new URL(
+    "/org/app/releases/download/v26.12.5-r1/One-Person-Lab-26.12.5-r1-win-x64.exe",
+    hostOrigin
+  );
+  const fakeProvider = {
+    getBlockMapFiles() {
+      throw new Error("should be replaced by OPL cross-tag blockmap resolver");
+    }
+  };
+  const autoUpdater = new FakeAutoUpdater();
+  autoUpdater.updateInfoAndProvider = { provider: fakeProvider };
+  autoUpdater.nextUpdateInfo = { version: "26.12.592" };
+
+  const updater = createDesktopUpdater({
+    autoUpdater,
+    isPackaged: true,
+    currentVersion: "26.12.492",
+    automatic: false
+  });
+  await updater.perform("check");
+  const [oldWinBlockmap, newWinBlockmap] = fakeProvider.getBlockMapFiles(
+    winNewExeUrl,
+    "26.12.492",
+    "26.12.592",
+    null
+  );
+  assert.equal(
+    oldWinBlockmap.pathname,
+    "/org/app/releases/download/v26.12.4-r1/One-Person-Lab-26.12.4-r1-win-x64.exe.blockmap"
+  );
+  assert.equal(
+    newWinBlockmap.pathname,
+    "/org/app/releases/download/v26.12.5-r1/One-Person-Lab-26.12.5-r1-win-x64.exe.blockmap"
+  );
 });

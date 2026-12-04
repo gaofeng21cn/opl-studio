@@ -25,6 +25,7 @@ function ConnectionStatusValue({ status, locale }: { status?: string; locale: Wo
     stale: { label: ["需要重新授权", "Authorization needs renewal"], tone: "attention" },
     completed: { label: ["已完成", "Completed"], tone: "ready" },
     not_dispatched: { label: ["未执行", "Not executed"], tone: "neutral" },
+    not_configured: { label: ["尚未添加", "None configured"], tone: "neutral" },
     provider_reported: { label: ["服务已返回结果", "Provider result received"], tone: "neutral" },
     unknown_after_dispatch: { label: ["执行结果待核对", "Execution result needs verification"], tone: "attention" }
   };
@@ -54,6 +55,15 @@ export function ConnectionsSection({ projection, locale, actionBusyKey, onAction
   const [mailboxRef, setMailboxRef] = useState("");
   const selectedMailbox = authorization?.availableRelayConnections.find(connection => connection.mailboxRef === mailboxRef);
   const relayAvailable = authorization?.availableRelayConnectionsStatus === "available";
+  const hasVisibleAuthorizationContent = Boolean(
+    authorization && (
+      authorization.requests.length > 0
+      || authorization.connections.length > 0
+      || authorization.grants.length > 0
+      || authorization.invocations.length > 0
+      || connectionAction("connection_relay_import")
+    )
+  );
   const submitConnectionAction = (actionId: string, key: string, label: string, payload: Record<string, unknown>) => {
     const action = connectionAction(actionId);
     if (!action || !actionPayloadComplete(payload, action.payloadFields)) return;
@@ -61,6 +71,14 @@ export function ConnectionsSection({ projection, locale, actionBusyKey, onAction
   };
   return <>
     {authorization ? <>
+      {!hasVisibleAuthorizationContent ? <SettingsGroup title={zh ? "已连接账户" : "Connected accounts"}>
+        <SettingRow
+          label={zh ? "外部服务连接" : "External service connections"}
+          detail={zh ? "当前尚未添加共享邮箱或外部服务连接；当智能体申请访问外部账户时，授权请求与记录也会显示在此处。" : "No shared mailboxes or external service connections configured yet. Access requests and grants will appear here."}
+        >
+          <ConnectionStatusValue status="not_configured" locale={locale} />
+        </SettingRow>
+      </SettingsGroup> : null}
       {authorization.requests.some(request => request.status === "requested") ? <SettingsGroup title={zh ? "待处理的访问请求" : "Pending access requests"}>
         {authorization.requests.filter(request => request.status === "requested").map((request) => {
           const pending = request.status === "requested";

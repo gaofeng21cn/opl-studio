@@ -8,6 +8,7 @@ import { parse, stringify } from 'yaml';
 import semver from 'semver';
 import { validateWslHostPayload } from './prepare-wsl-host-payload.mjs';
 import { fullBuildEnvironment } from './full-payload.mjs';
+import { computeDesktopShellFingerprint, isValidShellFingerprint } from './shell-fingerprint.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -52,7 +53,12 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
     || (arch === 'universal' && platform !== 'darwin')) throw new Error('Unsupported release platform or architecture');
   const display = env.OPL_RELEASE_VERSION, machine = env.OPL_UPDATER_VERSION;
   if (!semver.valid(display) || !semver.valid(machine)) throw new Error('App release controller must provide display and updater versions');
-  const commandEnvironment = { ...env, OPL_DESKTOP_RELEASE_IDENTITY: 'stable' };
+  const explicitShellFp = env.OPL_SHELL_FINGERPRINT?.trim();
+  if (explicitShellFp && !isValidShellFingerprint(explicitShellFp)) {
+    throw new Error('OPL_SHELL_FINGERPRINT must use sha256:<64-hex>');
+  }
+  const shellFingerprint = explicitShellFp || computeDesktopShellFingerprint({ studioRoot: root }).fingerprint;
+  const commandEnvironment = { ...env, OPL_DESKTOP_RELEASE_IDENTITY: 'stable', OPL_SHELL_FINGERPRINT: shellFingerprint };
   if (platform === 'darwin' && typeof commandEnvironment.CSC_NAME === 'string') {
     commandEnvironment.CSC_NAME = commandEnvironment.CSC_NAME.trim().replace(/^Developer ID Application:\s*/i, '');
   }
@@ -70,11 +76,12 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
   }
   const platformFlag = platform === 'darwin' ? '--mac' : platform === 'win32' ? '--win' : '--linux';
   const args = [platformFlag, ...(directoryOnly ? ['--dir'] : []), `--${arch}`, '--config', 'electron-builder.stable.yml',
-    `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`, '--publish', 'never',
+    `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`,
+    `--config.extraMetadata.oplShellFingerprint=${shellFingerprint}`, '--publish', 'never',
     ...(deferMacosNotarization ? ['--config.mac.notarize=false'] : []), ...builderOptions];
   // Preserve the existing Linux installer namespace (x64, rather than Debian's amd64).
   if (platform === 'linux') args.push(`--config.linux.artifactName=One-Person-Lab-${display}-linux-${arch}.` + "${ext}");
-  return { platform, arch, directoryOnly, reuseRenderer, display, machine, args, env: commandEnvironment };
+  return { platform, arch, directoryOnly, reuseRenderer, display, machine, shellFingerprint, args, env: commandEnvironment };
 }
 
 export function finalizeStableMetadata({ outputRoot, plan }) {
@@ -87,6 +94,7 @@ export function finalizeStableMetadata({ outputRoot, plan }) {
     const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
     const metadata = plan.arch === 'x64' ? 'latest-linux.yml' : `latest-linux-${plan.arch}.yml`;
     fs.writeFileSync(path.join(outputRoot, metadata), stringify({ version: plan.machine,
+      ...(plan.shellFingerprint ? { oplShellFingerprint: plan.shellFingerprint } : {}),
       files: [{ url: name, sha512, size: bytes.length }], path: name, sha512 }));
     return;
   }
@@ -96,6 +104,7 @@ export function finalizeStableMetadata({ outputRoot, plan }) {
   if (!fs.existsSync(primary) && alias && fs.existsSync(alias)) fs.copyFileSync(alias, primary);
   const feed = parse(fs.readFileSync(primary, 'utf8'));
   if (feed.version !== plan.machine) throw new Error('Stable updater machine version mismatch');
+  if (plan.shellFingerprint) feed.oplShellFingerprint = plan.shellFingerprint;
   const bytes = stringify(feed);
   if (alias) fs.writeFileSync(alias, bytes);
   fs.writeFileSync(primary, bytes);

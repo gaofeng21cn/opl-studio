@@ -62,7 +62,7 @@ export function ShellOverlaySlot() {
   const showReload = !studio.pendingUpdateRestart && (packageActivation === "reload" || (studio.pendingUpdateReload && studio.primaryView !== "applications"));
   return <>
     {studio.overlay}
-    <div className="opl-shell-status-actions" data-inspector-open={detailsOpen || undefined}>
+    <div className="opl-shell-status-actions" data-primary-view={studio.primaryView} data-inspector-open={detailsOpen || undefined}>
     {studio.packageActivity && studio.primaryView !== 'applications' ? <div className="opl-shell-package-activity">
       <PackageActivityButton activity={studio.packageActivity} locale={studio.locale} onOpen={() => studio.openPackageActivity ? studio.openPackageActivity() : studio.openPrimaryView('applications')} />
     </div> : null}

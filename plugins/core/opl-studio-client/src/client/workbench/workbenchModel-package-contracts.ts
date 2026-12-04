@@ -204,6 +204,7 @@ export type AgentPackageLifecycleRef = CatalogProvenanceRef & {
   displayNameI18n: AgentPackageLocalizedText;
   descriptionI18n: AgentPackageLocalizedText;
   sessionRoutingSummaryI18n: AgentPackageLocalizedText;
+  defaultPrompts?: string[];
   requiredSkillIds: string[];
   optionalSkillRefs: string[];
   dependencies: AgentPackageDependencyRef[];

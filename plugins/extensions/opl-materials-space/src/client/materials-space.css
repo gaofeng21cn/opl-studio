@@ -97,6 +97,39 @@ html[data-opl-host="desktop"] .materials-header {
   grid-template-columns: minmax(210px, 250px) minmax(270px, 340px) minmax(0, 1fr);
 }
 
+.materials-shell.is-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.materials-empty-stage {
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 24px;
+  text-align: center;
+  color: var(--opl-muted);
+}
+
+.materials-empty-stage strong {
+  color: var(--opl-text);
+  font-size: var(--opl-text-sm);
+}
+
+.materials-empty-stage p {
+  margin: 0;
+  font-size: var(--opl-text-xs);
+  line-height: 1.6;
+}
+
+.materials-empty-stage .materials-btn {
+  margin-top: 6px;
+}
+
 .materials-projects-rail,
 .materials-browser-pane,
 .materials-preview-pane {

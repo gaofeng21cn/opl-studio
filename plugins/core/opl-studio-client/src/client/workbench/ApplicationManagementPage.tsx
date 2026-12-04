@@ -17,7 +17,7 @@ import { DshPluginManagerOwner } from "../composition/dshPluginManagerOwner";
 import { UpdatesSettingsPage } from "./settings/pages/UpdatesSettingsPage";
 import { SoftwareSourcesPage } from "./SoftwareSourcesPage";
 import { pendingSoftwareSourceAccessCheck, softwareSourceActionLabel } from "./softwareSources";
-import { softwareCatalogInventory } from "./softwareCatalog";
+import { dshIntentCategory, softwareCatalogInventory } from "./softwareCatalog";
 
 export type ApplicationManagementTab = "applications" | "updates" | "activity" | "resources" | "sources";
 
@@ -129,6 +129,15 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
     return () => { active = false; };
   }, [bridge, dshCatalogRevision, tab]);
   const dshActivity = dshCatalog?.activity ?? [];
+  const optionalDshEntries = (dshCatalog?.entries ?? []).filter(entry => entry.tier !== "core_runtime" && dshIntentCategory(entry.intentCategory) !== "dependency");
+  const overviewInventory = optionalDshEntries.length > 0
+    ? {
+        total: inventory.total + optionalDshEntries.length,
+        installed: inventory.installed + optionalDshEntries.filter(entry => entry.installed).length,
+        notInstalled: inventory.notInstalled + optionalDshEntries.filter(entry => !entry.installed).length,
+        updates: inventory.updates + optionalDshEntries.filter(entry => entry.updateAvailable).length
+      }
+    : inventory;
   const dshUpdateCount = dshCatalog?.entries.filter(entry => entry.updateAvailable).length ?? 0;
   const refreshAll = () => { accessChecks.current.clear(); setDshCatalogRevision(n => n + 1); onRefresh(); packageOperations?.refresh(); };
   const updatesProps: UpdatesPageProps = {
@@ -179,7 +188,7 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
     </div> : null}
     {tab === "applications" ? <>
       <SoftwareCenterOverview locale={settings.locale} stateStatus={stateStatus} stateUnknown={stateUnknown}
-        inventory={inventory} catalogAvailable={catalogAvailable} complete={catalogAvailable && model.softwareSources?.entries.some(source => source.sourceId === "public-registry:opl" && source.status === "ready") === true}
+        inventory={overviewInventory} catalogAvailable={catalogAvailable} complete={catalogAvailable && model.softwareSources?.entries.some(source => source.sourceId === "public-registry:opl" && source.status === "ready") === true}
         activity={activity} observedAt={observedAt} statusFilter={statusFilter} onSelectStatus={setStatusFilter}
         onUpdates={() => navigate("updates")} onActivity={() => navigate("activity")} onRefresh={refreshAll} />
       {stateStatus === "error" && stateError ? <details className="opl-app-management-receipt" data-testid="opl-app-management-state">

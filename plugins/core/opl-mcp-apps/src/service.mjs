@@ -100,8 +100,12 @@ export class McpAppHost {
         resumed = true;
         try { await this.transport.resumeThread(threadId, { excludeTurns: true }); }
         catch (reason) {
-          if (reason?.details?.error?.message === `thread ${threadId} already has an active writer`) {
+          const detailMessage = reason?.details?.error?.message;
+          if (detailMessage === `thread ${threadId} already has an active writer`) {
             fail("mcp_app_thread_busy", "mcp_app_thread_busy: This conversation's connection is in use by another window; choose another conversation or retry after that window releases it");
+          }
+          if (typeof detailMessage === "string" && detailMessage && reason instanceof Error && !reason.message.includes(detailMessage)) {
+            reason.message = `${reason.message} (${detailMessage})`;
           }
           throw reason;
         }
@@ -116,8 +120,17 @@ export class McpAppHost {
   }
 
   async list({ threadId } = {}) {
+    let servers;
+    try {
+      servers = await this.catalog(threadId);
+    } catch (error) {
+      if (!threadId || error?.code === "mcp_app_thread_busy") throw error;
+      const msg = String(error?.message ?? "");
+      if (!/thread\/resume failed|thread not found|no rollout found/i.test(msg)) throw error;
+      servers = await this.catalog(undefined);
+    }
     const apps = [];
-    for (const server of await this.catalog(threadId)) {
+    for (const server of servers) {
       const grouped = new Map();
       for (const tool of Object.values(server.tools ?? {})) {
         const uri = resourceUri(tool);

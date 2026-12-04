@@ -207,6 +207,7 @@ export class OplHostCore extends EventEmitter {
     this.closePromise = null;
     this.lastEmbeddedLinkSyncAt = 0;
     this.manualUpdateOperations = new Set();
+    this.reloadedPluginVersions = {};
     this.externalPluginAdapters = new Map([
       ["billion-context", {
         readEntry: async () => {
@@ -608,6 +609,9 @@ export class OplHostCore extends EventEmitter {
           clientModules: this.hostContext?.get("clientModules")
         })
       : undefined;
+    if (reloadMode === "renderer_reload" && result.installed) {
+      Object.assign(this.reloadedPluginVersions, result.installed);
+    }
     if (result.application === "restart-required" || installedCount > 0) {
       if (Object.keys(result.failures ?? {}).length === 0) {
         clearProfileBootRecovery(options.dshProfileDir);
@@ -671,6 +675,9 @@ export class OplHostCore extends EventEmitter {
       dshProfileDir: options.dshProfileDir,
       dshInstallAnchor: options.dshInstallAnchor,
       disabledAtBoot: options.dshDisabledAtBoot,
+      activePluginVersions: options.dshActivePluginVersions
+        ? { ...options.dshActivePluginVersions, ...this.reloadedPluginVersions }
+        : undefined,
       activeExternalPlugins: options.dshActiveExternalPlugins,
       activeExternalPluginVersions: options.dshActiveExternalPluginVersions,
       nativeWeixin: this.framework.hasNativeWeixinChannel?.() === true,
@@ -955,6 +962,10 @@ export class OplHostCore extends EventEmitter {
       }
       case "readTeamBots": return this.hostContext.get("oplTeamBots").read();
       case "executeTeamBot": return this.hostContext.get("oplTeamBots").execute(payload);
+      case "readWorkbenchEmbedTargets": return [
+        this.hostContext?.get("oplTeamBots")?.embedTarget?.(),
+        this.hostContext?.get("oplSuperagent")?.embedTarget?.()
+      ].filter(Boolean);
       case "readState": {
         const state = await this.opl.readState(payload.profile ?? "fast", payload.includeSetup === true);
         let carrierDiagnostics;

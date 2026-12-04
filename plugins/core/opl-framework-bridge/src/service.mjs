@@ -1,5 +1,6 @@
 import { restoreAction, runOfficialProfileAction, withOfficialProfileAction } from "./official-profile-action.mjs";
 import { actionOwnerReceipt, readContributionEnvelope } from "./owner-receipts.mjs";
+import { createWorkbenchServicesAdapter } from "./workbench-services.mjs";
 import { EventEmitter } from "node:events"; import { OpldClient } from "./opld-client.mjs";
 const errReq = (msg, code = "invalid_request") => Object.assign(new Error(msg), { code });
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v), nonEmptyStr = (v) => typeof v === "string" && v.trim().length > 0;
@@ -28,6 +29,7 @@ const resolveGwCode = (c) => (typeof c !== "string" ? undefined : GW_CODES.has(c
 const mapGwErr = (err, fallback) => [err?.data?.reason_code, err?.data?.code, err?.code].map(resolveGwCode).find(Boolean) ?? fallback;
 export function createOplPassthrough(options = {}) {
   const ownClient = !options.client, client = options.client ?? new OpldClient(options), env = options.env ?? process.env;
+  const workbenchServices = createWorkbenchServicesAdapter({ client, env, defaultCwd: options.cwd });
   const readOnly = () => env.OPL_STUDIO_READ_ONLY === "1" || env.OPL_NATIVE_WORKBENCH_READ_ONLY === "1";
   async function codexRuntime(activate = false) {
     try {
@@ -94,6 +96,11 @@ export function createOplPassthrough(options = {}) {
       if (packageId !== undefined && !nonEmptyStr(packageId)) throw errReq("packageId must be a non-empty string");
       const wh = options.getWeixinHost?.();
       if (wh && packageId === "opl-channel-weixin") return { ...readback("opl-channel-weixin readChannelAccess", [ref]), stdoutJson: await wh.readChannelAccess({ package_id: packageId, ref, input: input ?? {} }) };
+      if (packageId === "opl-workbench-services") {
+        const result = await workbenchServices.read(ref, input ?? {});
+        const stdoutJson = readContributionEnvelope({ result }, packageId, ref);
+        return { ...readback("opl-workbench-services read", [ref]), stdoutJson };
+      }
       const res = await client.call("app.contribution.read", { ...(packageId ? { package_id: packageId } : {}), ref, ...(input !== undefined ? { input } : {}), ...(ifRevision !== undefined ? { if_revision: ifRevision } : {}), ...(consumerBindToken ? { consumer_bind_token: consumerBindToken } : {}), ...(sessionId ? { session_id: sessionId } : {}) });
       const stdoutJson = readContributionEnvelope(res, packageId, ref);
       const failed = !stdoutJson.opl_app_contribution.response.ok;
@@ -124,6 +131,14 @@ export function createOplPassthrough(options = {}) {
         if (isDry) value = { status: "preview", confirmation_required: entry.confirmation_required };
         else if (entry.confirmation_required && payload.confirmed !== true) value = { status: "confirmation_required" };
         else value = await wh.executeChannelAccessAction({ package_id: pkg, ref: payload.ref, input: payload.input ?? {}, confirmed: payload.confirmed === true });
+        return actionOwnerReceipt(commandReadback, value, request);
+      }
+      if (pkg === "opl-workbench-services" && actionId === "package_contribution_execute") {
+        const commandReadback = readback("opl-workbench-services execute", [payload.ref ?? ""]);
+        let value;
+        if (isDry) value = workbenchServices.preview(payload.ref, payload.input ?? {});
+        else if (payload.confirmed !== true) value = { status: "confirmation_required", confirmation_required: true };
+        else value = await workbenchServices.execute(payload.ref, payload.input ?? {});
         return actionOwnerReceipt(commandReadback, value, request);
       }
       try {

@@ -1,10 +1,12 @@
 export const codexWorkbenchStyleSettingsIntegration = `  /* OPL navigation content inside the unchanged DSH settings shell. */
-  [data-shortcut-modal="settings"][role="dialog"] > nav + div > div:last-child { padding: 0 0 24px; }
+  [data-shortcut-modal="settings"][role="dialog"] > nav { padding-bottom: 12px; border-inline-end: 0.5px solid var(--dsw-alias-border-l2); box-sizing: border-box; }
+  [data-shortcut-modal="settings"][role="dialog"] > nav + div > div:last-child { padding: 0 24px 24px; box-sizing: border-box; }
+  [data-shortcut-modal="settings"] .settings-detail { height: auto; overflow: visible; }
   [data-shortcut-modal="settings"][role="dialog"] > nav button { min-height: 40px; height: auto; }
   [data-shortcut-modal="settings"][role="dialog"] > nav > .nav-list,
   [data-shortcut-modal="settings"][role="dialog"] > nav > div:last-child { flex: 1 1 auto; min-height: 0; }
   [data-shortcut-modal="settings"][role="dialog"] nav [class*="navList"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  [data-shortcut-modal="settings"][role="dialog"] nav [class*="navList"] > button:has(.opl-settings-nav-label[data-opl-settings-auxiliary="about"]) { margin-top: auto; position: relative; }
+  [data-shortcut-modal="settings"][role="dialog"] nav [class*="navList"] > button:has(.opl-settings-nav-label[data-opl-settings-auxiliary="about"]) { margin-top: auto; flex-shrink: 0; position: relative; }
   [data-shortcut-modal="settings"][role="dialog"] nav [class*="navList"] > button:has(.opl-settings-nav-label[data-opl-settings-auxiliary="about"])::before { content: ""; position: absolute; inset-inline: 10px; top: -5px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
   .settings-state-notice { display: flex; align-items: center; gap: 10px; margin-bottom: 0; padding: 14px 16px; background: var(--dsw-alias-settings-card-fill); border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); color: var(--opl-muted); }
   .settings-state-notice > svg { flex: none; }
