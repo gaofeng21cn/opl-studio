@@ -86,6 +86,105 @@ function resolveSigningIdentityFromBaseApp(baseAppPath, explicitIdentity) {
   return authority;
 }
 
+function computeAsarFileIntegrity(bytes, blockSize = 4 * 1024 * 1024) {
+  const effectiveBlockSize = Number.isInteger(blockSize) && blockSize > 0 ? blockSize : 4 * 1024 * 1024;
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const blocks = [];
+  for (let offset = 0; offset < bytes.length; offset += effectiveBlockSize) {
+    blocks.push(createHash("sha256").update(bytes.subarray(offset, offset + effectiveBlockSize)).digest("hex"));
+  }
+  if (blocks.length === 0) blocks.push(hash);
+  return { algorithm: "SHA256", hash, blockSize: effectiveBlockSize, blocks };
+}
+
+/**
+ * Updates `package.json` inside `Contents/Resources/app.asar` (or `app.asar.unpacked`)
+ * plus its ASAR integrity digest in `Contents/Info.plist` so `app.getVersion()`
+ * reflects the bumped bundle version in cloned successor fixtures.
+ */
+async function bumpStagedAppAsarPackageVersion(stagedApp, version) {
+  const appAsarPath = path.join(stagedApp, "Contents", "Resources", "app.asar");
+  let raw;
+  try {
+    raw = await readFile(appAsarPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  invariant(raw.length >= 16, "Invalid app.asar archive: truncated header");
+  const headerSize = raw.readUInt32LE(4);
+  invariant(headerSize >= 8 && 8 + headerSize <= raw.length, "Invalid app.asar archive: bad header size");
+  const headerBuf = raw.subarray(8, 8 + headerSize);
+  const headerStrLen = headerBuf.readUInt32LE(4);
+  invariant(8 + headerStrLen <= headerBuf.length, "Invalid app.asar archive: bad header string length");
+  const header = JSON.parse(headerBuf.subarray(8, 8 + headerStrLen).toString("utf8"));
+  const bodyBuf = raw.subarray(8 + headerSize);
+  const pkgEntry = header?.files?.["package.json"];
+  if (!pkgEntry || typeof pkgEntry !== "object") return;
+
+  const unpackedPkgPath = path.join(stagedApp, "Contents", "Resources", "app.asar.unpacked", "package.json");
+  const isUnpacked = pkgEntry.unpacked === true;
+  let pkgBytes;
+  if (isUnpacked) {
+    pkgBytes = await readFile(unpackedPkgPath);
+  } else {
+    const start = Number(pkgEntry.offset);
+    const size = Number(pkgEntry.size);
+    invariant(Number.isFinite(start) && Number.isFinite(size) && start >= 0 && start + size <= bodyBuf.length, "Invalid packed package.json slice in app.asar");
+    pkgBytes = bodyBuf.subarray(start, start + size);
+  }
+
+  const pkgJson = JSON.parse(pkgBytes.toString("utf8"));
+  pkgJson.version = version;
+  const newPkgBuf = Buffer.from(`${JSON.stringify(pkgJson, null, 2)}\n`, "utf8");
+  pkgEntry.size = newPkgBuf.length;
+  if (pkgEntry.integrity && typeof pkgEntry.integrity === "object") {
+    pkgEntry.integrity = computeAsarFileIntegrity(newPkgBuf, pkgEntry.integrity.blockSize);
+  }
+
+  let extraBody = Buffer.alloc(0);
+  if (isUnpacked) {
+    await writeFile(unpackedPkgPath, newPkgBuf);
+  } else {
+    pkgEntry.offset = String(bodyBuf.length);
+    extraBody = newPkgBuf;
+  }
+
+  const newHeaderStr = JSON.stringify(header);
+  const strBytes = Buffer.from(newHeaderStr, "utf8");
+  const paddedStrLen = Math.ceil(strBytes.length / 4) * 4;
+  const headerPayloadLen = 4 + paddedStrLen;
+  const newHeaderBuf = Buffer.alloc(4 + headerPayloadLen);
+  newHeaderBuf.writeUInt32LE(headerPayloadLen, 0);
+  newHeaderBuf.writeUInt32LE(strBytes.length, 4);
+  strBytes.copy(newHeaderBuf, 8);
+
+  const newSizeBuf = Buffer.alloc(8);
+  newSizeBuf.writeUInt32LE(4, 0);
+  newSizeBuf.writeUInt32LE(newHeaderBuf.length, 4);
+
+  await writeFile(appAsarPath, Buffer.concat([newSizeBuf, newHeaderBuf, bodyBuf, extraBody]));
+
+  const infoPlist = path.join(stagedApp, "Contents", "Info.plist");
+  const checkAsarIntegrity = spawnSync(
+    "/usr/libexec/PlistBuddy",
+    ["-c", "Print :ElectronAsarIntegrity:Resources/app.asar:hash", infoPlist],
+    { encoding: "utf8" }
+  );
+  if (checkAsarIntegrity.status === 0) {
+    const newHeaderSha = createHash("sha256").update(newHeaderStr, "utf8").digest("hex");
+    const updateAsarIntegrity = spawnSync(
+      "/usr/libexec/PlistBuddy",
+      ["-c", `Set :ElectronAsarIntegrity:Resources/app.asar:hash ${newHeaderSha}`, infoPlist],
+      { encoding: "utf8" }
+    );
+    invariant(
+      updateAsarIntegrity.status === 0,
+      `PlistBuddy failed updating ElectronAsarIntegrity: ${(updateAsarIntegrity.stderr || updateAsarIntegrity.stdout).trim()}`
+    );
+  }
+}
+
 /**
  * Clones an already-signed macOS App bundle, bumps its bundle version, re-signs only the outer
  * wrapper bundle (preserving all inner framework/helper signatures), and writes a store-mode ZIP
@@ -121,6 +220,7 @@ export async function buildSignedSuccessorFixtureFromBaseApp({
       const plistRes = spawnSync("/usr/bin/plutil", ["-replace", key, "-string", version, infoPlist], { encoding: "utf8" });
       invariant(plistRes.status === 0, `plutil failed updating ${key}: ${(plistRes.stderr || plistRes.stdout).trim()}`);
     }
+    await bumpStagedAppAsarPackageVersion(stagedApp, version);
 
     const entResult = spawnSync("/usr/bin/codesign", ["-d", "--entitlements", ":-", "--xml", baseAppPath], { encoding: "utf8" });
     const entRaw = entResult.stdout ?? "";

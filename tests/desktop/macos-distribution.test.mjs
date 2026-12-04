@@ -461,3 +461,74 @@ test("buildSignedSuccessorFixtureFromBaseApp clones and re-signs a signed macOS 
   assert.equal(feed.files[0].sha512, expectedSha512);
   assert.equal(feed.files[0].size, zipBytes.length);
 });
+
+test("buildSignedSuccessorFixtureFromBaseApp updates app.asar package version and ElectronAsarIntegrity", async (t) => {
+  if (process.platform !== "darwin") return;
+  const asar = (await import("@electron/asar")).default;
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "opl-fast-successor-asar-"));
+  t.after(() => rm(workDir, { recursive: true, force: true }));
+
+  const baseApp = path.join(workDir, "base", "One Person Lab.app");
+  const contents = path.join(baseApp, "Contents");
+  const macosDir = path.join(contents, "MacOS");
+  const resourcesDir = path.join(contents, "Resources");
+  await mkdir(macosDir, { recursive: true });
+  await mkdir(resourcesDir, { recursive: true });
+
+  const asarSource = path.join(workDir, "asar-src");
+  await mkdir(asarSource, { recursive: true });
+  await writeFile(path.join(asarSource, "package.json"), `${JSON.stringify({ name: "opl-studio", version: "26.12.591", main: "desktop/main.mjs" }, null, 2)}\n`);
+  await writeFile(path.join(asarSource, "hello.txt"), "hello-asar\n");
+  const baseAsarPath = path.join(resourcesDir, "app.asar");
+  await asar.createPackageWithOptions(asarSource, baseAsarPath, { unpack: "package.json" });
+  const baseHeaderSha = createHash("sha256").update(asar.getRawHeader(baseAsarPath).headerString, "utf8").digest("hex");
+
+  await writeFile(path.join(contents, "Info.plist"), [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><dict>',
+    '  <key>CFBundleExecutable</key><string>One Person Lab</string>',
+    '  <key>CFBundleIdentifier</key><string>cn.onepersonlab.opl.test</string>',
+    '  <key>CFBundleName</key><string>One Person Lab</string>',
+    '  <key>CFBundleShortVersionString</key><string>26.12.591</string>',
+    '  <key>CFBundleVersion</key><string>26.12.591</string>',
+    '  <key>ElectronAsarIntegrity</key><dict>',
+    '    <key>Resources/app.asar</key><dict>',
+    '      <key>algorithm</key><string>SHA256</string>',
+    `      <key>hash</key><string>${baseHeaderSha}</string>`,
+    '    </dict>',
+    '  </dict>',
+    '</dict></plist>',
+    ''
+  ].join("\n"));
+  await cp("/bin/echo", path.join(macosDir, "One Person Lab"));
+  await writeFile(path.join(resourcesDir, "app-update.yml"), "provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\n");
+  const baseSign = spawnSync("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", baseApp], { encoding: "utf8" });
+  assert.equal(baseSign.status, 0, baseSign.stderr);
+
+  const output = path.join(workDir, "target-feed");
+  const built = await buildSignedSuccessorFixtureFromBaseApp({
+    baseAppPath: baseApp,
+    output,
+    version: "26.12.592",
+    productName: "One Person Lab",
+    architecture: "arm64",
+    signingIdentity: "-"
+  });
+  assert.equal(built.built, true);
+
+  const unpacked = path.join(workDir, "unpacked");
+  await mkdir(unpacked, { recursive: true });
+  const dittoRes = spawnSync("/usr/bin/ditto", ["-x", "-k", built.zipPath, unpacked], { encoding: "utf8" });
+  assert.equal(dittoRes.status, 0, dittoRes.stderr);
+  const unpackedApp = path.join(unpacked, "One Person Lab.app");
+  const targetAsarPath = path.join(unpackedApp, "Contents", "Resources", "app.asar");
+  const targetUnpackedPkg = JSON.parse(await readFile(path.join(unpackedApp, "Contents", "Resources", "app.asar.unpacked", "package.json"), "utf8"));
+  assert.equal(targetUnpackedPkg.version, "26.12.592");
+  const parsedAsarHeader = asar.getRawHeader(targetAsarPath);
+  const expectedTargetHeaderSha = createHash("sha256").update(parsedAsarHeader.headerString, "utf8").digest("hex");
+  const plistHash = spawnSync("/usr/libexec/PlistBuddy", ["-c", "Print :ElectronAsarIntegrity:Resources/app.asar:hash", path.join(unpackedApp, "Contents", "Info.plist")], { encoding: "utf8" });
+  assert.equal(plistHash.status, 0, plistHash.stderr);
+  assert.equal(plistHash.stdout.trim(), expectedTargetHeaderSha);
+  assert.equal(asar.extractFile(targetAsarPath, "hello.txt").toString("utf8"), "hello-asar\n");
+});
