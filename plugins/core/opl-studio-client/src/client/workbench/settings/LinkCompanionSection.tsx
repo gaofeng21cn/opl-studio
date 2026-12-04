@@ -45,7 +45,7 @@ function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean): Unif
       : key === "antigravity"
         ? "Antigravity"
         : key === "dsh"
-          ? "DSH"
+          ? (zh ? "协作工作台" : "Collaboration Workbench")
           : first.name;
     let detail: string;
     if (!enabled) {
@@ -236,7 +236,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
       {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL 账号" : "Open OPL account"}</button> : null}
       {(connectionReplaced || needsRecovery(state?.internet)) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { recoveryAttempt.current = 0; updateStatus(await bridge.reconnectInternet()); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "立即重连" : "Reconnect now"}</button> : null}
     </SettingRow>
-    {showBackgroundControls ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用 Codex、Antigravity 与 DSH。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
+    {showBackgroundControls ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用本机对话与智能体工具。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
       <Switch label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} checked={standaloneActive} disabled={busy || !bridge.setBackgroundService} onChange={next => {
         if (!bridge.setBackgroundService) return;
         void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: next })); });

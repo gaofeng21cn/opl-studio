@@ -55,8 +55,9 @@ html[data-opl-host="desktop"] .opl-studio-dsh-root::before {
   z-index: 1;
   top: 0;
   right: 0;
-  left: 80px;
+  left: max(80px, var(--dsh-frame-leading-clearance, 80px));
   height: 28px;
+  pointer-events: none;
   -webkit-app-region: drag;
 }
 
@@ -81,6 +82,7 @@ select {
   padding: 0 4px 0 8px;
   border: 0;
   border-radius: 24px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -228,7 +230,7 @@ select {
 }
 
 .opl-dsh-thread {
-  width: min(748px, calc(100% - 40px));
+  width: min(calc(100% - 40px), clamp(680px, 64%, 880px));
   flex: 1 0 auto;
   align-self: center;
   display: flex;
@@ -246,7 +248,7 @@ select {
   min-height: 46px;
   display: flex;
   align-items: center;
-  padding: 8px 32px 6px;
+  padding: max(8px, var(--dsh-frame-top-clearance, 0px)) 32px 6px max(32px, var(--dsh-frame-leading-clearance, 0px));
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-base);
 }
@@ -256,7 +258,7 @@ select {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  width: min(748px, 100%);
+  width: min(100%, clamp(680px, 64%, 880px));
   margin: 0 auto;
 }
 
@@ -298,6 +300,7 @@ select {
   padding: 0 4px 0 8px;
   border: 0;
   border-radius: 24px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -831,6 +834,7 @@ select {
   flex: none;
   margin-top: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-label-caption);
 }
 
@@ -934,6 +938,7 @@ select {
   gap: 4px;
   padding: 2px 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-layer-2);
   font-size: 11px;
 }

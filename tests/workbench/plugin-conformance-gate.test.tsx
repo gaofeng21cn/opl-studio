@@ -328,3 +328,126 @@ test("first-party CSS and workbench style templates exclude phantom tokens, bare
   );
   expect(workspaceCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
 });
+
+test("serializeElicitationContent preserves boolean and numeric schema types instead of stringifying", async () => {
+  const { serializeElicitationContent } = await import(
+    "../../plugins/core/opl-studio-client/src/client/workbench/CodexServerRequestPanel"
+  );
+  const properties = {
+    confirmWrite: { type: "boolean" },
+    maxRetries: { type: "integer" },
+    threshold: { type: "number" },
+    note: { type: "string" }
+  };
+  const content = serializeElicitationContent(Object.entries(properties), {
+    confirmWrite: true,
+    maxRetries: "3",
+    threshold: "0.75",
+    note: "ready"
+  });
+  expect(content).toEqual({
+    confirmWrite: true,
+    maxRetries: 3,
+    threshold: 0.75,
+    note: "ready"
+  });
+  expect(typeof content.confirmWrite).toBe("boolean");
+  expect(typeof content.maxRetries).toBe("number");
+});
+
+test("DeclarativeSettingsForm preserves dirty user edits across background refresh until explicitly discarded or saved", async () => {
+  const projection = readUiContributionsProjection({
+    ui_contributions: {
+      surface_kind: "opl_app_ui_contributions_projection.v1",
+      entries: [
+        {
+          contribution_key: "pkg:dirty-check",
+          contribution_id: "dirty-check",
+          package_id: "pkg",
+          slot: "settings.section",
+          contribution_kind: "view",
+          trust_tier: "declarative",
+          scope: "root",
+          sort_order: 10,
+          view: {
+            view_id: "v1",
+            view_type: "settings_form",
+            data_ref: "pkg#form",
+            title_i18n: { "zh-CN": "测试表单", "en-US": "Test Form" }
+          },
+          commands: [
+            {
+              command_id: "save",
+              action_ref: "pkg#save",
+              label_i18n: { "zh-CN": "保存", "en-US": "Save" },
+              confirmation_required: false
+            }
+          ],
+          badges: []
+        }
+      ]
+    }
+  });
+
+  const initialForm = readSettingsFormResult({
+    schema_version: "opl-app-settings-form.v1",
+    status: "ready",
+    submit_command_id: "save",
+    fields: [{ field_id: "endpoint", field_type: "string", label_i18n: { "zh-CN": "地址", "en-US": "Endpoint" }, effect_timing: "immediate" }],
+    values: { endpoint: "https://old.example" }
+  })!;
+  const refreshedForm = readSettingsFormResult({
+    schema_version: "opl-app-settings-form.v1",
+    status: "ready",
+    submit_command_id: "save",
+    fields: [{ field_id: "endpoint", field_type: "string", label_i18n: { "zh-CN": "地址", "en-US": "Endpoint" }, effect_timing: "immediate" }],
+    values: { endpoint: "https://polled.example" }
+  })!;
+
+  await act(async () => {
+    root.render(
+      <DeclarativeSettingsForm
+        entry={projection.entries[0]!}
+        result={initialForm}
+        owner={{
+          locale: "zh",
+          actionAvailable: true,
+          refreshRevision: 1,
+          readData: async () => initialForm,
+          onAction: async () => ({ status: "succeeded" })
+        }}
+        onSaved={() => {}}
+      />
+    );
+  });
+
+  const input = document.querySelector<HTMLInputElement>("input[type='text']")!;
+  expect(input.value).toBe("https://old.example");
+
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "https://user-typing.example");
+    input.dispatchEvent(new browser.Event("input", { bubbles: true }));
+    input.dispatchEvent(new browser.Event("change", { bubbles: true }));
+  });
+  expect(input.value).toBe("https://user-typing.example");
+
+  await act(async () => {
+    root.render(
+      <DeclarativeSettingsForm
+        entry={projection.entries[0]!}
+        result={refreshedForm}
+        owner={{
+          locale: "zh",
+          actionAvailable: true,
+          refreshRevision: 2,
+          readData: async () => refreshedForm,
+          onAction: async () => ({ status: "succeeded" })
+        }}
+        onSaved={() => {}}
+      />
+    );
+  });
+
+  expect(document.querySelector<HTMLInputElement>("input[type='text']")?.value).toBe("https://user-typing.example");
+});

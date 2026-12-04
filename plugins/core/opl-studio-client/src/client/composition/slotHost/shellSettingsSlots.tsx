@@ -175,9 +175,11 @@ export function settingsSearchTargets(
 ): (SettingsSearchTarget & { keywords?: string })[] {
   const pages = settingsDestinations(locale);
   const targetFor = (destination: SettingsDestinationId, label: string, rowLabel?: string, keywords?: string) => {
-    const page = pages.find(page => settingsSubDestinations(page.id, locale).some(item => item.id === destination))!;
+    const page = pages.find(page => settingsSubDestinations(page.id, locale).some(item => item.id === destination))
+      ?? pages.find(page => page.id === "capabilities")
+      ?? pages[0]!;
     const subpages = settingsSubDestinations(page.id, locale);
-    return { label, pageLabel: page.label, destination, subpageLabel: subpages.length > 1 ? subpages.find(item => item.id === destination)!.label : undefined, rowLabel, keywords };
+    return { label, pageLabel: page.label, destination, subpageLabel: subpages.length > 1 ? subpages.find(item => item.id === destination)?.label : undefined, rowLabel, keywords };
   };
   const targets = pages.flatMap(page => settingsSubDestinations(page.id, locale).map(item => targetFor(item.id, item.label)));
   for (const entry of searchableSettings) {
@@ -263,14 +265,24 @@ export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, ac
     : undefined;
   useEffect(() => {
     if (!requestedSettings) return;
+    if (requestedSettings.open && requestedSettings.destination === "agents") {
+      actions.close();
+      studio.openPrimaryView("applications");
+      return;
+    }
     if (requestedSettings.open && requestedSettings.destination) {
       setMobileView(requestedSettings.destination === "about" ? "about" : "destinations");
     } else if (requestedSettings.open) {
       setMobileView("categories");
     }
     applySettingsShellNavigation(requestedSettings, actions, requestedPrimary ? settingsSectionId(requestedPrimary) : undefined);
-  }, [requestedSettings?.revision, requestedSettings?.open, requestedPrimary, actions]);
+  }, [requestedSettings?.revision, requestedSettings?.open, requestedPrimary, actions, studio]);
   const navigate = (destination: SettingsDestinationId) => {
+    if (destination === "agents") {
+      actions.close();
+      studio.openPrimaryView("applications");
+      return;
+    }
     setNavigatedDestination(destination);
     setMobileView(destination === "about" ? "about" : "destinations");
     const primary = settingsDestinations(studio.locale).find(page => settingsSubDestinations(page.id, studio.locale).some(item => item.id === destination));

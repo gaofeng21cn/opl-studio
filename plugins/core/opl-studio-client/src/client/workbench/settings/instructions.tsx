@@ -65,17 +65,35 @@ export function CodexInstructionsEditor({
           <div className="settings-editor-heading">
             <span>
               <strong>AGENTS.md</strong>
-              <small>{locale === "zh" ? "Codex 会在本机任务中读取这个用户文件" : "Codex reads this user file for local tasks"}</small>
+              <small>{locale === "zh" ? "助手会在本机任务中读取这个个人指令文件" : "The assistant reads this user file for local tasks"}</small>
             </span>
             <StatusValue status={userAgents?.status} locale={locale} />
           </div>
           <textarea
             value={userDraft}
-            aria-label={locale === "zh" ? "本机 Codex 指令" : "Local Codex instructions"}
+            aria-label={locale === "zh" ? "本机助手指令" : "Local assistant instructions"}
             spellCheck={false}
             onChange={(event) => setUserDraft(event.currentTarget.value)}
           />
-          {userDraft !== (userAgents?.content ?? "") ? <p className="settings-inline-note" role="status">{sourceChanged ? (locale === "zh" ? "原文件已变更，草稿已保留。请先复制草稿并与最新内容核对，再保存。" : "The source changed. Your draft is preserved; copy it and reconcile with the latest content before saving.") : (locale === "zh" ? "有未保存的修改" : "Unsaved changes")}</p> : null}
+          {userDraft !== (userAgents?.content ?? "") ? (
+            <div className="settings-inline-note" role="status">
+              <span>{sourceChanged ? (locale === "zh" ? "磁盘上的文件已在外部更新，你的草稿已保留：可重新载入磁盘内容，或直接保存当前草稿覆盖。" : "The file on disk changed externally. Your draft is preserved: reload from disk or save to overwrite.") : (locale === "zh" ? "有未保存的修改" : "Unsaved changes")}</span>
+              {sourceChanged ? (
+                <button
+                  className="settings-inline-command"
+                  type="button"
+                  style={{ marginLeft: 8 }}
+                  onClick={() => {
+                    setUserDraft(userAgents?.content ?? "");
+                    userBaseline.current = { content: userAgents?.content ?? "", sha256: userAgents?.sha256 };
+                    setSourceChanged(false);
+                  }}
+                >
+                  {locale === "zh" ? "载入磁盘最新内容" : "Reload from disk"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="settings-editor-footer">
             <small>{userAgents?.path ?? (locale === "zh" ? "本机指令路径尚未就绪" : "The local instruction path is not ready")}{userAgents?.sizeBytes !== undefined ? ` · ${formatBytes(userAgents.sizeBytes, locale === "zh" ? "zh-CN" : "en-US")}` : ""}</small>
             <span className="settings-row-actions">
@@ -85,17 +103,22 @@ export function CodexInstructionsEditor({
               <button
                 className="settings-action-button"
                 type="button"
-                disabled={busyKey !== null || sourceChanged || userDraft === (userAgents?.content ?? "")}
-                onClick={() => onAction({
-                  key: "instructions:user:save",
-                  actionId: "codex_user_instructions_set",
-                  label: saveLabel,
-                  payload: { content: userDraft, expected_sha256: userBaseline.current.sha256 ?? null },
-                  confirmationRequired: false
-                })}
+                disabled={busyKey !== null || userDraft === (userAgents?.content ?? "")}
+                onClick={() => {
+                  const latestSha = userAgents?.sha256 ?? userBaseline.current.sha256 ?? null;
+                  userBaseline.current = { content: userDraft, sha256: userAgents?.sha256 };
+                  setSourceChanged(false);
+                  onAction({
+                    key: "instructions:user:save",
+                    actionId: "codex_user_instructions_set",
+                    label: saveLabel,
+                    payload: { content: userDraft, expected_sha256: latestSha },
+                    confirmationRequired: false
+                  });
+                }}
               >
                 {busyKey === "instructions:user:save" ? <LoaderCircle className="spin" aria-hidden="true" size={13} /> : <Save aria-hidden="true" size={13} />}
-                {locale === "zh" ? "保存" : "Save"}
+                {sourceChanged ? (locale === "zh" ? "覆盖保存" : "Overwrite & save") : (locale === "zh" ? "保存" : "Save")}
               </button>
             </span>
           </div>

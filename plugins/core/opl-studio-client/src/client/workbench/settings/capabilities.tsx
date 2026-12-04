@@ -10,12 +10,12 @@ import { SettingsGroup, SettingRow, StatusValue, OfficialDshCapability } from ".
 import { localizedPackageDescription, agentPackagePresentationStatus, packageDependencyPresentationStatus, isCapabilityCatalogPackage } from "./packages";
 
 export const officialDshCapabilities: OfficialDshCapability[] = [
-  { id: "dsh-plugin-manager", pluginIds: ["@deepseek-ai/dsh-plugin-manager", "plugin-manager"], label: { zh: "插件管理", en: "Plugin management" }, description: { zh: "吸收 DSH 的插件发现、详情和设置入口，安装与启用动作交给 OPL Package owner。", en: "Reuse DSH discovery, details, and settings entry points while OPL Package owners execute install and enable actions." }, owner: { zh: "Framework / Package owner", en: "Framework / Package owner" }, integrated: true },
-  { id: "dsh-auto-review", pluginIds: ["@deepseek-ai/dsh-experimental-auto-review", "auto-review"], label: { zh: "Auto Review", en: "Auto Review" }, description: { zh: "吸收审阅开关和拒绝后的继续/停止交互，审批事实仍由 Codex owner 回读。", en: "Reuse review controls and continue/stop decisions after denial; Codex remains the approval owner." }, owner: { zh: "Codex / App Server", en: "Codex / App Server" }, integrated: true },
-  { id: "dsh-shortcuts", pluginIds: ["@deepseek-ai/dsh-client-ui-shortcuts", "shortcuts"], label: { zh: "快捷键", en: "Keyboard shortcuts" }, description: { zh: "吸收 DSH 的搜索、编辑、冲突提示和恢复默认；绑定属于 App 本地偏好。", en: "Reuse DSH search, editing, conflict warnings, and reset flow; bindings are App-local preferences." }, owner: { zh: "App / Shell local", en: "App / Shell local" }, integrated: true },
+  { id: "dsh-plugin-manager", pluginIds: ["@deepseek-ai/dsh-plugin-manager", "plugin-manager"], label: { zh: "插件管理", en: "Plugin management" }, description: { zh: "提供插件发现、详情和设置入口，安装与启用动作由应用包管理器统一执行。", en: "Reuse discovery, details, and settings entry points while OPL Package owners execute install and enable actions." }, owner: { zh: "Framework / Package owner", en: "Framework / Package owner" }, integrated: true },
+  { id: "dsh-auto-review", pluginIds: ["@deepseek-ai/dsh-experimental-auto-review", "auto-review"], label: { zh: "自动安全审阅", en: "Auto Review" }, description: { zh: "提供自动审阅开关与拒绝后的继续/停止交互，审批记录由本机服务回读确认。", en: "Reuse review controls and continue/stop decisions after denial; approval state is confirmed via readback." }, owner: { zh: "Codex / App Server", en: "Codex / App Server" }, integrated: true },
+  { id: "dsh-shortcuts", pluginIds: ["@deepseek-ai/dsh-client-ui-shortcuts", "shortcuts"], label: { zh: "快捷键", en: "Keyboard shortcuts" }, description: { zh: "支持快捷键搜索、编辑、冲突提示与恢复默认，存储在本地偏好中。", en: "Shortcut search, editing, conflict warnings, and reset flow stored in local preferences." }, owner: { zh: "App / Shell local", en: "App / Shell local" }, integrated: true },
   { id: "dsh-time-context", pluginIds: ["@deepseek-ai/dsh-time-context", "time-context"], label: { zh: "时间上下文", en: "Time context" }, description: { zh: "提供可选的时间上下文，每次发送更新日期、时间和时区，不读取日历。", en: "Optionally include the current date, time and timezone with each message; no calendar access." }, owner: { zh: "Codex / Context owner", en: "Codex / Context owner" }, integrated: true },
-  { id: "dsh-schedule", pluginIds: ["@deepseek-ai/dsh-schedule", "@deepseek-ai/dsh-client-ui-schedule", "schedule"], label: { zh: "计划任务", en: "Scheduled tasks" }, description: { zh: "DSH 的任务表单、重复规则和运行历史已由 OPL Workbench Services 接入。", en: "DSH task forms, recurrence rules, and run history are integrated through OPL Workbench Services." }, owner: { zh: "Framework / Temporal", en: "Framework / Temporal" }, integrated: true },
-  { id: "dsh-inspector", pluginIds: ["@deepseek-ai/dsh-experimental-inspector", "inspector"], label: { zh: "任务 Inspector", en: "Task inspector" }, description: { zh: "DSH Inspector 的详情分栏由 OPL typed projection 驱动，默认保持按需打开。", en: "The DSH Inspector pattern is driven by OPL typed projections and remains on-demand by default." }, owner: { zh: "OPL App projection", en: "OPL App projection" }, integrated: true },
+  { id: "dsh-schedule", pluginIds: ["@deepseek-ai/dsh-schedule", "@deepseek-ai/dsh-client-ui-schedule", "schedule"], label: { zh: "计划任务", en: "Scheduled tasks" }, description: { zh: "定时任务表单、重复规则与运行历史已接入后台任务服务。", en: "Task forms, recurrence rules, and run history integrated through Workbench Services." }, owner: { zh: "Framework / Temporal", en: "Framework / Temporal" }, integrated: true },
+  { id: "dsh-inspector", pluginIds: ["@deepseek-ai/dsh-experimental-inspector", "inspector"], label: { zh: "任务详情面板", en: "Task inspector" }, description: { zh: "右侧详情分栏由项目状态与文件视图驱动，默认按需展开。", en: "The side inspector panel is driven by typed project projections and opens on demand." }, owner: { zh: "OPL App projection", en: "OPL App projection" }, integrated: true },
   { id: "dsh-voice-input", pluginIds: ["@deepseek-ai/dsh-experimental-client-ui-voice-input", "voice-input"], label: { zh: "语音输入", en: "Voice input" }, description: { zh: "吸收 DSH 的入口、未就绪引导和权限状态；识别服务由支持的浏览器提供，不支持时提示系统听写。", en: "Browser speech recognition inserts text into the draft; unsupported runtimes explain how to use system dictation." }, owner: { zh: "Capability / connection owner", en: "Capability / connection owner" }, integrated: true }
 ];
 
@@ -36,11 +36,13 @@ export function CapabilityDirectory({
   showTechnicalDetails,
   onRefresh,
   onNavigate,
-  onOpenSchedules
+  onOpenSchedules,
+  onOpenSoftwareCenter
 }: {
   catalog: CodexCapabilityCatalog;
   onNavigate?: (destination: SettingsContextDestinationId) => void;
   onOpenSchedules?: () => void;
+  onOpenSoftwareCenter?: (section?: "applications" | "updates" | "sources" | "resources", packageId?: string) => void;
   packageLifecycle: AgentPackageLifecycleRef[];
   status: "idle" | "loading" | "ready" | "error";
   error: string;
@@ -138,7 +140,7 @@ export function CapabilityDirectory({
   return (
     <section className="settings-capability-directory" data-testid="opl-settings-capability-directory">
       <SettingsGroup title={locale === "zh" ? "按用途配置" : "Configure by purpose"}>
-        {([{ destination: "resources", zh: "连接账户与外部应用", en: "Connect accounts and apps" }, { destination: "agents", zh: "安装专业智能体", en: "Install specialist agents" }, { destination: "instructions", zh: "调整助手行为", en: "Customize assistant behavior" }, { destination: "memory", zh: "查看与纠正记忆", en: "Review and correct memory" }] as const).map(item => <SettingRow key={item.destination} label={item[locale]}><button type="button" className="settings-inline-command" onClick={() => onNavigate?.(item.destination)}>{locale === "zh" ? "打开" : "Open"}</button></SettingRow>)}
+        {([{ destination: "resources", zh: "连接账户与外部应用", en: "Connect accounts and apps" }, { destination: "agents", zh: "安装专业智能体", en: "Install specialist agents" }, { destination: "instructions", zh: "调整助手行为", en: "Customize assistant behavior" }, { destination: "memory", zh: "查看与纠正记忆", en: "Review and correct memory" }] as const).map(item => <SettingRow key={item.destination} label={item[locale]}><button type="button" className="settings-inline-command" onClick={() => item.destination === "agents" && onOpenSoftwareCenter ? onOpenSoftwareCenter("applications") : onNavigate?.(item.destination)}>{locale === "zh" ? "打开" : "Open"}</button></SettingRow>)}
         {onOpenSchedules ? <SettingRow label={locale === "zh" ? "安排自动任务" : "Schedule work"}><button className="settings-inline-command" onClick={onOpenSchedules}>{locale === "zh" ? "打开计划任务" : "Open scheduled tasks"}</button></SettingRow> : null}
       </SettingsGroup>
       <div className="settings-capability-toolbar">
@@ -187,7 +189,7 @@ export function CapabilityDirectory({
       ) : null)}
       {showTechnicalDetails ? (
         <details className="settings-upstream-details">
-          <summary>{locale === "zh" ? "DSH 能力接入详情" : "DSH capability integration details"}</summary>
+          <summary>{locale === "zh" ? "内置能力接入详情" : "Built-in capability integration details"}</summary>
           <p>{locale === "zh" ? "以下是基础能力的接入进度，不计入可用能力目录。" : "Integration progress for upstream features; these are not counted as available capabilities."}</p>
           {officialItems.map((item) => (
             <details key={item.id} className="settings-capability-row">

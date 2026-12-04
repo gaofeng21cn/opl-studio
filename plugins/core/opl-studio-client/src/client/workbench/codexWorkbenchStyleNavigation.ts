@@ -23,7 +23,7 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border-right: 1px solid var(--opl-border);
+    border-right: 0.5px solid var(--opl-border);
     background: var(--opl-sidebar);
     padding-top: var(--opl-native-titlebar-inset);
   }
@@ -150,6 +150,7 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
 
   .sidebar-scroll::-webkit-scrollbar-thumb {
     border-radius: 999px;
+    corner-shape: round;
     background: color-mix(in oklab, var(--opl-text) 12%, transparent);
   }
 
@@ -274,6 +275,7 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
     height: 7px;
     flex: 0 0 7px;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-success);
   }
 
@@ -347,7 +349,7 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
   .sidebar-footer {
     flex: 0 0 auto;
     padding: 7px 8px 8px;
-    border-top: 1px solid var(--opl-border);
+    border-top: 0.5px solid var(--opl-border);
   }
 
   .sidebar-footer button {
@@ -360,6 +362,7 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
     display: inline-grid;
     place-items: center;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-success);
     color: var(--opl-canvas);
     font-size: var(--opl-text-xs);
@@ -418,8 +421,8 @@ export const codexWorkbenchStyleNavigation = `  .opl-studio {
     justify-content: space-between;
     gap: 12px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--opl-border);
-    background: rgba(255, 255, 255, 0.94);
+    border-bottom: 0.5px solid var(--opl-border);
+    background: color-mix(in srgb, var(--dsw-alias-bg-base) 94%, transparent);
   }
 
   .topbar-copy,

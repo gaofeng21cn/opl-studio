@@ -135,7 +135,7 @@ export const searchableSettings: Array<{ destination: SettingsDestinationId | "m
   { destination: "preferences", labels: ["字号大小", "Font size"], keywords: "字体 字号" },
   { destination: "preferences", labels: ["任务完成通知", "Task completion notifications"] },
   { destination: "models", labels: ["任务权限", "Task permissions"], keywords: "执行前确认 审批 confirmation approval access" },
-  { destination: "models", labels: ["Auto Review", "自动审阅"], keywords: "approval review 审批" },
+  { destination: "models", labels: ["自动安全审阅", "Auto Review"], keywords: "Auto Review 自动审阅 approval review 审批" },
   { destination: "models", labels: ["时间上下文", "Time context"], keywords: "时间 时区 timezone" },
   { destination: "preferences", labels: ["快捷键", "Keyboard shortcuts"], keywords: "热键 hotkey" },
   { destination: "preferences", labels: ["语音输入", "Voice input"], keywords: "听写 录音 dictation recording" },

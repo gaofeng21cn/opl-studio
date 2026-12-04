@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Activity,
   Archive,
@@ -110,16 +110,41 @@ export function RuntimeStatusPanel({
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveError, setArchiveError] = useState("");
   const [archiveNotice, setArchiveNotice] = useState("");
+  const appliedFocusRef = useRef<{ focus: OplStudioShellPanelFocus; itemResolved: boolean } | null>(null);
 
   useEffect(() => {
-    if (!panelFocus) return;
-    if (panelFocus.agentId) setAgentId(panelFocus.agentId);
-    if (panelFocus.projectId) setProjectId(panelFocus.projectId);
-    if (panelFocus.workItemId && projection?.items) {
+    if (!panelFocus) {
+      appliedFocusRef.current = null;
+      return;
+    }
+    const prev = appliedFocusRef.current;
+    const isNewFocus = !prev
+      || prev.focus !== panelFocus
+      || (panelFocus.revision !== undefined && prev.focus.revision !== panelFocus.revision);
+    if (isNewFocus) {
+      if (panelFocus.agentId) setAgentId(panelFocus.agentId);
+      if (panelFocus.projectId) setProjectId(panelFocus.projectId);
+      let resolved = !panelFocus.workItemId;
+      if (panelFocus.workItemId && projection?.items) {
+        const matched = projection.items.find(
+          (candidate) => candidate.id === panelFocus.workItemId || candidate.workItemId === panelFocus.workItemId
+        );
+        if (matched) {
+          setActiveDetailItemId(matched.id);
+          resolved = true;
+        }
+      }
+      appliedFocusRef.current = { focus: panelFocus, itemResolved: resolved };
+      return;
+    }
+    if (!prev.itemResolved && panelFocus.workItemId && projection?.items) {
       const matched = projection.items.find(
         (candidate) => candidate.id === panelFocus.workItemId || candidate.workItemId === panelFocus.workItemId
       );
-      if (matched) setActiveDetailItemId(matched.id);
+      if (matched) {
+        setActiveDetailItemId(matched.id);
+        prev.itemResolved = true;
+      }
     }
   }, [panelFocus, projection?.items]);
 

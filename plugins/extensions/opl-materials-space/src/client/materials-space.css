@@ -20,6 +20,11 @@
   border-bottom: 0.5px solid var(--opl-border);
 }
 
+html[data-opl-host="desktop"] .materials-header {
+  padding-top: max(14px, var(--dsh-frame-top-clearance, 28px));
+  padding-left: max(20px, var(--dsh-frame-leading-clearance, 20px));
+}
+
 .materials-header-title {
   display: flex;
   align-items: center;
@@ -29,8 +34,9 @@
 
 .materials-header-title h1 {
   margin: 0;
-  font-size: var(--opl-text-lg, 17px);
-  font-weight: var(--opl-weight-semibold);
+  font-size: var(--dsw-font-l-20-font-size, 20px);
+  line-height: var(--dsw-font-l-20-line-height, 28px);
+  font-weight: 500;
 }
 
 .materials-header-title p {
@@ -288,6 +294,7 @@
   padding: 3px 9px;
   border: 0.5px solid var(--opl-border);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--opl-canvas);
   color: var(--opl-muted);
   font-size: 11px;

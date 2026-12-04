@@ -7,6 +7,7 @@ export type OplStudioShellPanelFocus = {
   projectId?: string;
   workItemId?: string;
   relativePath?: string;
+  revision?: number;
 };
 
 export type OplStudioShellSnapshot = {

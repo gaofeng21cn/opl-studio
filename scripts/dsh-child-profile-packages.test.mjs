@@ -22,23 +22,6 @@ async function pack(directory, destination) {
   return path.join(destination, item.filename);
 }
 
-async function oldCodexAgentsPackage(source, destination) {
-  const directory = path.join(destination, "old-codex-agents");
-  await fs.mkdir(directory, { recursive: true });
-  await Promise.all(["package.json", "LICENSE", "cordis.patch.yml"].map(async file => {
-    try { await fs.copyFile(path.join(source, file), path.join(directory, file)); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
-  }));
-  await fs.cp(path.join(source, "lib"), path.join(directory, "lib"), { recursive: true });
-  const manifestPath = path.join(directory, "package.json");
-  const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-  delete manifest.dependencies;
-  delete manifest.peerDependencies;
-  delete manifest.peerDependenciesMeta;
-  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  return pack(directory, directory);
-}
-
 async function createProfile({ temp, codexAgentsTarball, superagentTarball }) {
   const home = path.join(temp, "home");
   const profile = path.join(home, "profiles/opl-studio");
@@ -114,15 +97,10 @@ test("Superagent child profile boots with the packed Codex Agents dependency clo
   const [codexAgentsTarball, superagentTarball] = await Promise.all([
     pack(agentDir, temp), pack(superagentDir, temp)
   ]);
-  const oldTarball = await oldCodexAgentsPackage(agentDir, temp);
-
-  const failed = await createProfile({ temp: path.join(temp, "before"), codexAgentsTarball: oldTarball, superagentTarball });
-  const oldHost = await bootProfile(failed.home, temp);
-  try {
-    const error = await oldHost.context.oplSuperagent.start().then(() => null, error => error);
-    assert.ok(error, "the package without its DSH runtime peers must fail to load in the child profile");
-    assert.match(error.diagnostic, /ERR_MODULE_NOT_FOUND[\s\S]*@deepseek-ai\/dsh-llm/);
-  } finally { await oldHost.core.close(); }
+  const agentManifest = JSON.parse(await fs.readFile(path.join(agentDir, "package.json"), "utf8"));
+  // DSH's installation-scope resolver supplies carrier peers even when a
+  // profile package omits them, so keep the declaration contract explicit.
+  assert.equal(agentManifest.peerDependencies?.["@deepseek-ai/dsh-llm"], "0.2.3-alpha.3");
 
   const installed = await createProfile({ temp: path.join(temp, "after"), codexAgentsTarball, superagentTarball });
   const host = await bootProfile(installed.home, temp);

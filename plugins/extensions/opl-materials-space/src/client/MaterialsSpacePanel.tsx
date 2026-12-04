@@ -115,6 +115,7 @@ export function MaterialsSpacePanel({
     workItemTitle?: string;
   } | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
+  const appliedFocusRef = useRef<OplStudioShellPanelFocus | null>(null);
 
   const loadSpaces = useCallback(async (refresh = false) => {
     setCatalogStatus("loading");
@@ -124,10 +125,10 @@ export function MaterialsSpacePanel({
       setCatalog(data);
       setCatalogStatus("ready");
       setSelectedProjectId((current) => {
+        if (current && data.projects.some((p) => p.projectId === current)) return current;
         if (panelFocus?.projectId && data.projects.some((p) => p.projectId === panelFocus.projectId)) {
           return panelFocus.projectId;
         }
-        if (current && data.projects.some((p) => p.projectId === current)) return current;
         return data.projects.find((p) => p.exists)?.projectId ?? data.projects[0]?.projectId ?? null;
       });
     } catch (reason) {
@@ -142,12 +143,17 @@ export function MaterialsSpacePanel({
 
   useEffect(() => {
     if (!panelFocus || !catalog) return;
+    const prev = appliedFocusRef.current;
+    const isSameFocus = prev === panelFocus
+      || (prev !== null && panelFocus.revision !== undefined && prev.revision === panelFocus.revision);
+    if (isSameFocus) return;
+    appliedFocusRef.current = panelFocus;
     if (panelFocus.projectId && catalog.projects.some((p) => p.projectId === panelFocus.projectId)) {
       setSelectedProjectId(panelFocus.projectId);
       setSelectedWorkItemId(panelFocus.workItemId ?? "all");
       if (panelFocus.agentId) {
-        setCollapsedAgents((prev) => {
-          const next = new Set(prev);
+        setCollapsedAgents((prevSet) => {
+          const next = new Set(prevSet);
           next.delete(panelFocus.agentId!);
           return next;
         });
@@ -579,11 +585,11 @@ export function MaterialsSpacePanel({
                     <button
                       key={wi.workItemId}
                       type="button"
-                      title={wi.title}
+                      title={wi.title && wi.title !== wi.workItemId ? `${wi.title} (${wi.workItemId})` : wi.workItemId}
                       aria-pressed={selectedWorkItemId === wi.workItemId}
                       onClick={() => setSelectedWorkItemId(wi.workItemId)}
                     >
-                      {wi.workItemId}
+                      {wi.title || wi.workItemId}
                     </button>
                   ))}
                 </div>
@@ -691,7 +697,16 @@ export function MaterialsSpacePanel({
                               <div className="materials-entry-body">
                                 <strong title={entry.relativePath}>{entry.name}</strong>
                                 <div className="materials-entry-sub">
-                                  <span>{entry.group}</span>
+                                  <span>{zh ? (
+                                    entry.group === "Workspace overview" ? "工作区概览"
+                                    : entry.group === "Deliveries" ? "交付成果"
+                                    : entry.group === "Manuscript" ? "论文文稿"
+                                    : entry.group === "Publication" ? "出版稿"
+                                    : entry.group === "Reports" ? "分析报告"
+                                    : entry.group === "Artifacts" ? "过程产物"
+                                    : entry.group.startsWith("Artifacts / ") ? `过程产物 / ${entry.group.slice("Artifacts / ".length)}`
+                                    : entry.group
+                                  ) : entry.group}</span>
                                   <span title={entry.relativePath}>{entry.relativePath}</span>
                                 </div>
                               </div>

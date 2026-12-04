@@ -114,7 +114,7 @@ export const codexWorkbenchStyleContributions = `  .opl-contribution-slot {
     grid-template-columns: minmax(76px, 0.3fr) minmax(0, 1fr);
     gap: 10px;
     padding: 5px 0;
-    border-bottom: 1px solid var(--opl-border);
+    border-bottom: 0.5px solid var(--opl-border);
   }
 
   .opl-structured-fields > div:last-child {
@@ -256,7 +256,7 @@ export const codexWorkbenchStyleContributions = `  .opl-contribution-slot {
     align-items: center;
     gap: 6px;
     padding: 5px 10px;
-    border: 1px solid var(--dsw-alias-border-l2, var(--opl-border));
+    border: 0.5px solid var(--dsw-alias-border-l2, var(--opl-border));
     border-radius: var(--dsw-radius-sm, 6px);
     cursor: pointer;
     font-size: var(--dsw-font-xs-13-font-size);
@@ -281,7 +281,7 @@ export const codexWorkbenchStyleContributions = `  .opl-contribution-slot {
     width: min(320px, 100%);
     min-height: 72px;
     padding: 8px 10px;
-    border: 1px solid var(--dsw-alias-border-l2, var(--opl-border));
+    border: 0.5px solid var(--dsw-alias-border-l2, var(--opl-border));
     border-radius: var(--dsw-radius-sm, 6px);
     background: transparent;
     color: inherit;

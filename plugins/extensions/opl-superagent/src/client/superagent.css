@@ -1,5 +1,16 @@
-.opl-superagent { height: 100%; min-height: 0; display: flex; flex-direction: column; padding: 20px; gap: 12px; overflow: auto; }
+.opl-superagent {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: max(24px, var(--dsh-frame-top-clearance, 24px)) max(24px, calc((100% - 960px) / 2)) 24px;
+  gap: 16px;
+  overflow: auto;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+}
 .opl-superagent header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.opl-superagent h1 { margin: 0 0 8px; font-size: var(--dsw-font-l-20-font-size); line-height: var(--dsw-font-l-20-line-height); }
-.opl-superagent p { margin: 0; line-height: 1.6; }
-.opl-superagent iframe { flex: 1; width: 100%; min-height: 520px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
+.opl-superagent h1 { margin: 0 0 6px; font-size: var(--dsw-font-l-20-font-size, 20px); line-height: var(--dsw-font-l-20-line-height, 28px); font-weight: 500; }
+.opl-superagent p { margin: 0; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
+.opl-superagent iframe { flex: 1; width: 100%; min-height: 520px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: transparent; }

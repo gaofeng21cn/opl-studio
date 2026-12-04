@@ -8,6 +8,11 @@
   background: var(--dsw-alias-bg-base);
 }
 
+html[data-opl-host="desktop"] .opl-flow-host-shell {
+  padding-top: var(--dsh-frame-top-clearance, 0px);
+  box-sizing: border-box;
+}
+
 .opl-flow-host-frame {
   flex: 1 1 auto;
   width: 100%;

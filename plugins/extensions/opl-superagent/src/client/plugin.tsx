@@ -42,14 +42,14 @@ export function SuperagentPanel() {
   return (
     <PluginErrorBoundary pluginId="@gaofeng21cn/opl-superagent" pluginLabel={zh ? "Superagent 工单台" : "Superagent"} locale={locale}>
       <section className="opl-superagent" data-testid="opl-superagent">
-        <header><div><h1>{zh ? "Superagent 工单台" : "Superagent Tickets"}</h1><p>{zh ? "面向外部 GitHub / 飞书来单的无人值守工单台：按来源与授权策略建立工单并通过 Codex 执行与恢复；个人跨工具长期任务请使用「OPL Flow 总控」，单会话组队请使用「智能体协作」。" : "Unattended ticket desk for external GitHub/Feishu intake via Codex. Use OPL Flow for personal cross-carrier goals and Agent collaboration for in-thread teams."}</p></div>
+        <header><div><h1>{zh ? "Superagent 工单台" : "Superagent Tickets"}</h1><p>{zh ? "面向外部 GitHub / 飞书来单的无人值守工单台：按来源与授权策略建立工单并自动执行与恢复；个人跨工具长期任务请使用「OPL Flow 总控」，单会话组队请使用「智能体协作」。" : "Unattended ticket desk for external GitHub/Feishu intake. Use OPL Flow for personal cross-carrier goals and Agent collaboration for in-thread teams."}</p></div>
           <Button disabled={busy || !state} onClick={() => void execute(state?.state === "running" ? "stop" : "start")}>{busy ? (zh ? "处理中…" : "Working…") : state?.state === "running" ? (zh ? "停止" : "Stop") : (zh ? "启动工作台" : "Start workbench")}</Button></header>
         {error && <p role="alert">{error}</p>}
         {state?.error && <p role="alert">{state.error}</p>}
-        {state?.state !== "running" && <p>{zh ? "使用 App 的 Codex 模型与登录状态。启动后配置仓库专用账号、来源、授权策略和执行目录；配置与工单会在停止后保留。" : "Uses the App’s Codex models and sign-in. Start the workbench to configure its repository account, Sources, Policy and execution directory. Settings and Tickets persist after stopping."}</p>}
+        {state?.state !== "running" && <p>{zh ? "复用应用的默认模型与登录状态。启动后配置仓库专用账号、来源、授权策略和执行目录；配置与工单会在停止后保留。" : "Uses the app's default models and sign-in. Start the workbench to configure its repository account, Sources, Policy and execution directory. Settings and Tickets persist after stopping."}</p>}
         {state?.state === "running" && state.url && (local
-          ? <div className="opl-superagent-launch"><p>{zh ? "DSH 工作台需要在顶层页面完成一次登录交换，完成后即可使用同一工作台。" : "The DSH workbench completes its sign-in exchange in a top-level page before use."}</p><a href={state.url} target="_blank" rel="noopener noreferrer">{zh ? "打开工作台" : "Open workbench"}</a></div>
-          : <p>{zh ? "工作台监听 Studio 所在机器的回环地址。请在该机器打开，或通过 SSH 转发工作台端口后访问。" : "The workbench listens on the Studio machine's loopback address. Open it there or forward its port over SSH."}<br /><a href={state.url} target="_blank" rel="noreferrer">{zh ? "本机工作台地址" : "Local workbench address"}</a></p>)}
+          ? <div className="opl-superagent-launch"><p>{zh ? "工单工作台首次打开需在新标签页完成一次本机授权验证，完成后即可直接使用。" : "The ticket workbench completes a one-time local authorization check in a new tab before use."}</p><a href={state.url} target="_blank" rel="noopener noreferrer">{zh ? "打开工作台" : "Open workbench"}</a></div>
+          : <p>{zh ? "工作台监听当前运行主机的本地回环地址。请在该主机打开，或通过 SSH 转发工作台端口后访问。" : "The workbench listens on the host machine's loopback address. Open it there or forward its port over SSH."}<br /><a href={state.url} target="_blank" rel="noreferrer">{zh ? "本机工作台地址" : "Local workbench address"}</a></p>)}
       </section>
     </PluginErrorBoundary>
   );
@@ -83,7 +83,7 @@ export function SuperagentSettingsCard({ locale }: OplSettingsGroupOwner) {
     <SettingsGroup
       packageId="@gaofeng21cn/opl-superagent"
       title={zh ? "Superagent 工单工作台" : "Superagent ticket workbench"}
-      description={zh ? "复⽤ App Codex 模型与登录状态管理工单来源与策略；配置与工单在停止后保留。" : "Run ticket intake and policy-guarded execution using the App Codex session."}
+      description={zh ? "复用应用的默认模型与登录状态管理工单来源与策略；配置与工单在停止后保留。" : "Run ticket intake and policy-guarded execution using the app's default model session."}
     >
       <SettingRow label={zh ? "运行状态" : "Service state"}>
         <span className="runtime-setting-control">

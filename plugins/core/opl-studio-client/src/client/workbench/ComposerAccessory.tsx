@@ -37,7 +37,7 @@ export function ComposerAccessory({
   return (
     <>
       {Object.keys(recoveredDrafts ?? {}).length > 0 ? <details data-testid="opl-recovered-drafts">
-        <summary>{locale === "zh" ? "从 Preview 保留的其他草稿" : "Additional drafts recovered from Preview"}</summary>
+        <summary>{locale === "zh" ? "从旧版恢复的未发送草稿" : "Recovered unsent drafts"}</summary>
         {Object.entries(recoveredDrafts ?? {}).map(([id, text]) => <div key={id}>
           <pre style={{ whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto" }}>{text}</pre>
           <button type="button" onClick={() => onUpdatePrompt(prompt ? `${prompt}\n\n${text}` : text)}>{locale === "zh" ? "追加到当前草稿" : "Append to current draft"}</button>

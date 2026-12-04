@@ -587,13 +587,14 @@ function ChannelPinForm({ challenge, action, available, zh, onAction }: {
   const inputRef = useRef<HTMLInputElement>(null);
   const submitted = useRef(false);
   const [pending, setPending] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [pin, setPin] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!available || submitted.current || challenge.expiresAtMs <= Date.now()) return;
+    if (!available || submitted.current || locked || challenge.expiresAtMs <= Date.now()) return;
     if (!/^[0-9]{1,16}$/.test(pin)) {
       setInvalid(true);
       inputRef.current?.focus();
@@ -602,19 +603,31 @@ function ChannelPinForm({ challenge, action, available, zh, onAction }: {
     submitted.current = true;
     setPending(true);
     setFeedback("");
+    const submittedPin = pin;
     setPin("");
-    const waitingMessage = zh ? "还在等待连接状态，请查看手机微信的确认结果。" : "Waiting for connection status. Check the confirmation in Weixin.";
+    const waitingMessage = zh ? "尚未收到确认结果，请查看手机微信提示或重新输入验证码。" : "Verification status not yet confirmed. Check Weixin or enter a new code.";
     try {
-      const outcome = await onAction({ ...action, input: { ...action.input, verify_code: pin } });
-      if (!outcome) return;
-      if (outcome.status === "cancelled" || (outcome.status === "failed" && outcome.retryable === true)) {
-        submitted.current = false;
-        setPending(false);
-        setFeedback(zh ? "验证未完成，请重新输入手机微信上的数字。" : "Verification did not complete. Re-enter the digits shown in Weixin.");
-      } else if (outcome.status === "failed") {
-        setFeedback(waitingMessage);
+      const outcome = await onAction({ ...action, input: { ...action.input, verify_code: submittedPin } });
+      submitted.current = false;
+      setPending(false);
+      if (!outcome || outcome.status === "succeeded") {
+        return;
+      }
+      if (outcome.status === "cancelled") {
+        setPin(submittedPin);
+        setFeedback(outcome.message || (zh ? "已取消验证，验证码已保留。" : "Verification cancelled; PIN retained."));
+        return;
+      }
+      if (outcome.retryable === true) {
+        setFeedback(outcome.message || (zh ? "验证未通过，请核对手机微信显示的最新数字后重试。" : "Verification failed. Check Weixin and enter the PIN again."));
+      } else {
+        setLocked(true);
+        setFeedback(outcome.message || waitingMessage);
       }
     } catch {
+      submitted.current = false;
+      setPending(false);
+      setLocked(true);
       setFeedback(waitingMessage);
     }
   }
@@ -647,12 +660,13 @@ function ChannelPinForm({ challenge, action, available, zh, onAction }: {
         onInvalid={() => setInvalid(true)}
         onChange={event => {
           setPin(event.target.value);
+          setLocked(false);
           if (event.target.validity.valid) setInvalid(false);
           setFeedback("");
         }}
       />
       {invalid ? <p id={inputId + "-error"} className="settings-inline-note">{zh ? "请输入 1 至 16 位数字。" : "Enter 1 to 16 digits."}</p> : null}
-      <button className="settings-action-button" type="submit" disabled={!available || pending || challenge.expiresAtMs <= Date.now()}>{zh ? "验证并继续" : "Verify and continue"}</button>
+      <button className="settings-action-button" type="submit" disabled={!available || pending || locked || challenge.expiresAtMs <= Date.now()}>{zh ? "验证并继续" : "Verify and continue"}</button>
       <div role="status">{feedback}</div>
     </form>
   );
@@ -919,33 +933,61 @@ function RemoteCompanionActions({
 function RemoteCompanionDeviceRow({
   device,
   result,
+  entry,
   owner,
   deviceNames,
-  setDeviceNames
+  setDeviceNames,
+  onRename
 }: {
   device: OplRemoteCompanionAccessDevice;
   result: OplRemoteCompanionAccessResult;
+  entry: OplUiContribution;
   owner: OplContributionSlotOwner;
   deviceNames: Record<string, string>;
   setDeviceNames: (update: (current: Record<string, string>) => Record<string, string>) => void;
+  onRename: (action: OplRemoteCompanionAccessAction) => void;
 }) {
-  const renameAvailable = result.actions.some((action) => action.commandId === "device.rename" && action.input.device_id === device.deviceId);
+  const renameAction = result.actions.find((action) => action.commandId === "device.rename" && action.input.device_id === device.deviceId);
+  const renameCommand = renameAction ? entry.commands.find((candidate) => candidate.commandId === renameAction.commandId) : undefined;
+  const draftName = deviceNames[device.deviceId] ?? device.displayName;
+  const trimmedName = draftName.trim();
+  const canSubmitRename = Boolean(
+    renameAction
+    && renameCommand
+    && owner.actionAvailable
+    && trimmedName.length > 0
+    && trimmedName.length <= 256
+    && trimmedName !== device.displayName
+  );
   return (
     <div className="opl-remote-companion-device-row">
       <div>
         <strong>{device.displayName}</strong>
         <span>{device.deviceType === "mobile" ? (owner.locale === "zh" ? "移动设备" : "Mobile") : (owner.locale === "zh" ? "桌面设备" : "Desktop")}</span>
       </div>
-      {renameAvailable ? (
-        <label>
-          <span>{owner.locale === "zh" ? "设备名称" : "Device name"}</span>
-          <input
-            value={deviceNames[device.deviceId] ?? device.displayName}
-            maxLength={256}
-            autoComplete="off"
-            onChange={(event) => setDeviceNames((current) => ({ ...current, [device.deviceId]: event.currentTarget.value }))}
-          />
-        </label>
+      {renameAction ? (
+        <div className="opl-remote-companion-device-rename" style={{ display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+          <label>
+            <span>{owner.locale === "zh" ? "设备名称" : "Device name"}</span>
+            <input
+              value={draftName}
+              maxLength={256}
+              autoComplete="off"
+              onChange={(event) => setDeviceNames((current) => ({ ...current, [device.deviceId]: event.currentTarget.value }))}
+            />
+          </label>
+          {renameCommand ? (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<Pencil aria-hidden="true" size={13} />}
+              disabled={!canSubmitRename}
+              onClick={() => onRename(renameAction)}
+            >
+              {contributionLabel(renameCommand.label, owner.locale, renameCommand.commandId)}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -1070,10 +1112,10 @@ function RemoteCompanionAccessView({ entry, owner }: {
       {result.devices?.length ? (
         <section className="opl-remote-companion-devices" data-testid="opl-remote-companion-access-devices">
           <h3><Users aria-hidden="true" size={15} />{owner.locale === "zh" ? "已连接设备" : "Connected devices"}</h3>
-          {result.devices.map((device) => <RemoteCompanionDeviceRow key={device.deviceId} device={device} result={result} owner={owner} deviceNames={deviceNames} setDeviceNames={setDeviceNames} />)}
+          {result.devices.map((device) => <RemoteCompanionDeviceRow key={device.deviceId} device={device} result={result} entry={entry} owner={owner} deviceNames={deviceNames} setDeviceNames={setDeviceNames} onRename={runAction} />)}
         </section>
       ) : null}
-      <RemoteCompanionActions actions={result.actions} entry={entry} owner={owner} fields={fields} onAction={runAction} />
+      <RemoteCompanionActions actions={result.actions.filter((action) => action.commandId !== "device.rename")} entry={entry} owner={owner} fields={fields} onAction={runAction} />
     </div>
   );
 }

@@ -222,11 +222,32 @@ export function McpAppWorkspace(props: McpAppProps) {
   }
   const [error, setError] = useState("");
   const [authRequired, setAuthRequired] = useState<McpAuthorizationRequired | null>(null);
+  const moreMenuRef = useRef<HTMLDetailsElement>(null);
   const generation = useRef(0);
   const active = useRef<{ view: McpAppSession; owner: McpAppsBridge } | null>(null);
   const pending = useRef<Promise<void>>(Promise.resolve());
   const consumedEntry = useRef<McpAppProps["preferredEntry"]>(undefined);
   const zh = locale === "zh";
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const details = moreMenuRef.current;
+      if (details?.open && !details.contains(event.target as Node)) {
+        details.open = false;
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && moreMenuRef.current?.open) {
+        moreMenuRef.current.open = false;
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   async function release() {
     const previous = active.current;
@@ -348,7 +369,7 @@ export function McpAppWorkspace(props: McpAppProps) {
         <span className="opl-mcp-app-session-state" role="status" data-started={Boolean(currentSession)}>{sessionLabel(current)}</span>
         {currentSession ? <Button variant="outline" type="button" onClick={() => { setInputs(inputsFor(current)); transition(); }}>{zh ? "关闭界面" : "Close UI"}</Button> : <Button variant="primary" className="opl-mcp-app-start" type="button" disabled={!current.readOnly || requiredInputMissing || !threadId || busy} onClick={open}>{busy ? (zh ? "处理中…" : "Opening…") : error ? (zh ? "重新打开" : "Retry opening") : (zh ? "打开界面" : "Open UI")}</Button>}
       </> : null}
-      <details className="opl-mcp-app-menu">
+      <details ref={moreMenuRef} className="opl-mcp-app-menu">
         <summary className="opl-mcp-app-menu-trigger">{zh ? "更多" : "More"}</summary>
         <div onClick={event => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}>
           {threadId ? <Button variant="outline" type="button" disabled={loading} onClick={() => setCatalogAttempt(value => value + 1)}>{zh ? "刷新目录" : "Refresh directory"}</Button> : null}
@@ -358,10 +379,10 @@ export function McpAppWorkspace(props: McpAppProps) {
       </details>
       {props.onConversation ? <Button variant="outline" type="button" onClick={props.onConversation}>{zh ? "返回对话" : "Back to chat"}</Button> : null}
     </header>
-    {!threadId ? <div className="opl-mcp-app-empty"><strong>{zh ? "先打开一个对话" : "Open a conversation first"}</strong><p>{zh ? "应用会使用该对话已有的连接和权限。回到对话后，从左侧选择已有对话，再打开工作台。" : "Apps use that conversation’s connections and permissions."}</p>{props.onConversation ? <Button variant="outline" type="button" onClick={props.onConversation}>{zh ? "选择对话" : "Choose a conversation"}</Button> : null}</div> : null}
+    {!threadId ? <div className="opl-mcp-app-empty"><strong>{zh ? "先打开或新建一个对话" : "Open or start a conversation first"}</strong><p>{zh ? "专用界面会复用对应对话的工作目录与连接授权。点击下方前往对话页选择已有对话或发起新对话后，即可在此打开界面。" : "Interactive apps reuse that conversation’s workspace and connection permissions. Open an existing conversation or start a new one first."}</p><div className="opl-mcp-auth-actions">{props.onConversation ? <Button variant="primary" type="button" onClick={props.onConversation}>{zh ? "前往对话" : "Go to conversation"}</Button> : null}{props.onManage ? <Button variant="outline" type="button" onClick={props.onManage}>{zh ? "打开软件中心" : "Open Software Center"}</Button> : null}</div></div> : null}
     {threadId && loading ? <p className="opl-mcp-app-notice" role="status">{zh ? "正在加载可用应用…" : "Loading available apps…"}</p> : null}
     {catalogError ? <div className="opl-mcp-app-error"><p role="alert">{catalogError.includes("mcp_app_thread_busy") ? (zh ? "此对话的连接正在由另一窗口使用。请选择其他对话，或在另一窗口释放连接后重试。" : "This conversation's connection is in use by another window. Choose another conversation or retry after that window releases it.") : (zh ? "应用连接未就绪，请重新连接目录；也可到软件中心检查连接。" : "App connections are not ready. Retry the directory or check Software Center.")}</p><details><summary>{zh ? "错误详情" : "Error details"}</summary><p>{catalogError}</p></details><Button variant="outline" type="button" onClick={() => setCatalogAttempt(value => value + 1)}>{zh ? "重试目录" : "Retry directory"}</Button>{props.onConversation ? <Button variant="outline" type="button" onClick={props.onConversation}>{zh ? "选择对话" : "Choose a conversation"}</Button> : null}</div> : null}
-    {threadId && !loading && !apps.length && !catalogError ? <div className="opl-mcp-app-empty"><strong>{zh ? "当前会话没有可用的 MiniApp" : "No MiniApps are available in this conversation"}</strong><p>{zh ? "前往软件中心检查安装与连接，再返回会话刷新目录。" : "Check installation and connections in Software Center, then refresh this directory."}</p>{props.onManage ? <Button variant="outline" type="button" onClick={props.onManage}>{zh ? "打开软件中心" : "Open Software Center"}</Button> : null}</div> : null}
+    {threadId && !loading && !apps.length && !catalogError ? <div className="opl-mcp-app-empty"><strong>{zh ? "当前对话暂无可用的专用界面" : "No interactive apps are available in this conversation"}</strong><p>{zh ? "前往软件中心检查安装与连接，再返回对话刷新目录。" : "Check installation and connections in Software Center, then refresh this directory."}</p>{props.onManage ? <Button variant="outline" type="button" onClick={props.onManage}>{zh ? "打开软件中心" : "Open Software Center"}</Button> : null}</div> : null}
     {authRequired ? (
       <section className="opl-mcp-auth-banner" data-testid="opl-mcp-auth-required" role="alert">
         <p>{zh ? "该应用需要资料库或连接授权才能继续。" : "This app requires library or connection authorization to continue."}</p>

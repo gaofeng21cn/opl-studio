@@ -78,7 +78,7 @@ function WorkspaceFilesTreeSession({ threadId, workspace, locale, listWorkspace,
     actions={store.actions}
     {...face}
     t={(key, params) => {
-      const template = dictionary[key];
+      const template = dictionary[key] ?? String(key);
       return template.replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ""));
     }}
   />;

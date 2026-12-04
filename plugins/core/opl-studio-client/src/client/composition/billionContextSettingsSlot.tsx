@@ -56,12 +56,12 @@ export function BillionContextSettingsSection({
   if (!read && !hostBridge?.readDshPluginCatalog) return null;
   if (!write && !hostBridge?.manageDshPlugin) return null;
   const detail = zh
-    ? "通过本机代理压缩 Codex 长对话，并在本机保存可恢复的上下文。重启后应用。"
-    : "Compress long Codex conversations through a local proxy and store recoverable context on this host. Applies after restart.";
+    ? "通过本机代理压缩超长对话，并在本机保存可恢复的上下文。重启后生效。"
+    : "Compress long conversations through a local proxy and store recoverable context on this computer. Applies after restart.";
   const status = error
     ? (zh ? "无法读取或保存设置" : "Could not read or save the preference")
     : preference?.enabled && preference.startupFailed
-      ? (zh ? "代理启动失败，已切回原生 Codex" : "Proxy startup failed. Switched to native Codex.")
+      ? (zh ? "代理启动失败，已切回默认对话模式" : "Proxy startup failed. Switched back to standard conversation mode.")
       : preference && preference.enabled !== preference.active
         ? (zh ? "等待重启" : "Restart pending")
         : null;
