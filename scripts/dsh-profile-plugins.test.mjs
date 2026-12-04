@@ -24,6 +24,14 @@ import {
 } from "./dsh-profile-plugins.mjs";
 import { readDshBinding } from "./dsh-upstream.mjs";
 import { mergePublicFeedIndex } from "./publish-dsh-plugin-feed.mjs";
+import {
+  DEFAULT_OPL_MIRROR_ORIGIN,
+  checkRegistryUpdates as checkUpdatesFromHostKit,
+  downloadVerifiedPluginTarball,
+  resolveOplMirrorOrigin,
+  rewriteDshFeedUrlToMirror,
+  updateRegistryPlugins as updatePluginsFromHostKit
+} from "../packages/host-kit/src/profile-plugin-updates.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dshCohortVersion = readDshBinding({ repositoryRoot: root }).version;
@@ -451,4 +459,111 @@ test("update-source --changed auto-selects modified plugin without touching real
   );
   const after = await inspectProfile({ installAnchor: anchor, home });
   assert.deepEqual(after.overrides.map(entry => entry.name), ["@gaofeng21cn/opl-flow-workbench"]);
+});
+
+test("public DSH plugin feed and tarball download prefer mirror and Fail-Open on network error or integrity mismatch", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-dsh-mirror-fail-open-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+
+  assert.equal(resolveOplMirrorOrigin({}), DEFAULT_OPL_MIRROR_ORIGIN);
+  assert.equal(resolveOplMirrorOrigin({ OPL_MIRROR_BASE_URL: "off" }), null);
+  assert.equal(
+    rewriteDshFeedUrlToMirror(
+      "https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/opl-superagent-0.1.9.tgz",
+      "https://dl.medopl.com"
+    ),
+    "https://dl.medopl.com/dsh-plugins/opl-superagent-0.1.9.tgz"
+  );
+  assert.equal(rewriteDshFeedUrlToMirror("https://evil.example.com/a/b.tgz", "https://dl.medopl.com"), null);
+
+  const home = path.join(temp, "home");
+  const installAnchor = path.join(root, "package.json");
+  const name = "@gaofeng21cn/opl-superagent";
+  const currentVersion = JSON.parse(await fs.readFile(path.join(root, "plugins/extensions/opl-superagent/package.json"), "utf8")).version;
+  const nextVersion = inc(currentVersion, "patch");
+  const validBytes = Buffer.from("mirrored-dsh-plugin-tarball-bytes");
+  const integrity = "sha512-" + createHash("sha512").update(validBytes).digest("base64");
+  const assetName = `opl-superagent-${nextVersion}.tgz`;
+  const githubTarballUrl = `https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/${assetName}`;
+  const mirrorOrigin = "https://mirror.example.test";
+  const mergedFeed = mergePublicFeedIndex(null, [{
+    dirName: "opl-superagent",
+    name,
+    version: nextVersion,
+    engines: { dsh: dshCohortVersion },
+    peerDependencies: {},
+    assetName,
+    integrity
+  }]);
+
+  // 1. Mirror hits cleanly for both index and tarball.
+  const hitUrls = [];
+  const checkedHit = await checkUpdatesFromHostKit({
+    installAnchor,
+    home,
+    names: [name],
+    mirrorOrigin,
+    fetchImpl: async (url) => {
+      hitUrls.push(String(url));
+      assert.equal(String(url), `${mirrorOrigin}/dsh-plugins/dsh-plugin-index.json`);
+      return new Response(JSON.stringify(mergedFeed), { status: 200 });
+    }
+  });
+  assert.equal(checkedHit.plugins[name].available, nextVersion);
+  assert.deepEqual(hitUrls, [`${mirrorOrigin}/dsh-plugins/dsh-plugin-index.json`]);
+
+  const hitTarballCalls = [];
+  const dlHit = await downloadVerifiedPluginTarball({
+    name,
+    version: nextVersion,
+    tarballUrl: githubTarballUrl,
+    integrity,
+    cacheDir: path.join(temp, "cache-hit"),
+    mirrorOrigin,
+    fetchImpl: async (url) => {
+      hitTarballCalls.push(String(url));
+      assert.equal(String(url), `${mirrorOrigin}/dsh-plugins/${assetName}`);
+      return new Response(validBytes, { status: 200 });
+    }
+  });
+  assert.deepEqual(await fs.readFile(dlHit), validBytes);
+  assert.deepEqual(hitTarballCalls, [`${mirrorOrigin}/dsh-plugins/${assetName}`]);
+
+  // 2. Mirror returns 502 on index and corrupted bytes on tarball -> Fail-Open to GitHub with strict sha512 verification.
+  const fallbackUrls = [];
+  const updateRes = await updatePluginsFromHostKit({
+    installAnchor,
+    home,
+    names: [name],
+    mirrorOrigin,
+    fetchImpl: async (url) => {
+      const s = String(url);
+      fallbackUrls.push(s);
+      if (s === `${mirrorOrigin}/dsh-plugins/dsh-plugin-index.json`) {
+        return new Response("mirror index down", { status: 502 });
+      }
+      if (s === "https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/dsh-plugin-index.json") {
+        return new Response(JSON.stringify(mergedFeed), { status: 200 });
+      }
+      if (s === `${mirrorOrigin}/dsh-plugins/${assetName}`) {
+        return new Response(Buffer.from("corrupted-mirror-bytes"), { status: 200 });
+      }
+      if (s === githubTarballUrl) {
+        return new Response(validBytes, { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    },
+    run: async (_ctx, args) => {
+      assert.equal(args[0], "add");
+      assert.deepEqual(await fs.readFile(args[1]), validBytes);
+      return { exitCode: 1, timedOut: false, logPath: "fixture" };
+    }
+  }).catch((err) => err);
+  assert.match(String(updateRes?.message ?? updateRes), /Native DSH package operation failed/);
+  assert.deepEqual(fallbackUrls, [
+    `${mirrorOrigin}/dsh-plugins/dsh-plugin-index.json`,
+    "https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/dsh-plugin-index.json",
+    `${mirrorOrigin}/dsh-plugins/${assetName}`,
+    githubTarballUrl
+  ]);
 });

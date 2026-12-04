@@ -25,6 +25,55 @@ const REGISTRY_URL = "https://npm.pkg.github.com";
 const REGISTRY_HOST = "//npm.pkg.github.com/";
 const LEGACY_SCOPE = "@one-person-lab/";
 export const PUBLIC_FEED_URL = "https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/dsh-plugin-index.json";
+export const DEFAULT_OPL_MIRROR_ORIGIN = "https://dl.medopl.com";
+const DISABLED_MIRROR_VALUES = new Set(["off", "none", "direct", "false", "0"]);
+const LOOPBACK_MIRROR_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const DSH_FEED_DOWNLOAD_PREFIX = "https://github.com/gaofeng21cn/opl-studio/releases/download/dsh-plugins-latest/";
+
+function validateMirrorOrigin(raw, env = process.env) {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "https:") return parsed.origin;
+    const isLoopbackHttp =
+      parsed.protocol === "http:" &&
+      (env?.NODE_ENV === "test" || process.env.NODE_ENV === "test") &&
+      LOOPBACK_MIRROR_HOSTS.has(parsed.hostname);
+    return isLoopbackHttp ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveOplMirrorOrigin(env = process.env) {
+  const raw = (env?.OPL_MIRROR_BASE_URL ?? process.env.OPL_MIRROR_BASE_URL)?.trim();
+  if (raw !== undefined && raw !== "") {
+    if (DISABLED_MIRROR_VALUES.has(raw.toLowerCase())) return null;
+    return validateMirrorOrigin(raw, env);
+  }
+  return DEFAULT_OPL_MIRROR_ORIGIN;
+}
+
+function effectiveDshMirrorOrigin({ mirrorOrigin, env = process.env, hasCustomFetch }) {
+  if (mirrorOrigin !== undefined) {
+    if (!mirrorOrigin) return null;
+    const trimmed = String(mirrorOrigin).trim();
+    if (!trimmed || DISABLED_MIRROR_VALUES.has(trimmed.toLowerCase())) return null;
+    return validateMirrorOrigin(trimmed, env);
+  }
+  const explicitEnv = (env?.OPL_MIRROR_BASE_URL ?? process.env.OPL_MIRROR_BASE_URL)?.trim();
+  if (hasCustomFetch && !explicitEnv) return null;
+  return resolveOplMirrorOrigin(env);
+}
+
+export function rewriteDshFeedUrlToMirror(rawUrl, mirrorOrigin) {
+  if (!mirrorOrigin || typeof rawUrl !== "string" || !rawUrl.startsWith(DSH_FEED_DOWNLOAD_PREFIX)) return null;
+  const asset = rawUrl.slice(DSH_FEED_DOWNLOAD_PREFIX.length);
+  if (!asset || asset.includes("/") || asset.includes("\\") || asset.includes("..") || asset.includes("?") || asset.includes("#")) {
+    return null;
+  }
+  return `${mirrorOrigin}/dsh-plugins/${asset}`;
+}
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -61,14 +110,16 @@ export function resolveBundledPnpm(installAnchor) {
   return {};
 }
 
-function isAllowedTarballUrl(rawUrl, allowLoopbackHttp = false) {
+function isAllowedTarballUrl(rawUrl, allowLoopbackHttp = false, allowedMirrorOrigin = null) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.username || parsed.password) return false;
     if (parsed.protocol === "http:") {
-      return allowLoopbackHttp && ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname);
+      if (allowLoopbackHttp && LOOPBACK_MIRROR_HOSTS.has(parsed.hostname)) return true;
+      return Boolean(allowedMirrorOrigin && parsed.origin === allowedMirrorOrigin);
     }
     if (parsed.protocol !== "https:") return false;
+    if (allowedMirrorOrigin && parsed.origin === allowedMirrorOrigin) return true;
     return parsed.hostname === "github.com" || parsed.hostname.endsWith(".githubusercontent.com");
   } catch {
     return false;
@@ -226,32 +277,53 @@ function readPackageMetadataResolvers(dir, installAnchor) {
 }
 
 /** Resolve published versions from the anonymous public release feed with DSH metadata admission. */
-export async function resolvePublicFeedVersions(names, dir, installAnchor, { feedUrl = process.env.OPL_DSH_PLUGIN_FEED_URL || PUBLIC_FEED_URL, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+export async function resolvePublicFeedVersions(names, dir, installAnchor, { feedUrl = process.env.OPL_DSH_PLUGIN_FEED_URL || PUBLIC_FEED_URL, fetchImpl = fetch, timeoutMs = 15000, mirrorOrigin, env = process.env } = {}) {
   const { readManifest, runtimeVersion } = readPackageMetadataResolvers(dir, installAnchor);
   const allowLoopbackHttp = isLoopbackHttpFeed(feedUrl);
-  let response;
-  try {
-    response = await fetchImpl(feedUrl, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-  } catch (error) {
-    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError" || error?.code === "ETIMEDOUT";
-    throw Object.assign(new Error("Public DSH plugin feed request failed"), { code: timedOut ? "timeout" : "network" });
+  const activeMirror = feedUrl === PUBLIC_FEED_URL
+    ? effectiveDshMirrorOrigin({ mirrorOrigin, env, hasCustomFetch: fetchImpl !== fetch })
+    : null;
+  let feed = null;
+  if (activeMirror) {
+    try {
+      const mirrorRes = await fetchImpl(`${activeMirror}/dsh-plugins/dsh-plugin-index.json`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 5000))
+      });
+      if (mirrorRes?.ok) {
+        const candidate = await mirrorRes.json();
+        if (candidate?.schema === "opl_dsh_plugin_public_feed.v1" && typeof candidate.plugins === "object" && candidate.plugins !== null && !Array.isArray(candidate.plugins)) {
+          feed = candidate;
+        }
+      }
+    } catch {
+      // Fail-Open to authoritative GitHub Release feed.
+    }
   }
-  if (!response?.ok) {
-    throw Object.assign(new Error(`Public DSH plugin feed returned HTTP ${response?.status}`), {
-      code: response?.status === 404 ? "feed_unavailable" : "network"
-    });
-  }
-  let feed;
-  try {
-    feed = await response.json();
-  } catch {
-    throw Object.assign(new Error("Public DSH plugin feed returned invalid JSON"), { code: "invalid_feed_response" });
-  }
-  if (feed?.schema !== "opl_dsh_plugin_public_feed.v1" || typeof feed.plugins !== "object" || feed.plugins === null || Array.isArray(feed.plugins)) {
-    throw Object.assign(new Error("Public DSH plugin feed schema is invalid"), { code: "invalid_feed_response" });
+  if (!feed) {
+    let response;
+    try {
+      response = await fetchImpl(feedUrl, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError" || error?.code === "ETIMEDOUT";
+      throw Object.assign(new Error("Public DSH plugin feed request failed"), { code: timedOut ? "timeout" : "network" });
+    }
+    if (!response?.ok) {
+      throw Object.assign(new Error(`Public DSH plugin feed returned HTTP ${response?.status}`), {
+        code: response?.status === 404 ? "feed_unavailable" : "network"
+      });
+    }
+    try {
+      feed = await response.json();
+    } catch {
+      throw Object.assign(new Error("Public DSH plugin feed returned invalid JSON"), { code: "invalid_feed_response" });
+    }
+    if (feed?.schema !== "opl_dsh_plugin_public_feed.v1" || typeof feed.plugins !== "object" || feed.plugins === null || Array.isArray(feed.plugins)) {
+      throw Object.assign(new Error("Public DSH plugin feed schema is invalid"), { code: "invalid_feed_response" });
+    }
   }
   const resolved = {};
   for (const name of names) {
@@ -286,8 +358,9 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
 }
 
 /** Download and integrity-verify a public DSH plugin tarball before handing it to DSH pnpm. */
-export async function downloadVerifiedPluginTarball({ name, version, tarballUrl, integrity, cacheDir, fetchImpl = fetch, allowLoopbackHttp = false, timeoutMs = 60000 }) {
-  if (!isAllowedTarballUrl(tarballUrl, allowLoopbackHttp)) {
+export async function downloadVerifiedPluginTarball({ name, version, tarballUrl, integrity, cacheDir, fetchImpl = fetch, allowLoopbackHttp = false, timeoutMs = 60000, mirrorOrigin, env = process.env }) {
+  const activeMirror = effectiveDshMirrorOrigin({ mirrorOrigin, env, hasCustomFetch: fetchImpl !== fetch });
+  if (!isAllowedTarballUrl(tarballUrl, allowLoopbackHttp, activeMirror)) {
     throw Object.assign(new Error(`Untrusted tarball URL for ${name}`), { code: "invalid_tarball_url" });
   }
   const parsedIntegrity = parseIntegrity(integrity);
@@ -302,6 +375,21 @@ export async function downloadVerifiedPluginTarball({ name, version, tarballUrl,
     const existing = fs.readFileSync(destination);
     if (matchesIntegrity(existing, parsedIntegrity)) return destination;
     fs.rmSync(destination, { force: true });
+  }
+  const mirroredUrl = rewriteDshFeedUrlToMirror(tarballUrl, activeMirror);
+  if (mirroredUrl) {
+    try {
+      const mirrorRes = await fetchImpl(mirroredUrl, { signal: AbortSignal.timeout(Math.min(timeoutMs, 15000)) });
+      if (mirrorRes?.ok) {
+        const mirrorBytes = Buffer.from(await mirrorRes.arrayBuffer());
+        if (matchesIntegrity(mirrorBytes, parsedIntegrity)) {
+          await writeFileAtomic(destination, mirrorBytes, { mode: 0o600 });
+          return destination;
+        }
+      }
+    } catch {
+      // Fail-Open to authoritative GitHub Release asset URL with full integrity check.
+    }
   }
   let response;
   try {
@@ -364,7 +452,7 @@ export function normalizePluginNames(names, available) {
   });
 }
 
-async function resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl }) {
+async function resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env }) {
   const dir = resolveProfileDir(profile, home);
   initProfile(dir, []);
   const snapshot = await inspectProfile({ installAnchor, home });
@@ -378,7 +466,7 @@ async function resolveUpdatePlan({ installAnchor, home, names, view, token, feed
     resolved = await resolveRegistryVersions(selected, dir, installAnchor, view);
   } else {
     try {
-      resolved = await resolvePublicFeedVersions(selected, dir, installAnchor, { feedUrl, fetchImpl });
+      resolved = await resolvePublicFeedVersions(selected, dir, installAnchor, { feedUrl, fetchImpl, mirrorOrigin, env });
       source = "public_feed";
     } catch (error) {
       if (hasProfileRegistryToken(dir)) {
@@ -410,18 +498,18 @@ async function resolveUpdatePlan({ installAnchor, home, names, view, token, feed
   return { dir, source, resolved, plugins };
 }
 
-export async function checkRegistryUpdates({ installAnchor, home, names, cwd = process.cwd(), view, token, feedUrl, fetchImpl } = {}) {
-  const plan = await resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl });
+export async function checkRegistryUpdates({ installAnchor, home, names, cwd = process.cwd(), view, token, feedUrl, fetchImpl, mirrorOrigin, env } = {}) {
+  const plan = await resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env });
   return { schema: "opl_dsh_plugin_updates.v1", profile, source: plan.source, plugins: plan.plugins, checkedAt: new Date().toISOString(), cwd };
 }
 
 export async function updateRegistryPlugins({ installAnchor, home, names, all = false, token, cwd = process.cwd(),
-  view, run = runPluginCommand, feedUrl, fetchImpl } = {}) {
+  view, run = runPluginCommand, feedUrl, fetchImpl, mirrorOrigin, env } = {}) {
   if (!all && !names?.length) throw new Error("Specify all or at least one plugin");
   const dir = resolveProfileDir(profile, home);
   initProfile(dir, []);
   if (token) ensureProfileNpmrc(dir, token);
-  const plan = await resolveUpdatePlan({ installAnchor, home, names: all ? undefined : names, view, token, feedUrl, fetchImpl });
+  const plan = await resolveUpdatePlan({ installAnchor, home, names: all ? undefined : names, view, token, feedUrl, fetchImpl, mirrorOrigin, env });
   const toInstall = Object.entries(plan.plugins).filter(([, value]) => value.state === "update_available");
   const failures = Object.fromEntries(Object.entries(plan.plugins).filter(([, value]) => value.state === "unavailable").map(([name, value]) => [name, value.reason]));
   if (!toInstall.length) {
@@ -449,7 +537,9 @@ export async function updateRegistryPlugins({ installAnchor, home, names, all = 
           integrity: target.integrity,
           cacheDir,
           fetchImpl,
-          allowLoopbackHttp
+          allowLoopbackHttp,
+          mirrorOrigin,
+          env
         });
         tarballPaths.push(filePath);
         acceptedTargets.push([name, value]);
