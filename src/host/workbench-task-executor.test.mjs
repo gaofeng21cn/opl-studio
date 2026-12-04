@@ -60,17 +60,24 @@ test("workbench action bridge retains preview/read-only/execute contracts, contr
 
   const ro = createOplPassthrough({ stateDir: daemon.stateDir, autoStart: false, env: { OPL_STUDIO_READ_ONLY: "1" } });
   t.after(() => ro.close());
-  const request = { actionId: "package_contribution_execute", payload: { package_id: "opl-workbench-services", ref: "workbench#cleanup", input: { ids: ["logs:x"] } } };
+  const request = { actionId: "package_contribution_execute", payload: { package_id: "opl-domain-fixture", ref: "domain#cleanup", input: { ids: ["logs:x"] } } };
   const preview = await ro.executeAction(request);
   assert.equal(preview.dryRun, true);
   assert.equal(preview.status, "preview_ready");
   assert.equal(preview.stdoutJson.confirmationId, "confirmation");
 
+  const workbenchPreview = await ro.executeAction({
+    actionId: "package_contribution_execute",
+    payload: { package_id: "opl-workbench-services", ref: "workbench#cleanup", input: { ids: ["logs:x"] } }
+  });
+  assert.equal(workbenchPreview.status, "preview_ready");
+  assert.equal(workbenchPreview.stdoutJson.confirmation_required, true);
+
   const blocked = await ro.executeAction({ ...request, dryRun: false });
   assert.equal(blocked.status, "blocked_read_only");
   assert.equal(calls.filter((c) => c.method === "app.action.execute").length, 1);
 
-  const read = await ro.readContribution({ packageId: "opl-workbench-services", ref: "workbench#tasks" });
+  const read = await ro.readContribution({ packageId: "opl-domain-fixture", ref: "domain#tasks" });
   assert.equal(read.stdoutJson.opl_app_contribution.response.result.status, "available");
 
   const drill = await ro.readFullDrilldown();
@@ -90,7 +97,7 @@ test("incompatible daemon or unavailable package contribution degrades cleanly w
   const opl = createOplPassthrough({ stateDir: daemon.stateDir, autoStart: false });
   t.after(() => opl.close());
   await assert.rejects(
-    () => opl.readContribution({ packageId: "opl-workbench-services", ref: "workbench#tasks" }),
+    () => opl.readContribution({ packageId: "opl-domain-fixture", ref: "domain#tasks" }),
     (err) => err instanceof OpldRpcError && err.rpcCode === -32004 && err.code === "PACKAGE_NOT_FOUND"
   );
 

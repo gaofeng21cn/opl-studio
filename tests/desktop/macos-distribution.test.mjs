@@ -86,7 +86,7 @@ test("macOS builder declares hardened runtime, ULFO, and the dedicated Studio up
 test("Studio afterPack writes the dedicated GitHub updater identity", () => {
   assert.deepEqual(buildAppUpdateConfig({
     publish: { provider: "github", owner: "gaofeng21cn", repo: "opl-studio" }
-  }), { provider: "github", owner: "gaofeng21cn", repo: "opl-studio" });
+  }), { provider: "github", owner: "gaofeng21cn", repo: "opl-studio", updaterCacheDirName: "One Person Lab Preview" });
   assert.throws(
     () => buildAppUpdateConfig({ publish: { provider: "github", owner: "other", repo: "other" } }),
     /dedicated identity-bound GitHub feed/
@@ -179,7 +179,7 @@ test("afterPack writes app-update.yml inside the single packaged app", async () 
 
   assert.equal(outputPath, path.join(appDir, "Contents", "Resources", "app-update.yml"));
   assert.equal(existsSync(outputPath), true);
-  assert.equal(await readFile(outputPath, "utf8"), "provider: github\nowner: gaofeng21cn\nrepo: opl-studio\n");
+  assert.equal(await readFile(outputPath, "utf8"), "provider: github\nowner: gaofeng21cn\nrepo: opl-studio\nupdaterCacheDirName: One Person Lab Preview\n");
   assert.equal(existsSync(path.join(appOutDir, "Contents", "Resources", "app-update.yml")), false);
 });
 
