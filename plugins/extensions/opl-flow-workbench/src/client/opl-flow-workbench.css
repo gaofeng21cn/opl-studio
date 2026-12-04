@@ -72,7 +72,7 @@ html[data-opl-host="desktop"] .opl-flow-host-shell {
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--ds-font-family-code, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 1.5;
   white-space: pre-wrap;

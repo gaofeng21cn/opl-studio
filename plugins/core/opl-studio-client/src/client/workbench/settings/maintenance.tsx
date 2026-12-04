@@ -138,7 +138,7 @@ export function ManagedUpdateGroup({
 }) {
   const unpackagedPreview = nativeUpdate?.reasonCode === "desktop_updater_requires_packaged_app";
   const version = unpackagedPreview ? (locale === "zh" ? "未发布" : "Unreleased") : nativeUpdate?.currentVersion
-    ? nativeUpdate.targetVersion && nativeUpdate.targetVersion !== nativeUpdate.currentVersion
+    ? !nativeUpdate.shellEquivalentSkipped && nativeUpdate.targetVersion && nativeUpdate.targetVersion !== nativeUpdate.currentVersion
       ? `${nativeUpdate.currentVersion} -> ${nativeUpdate.targetVersion}`
       : nativeUpdate.currentVersion
     : component?.installedVersion
@@ -148,9 +148,11 @@ export function ManagedUpdateGroup({
     : component?.latestVersion ?? "--";
   const autoPolicy = nativeUpdate
     ? nativeUpdate.supported
-      ? nativeUpdate.automatic === true
-        ? (locale === "zh" ? "后台检查与下载，退出时安装；也可选择立即重启。" : "Checks and downloads in the background; installs on quit, or restart now.")
-        : (locale === "zh" ? "手动检查与下载，准备就绪后重启安装。" : "Check and download manually, then restart to install.")
+      ? nativeUpdate.shellEquivalentSkipped
+        ? (locale === "zh" ? "桌面壳层已与最新构建一致（已免下载整包）；日常功能与界面通过插件和底座独立热更新。" : "Desktop shell matches the latest release (full download skipped); features and UI update independently via plugins and OPL Base.")
+        : nativeUpdate.automatic === true
+          ? (locale === "zh" ? "日常功能通过插件与底座独立热更新；仅当桌面壳层变更时后台差分下载，退出或重启时安装。" : "Features update via plugins and OPL Base; desktop shell downloads differentially only when changed and installs on quit or restart.")
+          : (locale === "zh" ? "日常功能通过插件与底座独立热更新；桌面壳层手动检查下载后重启安装。" : "Features update via plugins and OPL Base; check and download shell updates manually, then restart to install.")
       : (locale === "zh" ? "插件、扩展与运行组件仍会在后台自动更新。" : "Plugins, extensions, and runtime components still update automatically.")
     : component?.componentId === "opl_base"
       ? (locale === "zh" ? "仅显示当前版本" : "Current version only")
@@ -277,6 +279,14 @@ export function nativeAppUpdateFeedback(
     };
   }
   if (result.state === "not_available") {
+    if (result.shellEquivalentSkipped) {
+      return {
+        tone: "success",
+        message: result.currentVersion
+          ? (zh ? `桌面壳层已是最新（${result.currentVersion}，已跳过首装基线整包下载）；插件与底座独立热更新。` : `Desktop shell is up to date (${result.currentVersion}; baseline installer download skipped). Plugins and OPL Base update independently.`)
+          : (zh ? "桌面壳层已是最新（已跳过首装基线整包下载）；插件与底座独立热更新。" : "Desktop shell is up to date (baseline installer download skipped). Plugins and OPL Base update independently.")
+      };
+    }
     return {
       tone: "success",
       message: result.currentVersion

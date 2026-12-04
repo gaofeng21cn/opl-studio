@@ -16,7 +16,11 @@ export type ContextMenuTarget = {
 }[keyof StudioMenuTargets];
 export type ContextMenuTriggerProps = Pick<HTMLAttributes<HTMLElement>, "onContextMenu" | "onKeyDown" | "tabIndex">;
 export interface ContextMenuBindings {
-  getTriggerProps(target: ContextMenuTarget | (() => ContextMenuTarget) | undefined, handlers?: ContextMenuTriggerProps): ContextMenuTriggerProps;
+  getTriggerProps(
+    target: ContextMenuTarget | (() => ContextMenuTarget) | undefined,
+    handlers?: ContextMenuTriggerProps,
+    opener?: string,
+  ): ContextMenuTriggerProps;
 }
 export interface MenuAction {
   readonly id: string;
@@ -29,6 +33,7 @@ export interface MenuAction {
 }
 export interface ContextMenus {
   readonly active: ObservableSnapshot<ContextMenuTarget | null>;
+  readonly opener: ObservableSnapshot<string | null>;
   register<K extends keyof StudioMenuTargets>(contribution: {
     readonly id: string;
     readonly target: K;
@@ -36,7 +41,7 @@ export interface ContextMenus {
     observe?(target: StudioMenuTargets[K]): readonly ObservableSnapshot<unknown>[];
     resolve(target: StudioMenuTargets[K], signal: AbortSignal): readonly MenuAction[] | Promise<readonly MenuAction[]>;
   }): () => void;
-  open(target: ContextMenuTarget, point: MenuPoint): void;
+  open(target: ContextMenuTarget, point: MenuPoint, options?: { readonly opener: string }): void;
   close(): void;
   notify(text: string, success?: boolean): void;
 }
@@ -49,7 +54,7 @@ export interface WorkspaceActionRequest {
 }
 export function applyContextMenus(ctx: Context, config?: { resolutionTimeoutMs?: number }): void;
 export function createContextMenuBindings(
-  open: (target: ContextMenuTarget, point: MenuPoint) => void,
+  open: (target: ContextMenuTarget, point: MenuPoint, opener?: string) => void,
   active: () => boolean,
 ): ContextMenuBindings;
 export function SessionRenameDialog(props: {

@@ -1,0 +1,950 @@
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
+import { DEFAULT_PERMISSION_PROFILE, AppServerTransportError } from "@gaofeng21cn/opl-host-kit/app-server-protocol";
+import {
+  buildHostMcpTopology,
+  buildUnifiedPromptInjection,
+  isAgyThreadId,
+  resolveEffectiveStateDir,
+  stripAgyThreadIdPrefix,
+  toAgyThreadId
+} from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import {
+  resolveAgyExecutable,
+  resolveAgyLaunchEnvironment,
+  resolveAgyManagedHomeDir
+} from "./agy-env.mjs";
+
+export const DEFAULT_GEMINI_MODELS = Object.freeze([
+  Object.freeze({
+    id: "gemini-4-neon",
+    model: "gemini-4-neon",
+    displayName: "Gemini 4 Neon",
+    isDefault: false,
+    hidden: false,
+    defaultReasoningEffort: "xhigh",
+    supportedReasoningEfforts: Object.freeze([
+      { reasoningEffort: "low" },
+      { reasoningEffort: "medium" },
+      { reasoningEffort: "high" },
+      { reasoningEffort: "xhigh" }
+    ])
+  })
+]);
+
+const AGY_SUPPORTED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+function readJsonSafe(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonAtomic(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  } finally {
+    fs.rmSync(tempPath, { force: true });
+  }
+}
+
+function assertAbsoluteDirectory(targetPath, label) {
+  if (typeof targetPath !== "string" || !targetPath.trim() || !path.isAbsolute(targetPath)) {
+    throw new AppServerTransportError("invalid_request", `${label} must be an absolute directory path`);
+  }
+  const resolved = path.resolve(targetPath);
+  try {
+    if (!fs.statSync(resolved).isDirectory()) {
+      throw new AppServerTransportError("invalid_request", `${label} is not a directory: ${resolved}`);
+    }
+  } catch (error) {
+    if (error instanceof AppServerTransportError) throw error;
+    throw new AppServerTransportError("invalid_request", `${label} does not exist: ${resolved}`);
+  }
+  return resolved;
+}
+
+function mapPermissionsToAgyFlags(permissions = DEFAULT_PERMISSION_PROFILE) {
+  const normalized = String(permissions || DEFAULT_PERMISSION_PROFILE);
+  if (normalized === ":danger-full-access" || normalized === "full-access") {
+    return ["--mode", "auto", "--dangerously-skip-permissions"];
+  }
+  if (normalized === ":read-only" || normalized === "read-only" || normalized === "plan") {
+    return ["--mode", "plan", "--sandbox"];
+  }
+  return ["--mode", "accept-edits"];
+}
+
+function normalizeEffortForAgy(modelId, requestedEffort) {
+  if (typeof requestedEffort === "string" && AGY_SUPPORTED_EFFORTS.has(requestedEffort)) {
+    if (modelId === "gemini-4-neon" && requestedEffort === "max") {
+      return "xhigh";
+    }
+    return requestedEffort;
+  }
+  return "xhigh";
+}
+
+function formatGeminiDisplayName(modelId) {
+  if (modelId === "gemini-4-neon") return "Gemini 4 Neon";
+  return modelId
+    .split("-")
+    .filter(Boolean)
+    .map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}
+
+function extractStreamDelta(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  if (typeof frame.delta === "string") return frame.delta;
+  if (frame.delta && typeof frame.delta.text === "string") return frame.delta.text;
+  if (frame.type === "content_block_delta" && typeof frame.delta?.text === "string") return frame.delta.text;
+  if (frame.type === "assistant" && typeof frame.text === "string") return frame.text;
+  if (frame.type === "assistant" && typeof frame.message?.content === "string") return frame.message.content;
+  if (frame.type === "assistant" && Array.isArray(frame.message?.content)) {
+    const joined = frame.message.content
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("");
+    if (joined) return joined;
+  }
+  if (frame.type === "result" && typeof frame.result === "string") return null;
+  return null;
+}
+
+function extractResultText(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  if (frame.type === "result" && typeof frame.result === "string") return frame.result;
+  if (frame.type === "result" && typeof frame.text === "string") return frame.text;
+  if (typeof frame.finalMessage === "string") return frame.finalMessage;
+  return null;
+}
+
+function extractNativeConversationId(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  for (const key of ["conversation_id", "conversationId", "session_id", "sessionId"]) {
+    if (typeof frame[key] === "string" && frame[key].trim()) return frame[key].trim();
+  }
+  return null;
+}
+
+export function projectAgyThread(record, scope = {}) {
+  const id = toAgyThreadId(record.id);
+  const turns = Array.isArray(record.turns) ? record.turns : [];
+  const activeTurn = [...turns].reverse().find((turn) => turn?.status === "inProgress") ?? null;
+  const status = activeTurn ? { type: "active", activeFlags: [] } : { type: "idle" };
+  return {
+    id,
+    sessionId: id,
+    name: record.name ?? null,
+    preview: record.preview ?? "",
+    summary: record.name ?? record.preview ?? "",
+    cwd: record.cwd ?? "",
+    workspace: record.cwd ?? "",
+    currentWorkspace: Boolean(scope.currentWorkspace && record.cwd === scope.currentWorkspace),
+    archived: Boolean(record.archived),
+    status,
+    state: activeTurn ? "running" : "idle",
+    parentThreadId: null,
+    sourceKind: "agy_cli",
+    executor: "agy_cli",
+    createdAt: Number(record.createdAt ?? 0),
+    updatedAt: Number(record.updatedAt ?? 0),
+    turns,
+    ...(activeTurn ? { activeTurnId: activeTurn.id } : {})
+  };
+}
+
+export class AgyThreadIndexStore {
+  constructor({ indexFile }) {
+    this.indexFile = indexFile;
+  }
+
+  #readDoc() {
+    const parsed = readJsonSafe(this.indexFile);
+    if (!parsed || parsed.schema !== "opl_studio_agy_threads_index.v1" || typeof parsed.threads !== "object") {
+      return { schema: "opl_studio_agy_threads_index.v1", threads: {} };
+    }
+    return parsed;
+  }
+
+  #writeDoc(doc) {
+    writeJsonAtomic(this.indexFile, doc);
+  }
+
+  get(threadId) {
+    const canonicalId = toAgyThreadId(threadId);
+    const doc = this.#readDoc();
+    return doc.threads[canonicalId] ?? null;
+  }
+
+  list() {
+    const doc = this.#readDoc();
+    return Object.values(doc.threads).sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0));
+  }
+
+  upsert(threadRecord) {
+    const canonicalId = toAgyThreadId(threadRecord.id);
+    const doc = this.#readDoc();
+    doc.threads[canonicalId] = {
+      ...doc.threads[canonicalId],
+      ...threadRecord,
+      id: canonicalId
+    };
+    this.#writeDoc(doc);
+    return doc.threads[canonicalId];
+  }
+
+  delete(threadId) {
+    const canonicalId = toAgyThreadId(threadId);
+    const doc = this.#readDoc();
+    const existed = Boolean(doc.threads[canonicalId]);
+    delete doc.threads[canonicalId];
+    this.#writeDoc(doc);
+    return existed;
+  }
+}
+
+export class AgyStreamTransport extends EventEmitter {
+  constructor({
+    cwd = process.cwd(),
+    stateDir,
+    dshHome,
+    env = process.env,
+    dshToolMcpConnection = null,
+    computerUseConfigResolver = null,
+    runner = null,
+    fetchImpl = globalThis.fetch
+  } = {}) {
+    super();
+    this.cwd = cwd;
+    this.stateDir = stateDir;
+    this.dshHome = dshHome;
+    this.env = env;
+    this.dshToolMcpConnection = dshToolMcpConnection;
+    this.computerUseConfigResolver = computerUseConfigResolver;
+    this.runner = runner;
+    this.fetchImpl = fetchImpl;
+    this.initialized = false;
+    this.disposed = false;
+    this.activeTurns = new Map();
+    const indexRoot = dshHome
+      ? path.resolve(dshHome)
+      : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
+    this.indexStore = new AgyThreadIndexStore({
+      indexFile: path.join(indexRoot, "agy-threads-index.json")
+    });
+    this.ephemeralSettingsDir = path.join(indexRoot, "agy-run-settings");
+  }
+
+  isConfigured() {
+    if (this.runner) return true;
+    const executable = resolveAgyExecutable(this.env);
+    const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+    return Boolean(executable && launch.apiKeyPresent);
+  }
+
+  async start() {
+    this.disposed = false;
+    this.initialized = true;
+    return { available: this.isConfigured() };
+  }
+
+  async stop() {
+    for (const active of this.activeTurns.values()) {
+      active.abort?.();
+    }
+    this.activeTurns.clear();
+    this.initialized = false;
+  }
+
+  async close() {
+    this.disposed = true;
+    await this.stop();
+  }
+
+  async listModels() {
+    const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+    const executable = resolveAgyExecutable(this.env);
+    if (!this.runner && (!executable || !launch.apiKeyPresent)) {
+      return { data: [], nextCursor: null };
+    }
+
+    const byId = new Map(
+      DEFAULT_GEMINI_MODELS.map((entry) => [
+        entry.id,
+        {
+          ...entry,
+          supportedReasoningEfforts: entry.supportedReasoningEfforts.map((item) => ({ ...item }))
+        }
+      ])
+    );
+
+    const discoveryBaseUrl = launch.baseUrl
+      ?? (this.env.GOOGLE_GEMINI_BASE_URL ? this.env.GOOGLE_GEMINI_BASE_URL.replace(/\/+$/, "").replace(/\/(v1beta|v1)$/i, "") : null);
+    if ((launch.apiKeyPresent || this.runner) && discoveryBaseUrl && typeof this.fetchImpl === "function") {
+      try {
+        const headers = launch.env.GEMINI_API_KEY
+          ? {
+              "x-goog-api-key": launch.env.GEMINI_API_KEY,
+              Authorization: `Bearer ${launch.env.GEMINI_API_KEY}`
+            }
+          : {};
+        const res = await this.fetchImpl(`${discoveryBaseUrl}/v1beta/models`, {
+          method: "GET",
+          headers,
+          signal: AbortSignal.timeout(3_500)
+        });
+        if (res?.ok) {
+          const payload = await res.json();
+          const rawModels = Array.isArray(payload?.models)
+            ? payload.models
+            : Array.isArray(payload?.data)
+              ? payload.data
+              : [];
+          for (const raw of rawModels) {
+            const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
+            if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) continue;
+            if (byId.has(rawName)) continue;
+            byId.set(rawName, {
+              id: rawName,
+              model: rawName,
+              displayName: String(raw?.displayName ?? "").trim() || formatGeminiDisplayName(rawName),
+              isDefault: false,
+              hidden: false,
+              defaultReasoningEffort: "xhigh",
+              supportedReasoningEfforts: [
+                { reasoningEffort: "low" },
+                { reasoningEffort: "medium" },
+                { reasoningEffort: "high" },
+                { reasoningEffort: "xhigh" }
+              ]
+            });
+          }
+        }
+      } catch {
+        // Offline or non-v1beta endpoint falls back cleanly to App-admitted Gemini models.
+      }
+    }
+
+    return { data: [...byId.values()], nextCursor: null };
+  }
+
+  async listCapabilities() {
+    const topology = buildHostMcpTopology({
+      dshToolMcpConnection: this.dshToolMcpConnection,
+      computerUseConfig: this.computerUseConfigResolver?.() ?? null,
+      stateDir: this.stateDir,
+      env: this.env,
+      includeSharedAppsMcp: true
+    });
+    return {
+      skills: topology.skills,
+      plugins: topology.plugins,
+      apps: [],
+      errors: []
+    };
+  }
+
+  async sendMessage(request) {
+    return this.#executeTurn(request, { waitForCompletion: true });
+  }
+
+  async acceptMessage(request) {
+    return this.#executeTurn(request, { waitForCompletion: false });
+  }
+
+  async interruptMessage({ threadId, turnId }) {
+    if (typeof threadId !== "string" || !threadId.trim() || typeof turnId !== "string" || !turnId.trim()) {
+      throw new AppServerTransportError("invalid_request", "turn/interrupt requires threadId and turnId");
+    }
+    const active = this.activeTurns.get(turnId);
+    if (active) {
+      active.interrupted = true;
+      active.abort?.();
+    }
+    return {
+      executor: "agy_cli",
+      transport: "stream_json_stdio",
+      threadId: toAgyThreadId(threadId),
+      turnId,
+      accepted: true
+    };
+  }
+
+  async #executeTurn({
+    autoReview = false,
+    timeContext = false,
+    prompt = "",
+    inputs = [],
+    threadId,
+    agentSelection,
+    turnAgentSelection,
+    additionalInstructions,
+    handoffSummary,
+    model,
+    reasoningEffort,
+    permissions = DEFAULT_PERMISSION_PROFILE,
+    cwd
+  } = {}, { waitForCompletion = true } = {}) {
+    if (typeof autoReview !== "boolean" || typeof timeContext !== "boolean") {
+      throw new AppServerTransportError("invalid_request", "Execution preferences must be booleans");
+    }
+
+    const executable = this.runner ? { path: "agy-runner", source: "runner" } : resolveAgyExecutable(this.env);
+    const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+    if (!this.runner) {
+      if (!executable) {
+        throw new AppServerTransportError("agy_cli_missing", "AGY CLI executable (agy) was not found on this machine");
+      }
+      if (!launch.apiKeyPresent) {
+        throw new AppServerTransportError(
+          "agy_model_access_unconfigured",
+          "Gemini API key is not configured. Connect OPL Gateway or configure GEMINI_API_KEY first."
+        );
+      }
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    let existingRecord = null;
+    let workingDirectory;
+    let canonicalThreadId;
+    let isNewThread = false;
+
+    if (threadId) {
+      existingRecord = this.indexStore.get(threadId);
+      if (!existingRecord) {
+        throw new ThreadAdapterError("thread_not_found", `Unknown AGY thread: ${threadId}`, { threadId }, 404);
+      }
+      if (cwd !== undefined && path.resolve(cwd) !== path.resolve(existingRecord.cwd)) {
+        throw new AppServerTransportError("invalid_request", "An existing conversation workspace is owned by its canonical thread");
+      }
+      workingDirectory = existingRecord.cwd;
+      canonicalThreadId = existingRecord.id;
+    } else {
+      workingDirectory = assertAbsoluteDirectory(cwd ?? this.cwd, "selected workspace");
+      const rawId = `conv-${crypto.randomUUID()}`;
+      canonicalThreadId = toAgyThreadId(rawId);
+      isNewThread = true;
+      const preview = String(prompt ?? "").trim().slice(0, 120) || "Gemini Conversation";
+      existingRecord = this.indexStore.upsert({
+        id: canonicalThreadId,
+        nativeConversationId: null,
+        name: null,
+        preview,
+        cwd: workingDirectory,
+        archived: false,
+        createdAt: nowSec,
+        updatedAt: nowSec,
+        turns: []
+      });
+    }
+
+    const resolvedModel = typeof model === "string" && model.trim() ? model.trim() : "gemini-4-neon";
+    const resolvedEffort = normalizeEffortForAgy(resolvedModel, reasoningEffort);
+    const turnId = `agy-turn-${crypto.randomUUID()}`;
+    const contextualPrompt = buildUnifiedPromptInjection({
+      prompt,
+      inputs,
+      agentSelection: isNewThread ? agentSelection : undefined,
+      turnAgentSelection: isNewThread ? turnAgentSelection : (turnAgentSelection ?? agentSelection),
+      additionalInstructions: isNewThread ? additionalInstructions : undefined,
+      handoffSummary,
+      timeContext
+    });
+
+    const topology = buildHostMcpTopology({
+      dshToolMcpConnection: this.dshToolMcpConnection,
+      computerUseConfig: this.computerUseConfigResolver?.() ?? null,
+      stateDir: this.stateDir,
+      env: this.env,
+      includeSharedAppsMcp: true
+    });
+
+    fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
+    const settingsFilePath = path.join(this.ephemeralSettingsDir, `settings-${turnId}.json`);
+    writeJsonAtomic(settingsFilePath, {
+      mcpServers: topology.mcpServers,
+      skillDirs: topology.skillDirs,
+      skills: { directories: topology.skillDirs }
+    });
+
+    const agyHomeDir = resolveAgyManagedHomeDir(this.stateDir, this.env);
+    const cliArgs = [
+      "--input-format", "stream-json",
+      "--output-format", "stream-json",
+      "--model", resolvedModel,
+      "--effort", resolvedEffort,
+      ...mapPermissionsToAgyFlags(permissions),
+      "--settings", settingsFilePath,
+      "--add-dir", workingDirectory,
+      ...(fs.existsSync(agyHomeDir) ? ["--add-dir", agyHomeDir] : []),
+      ...(existingRecord.nativeConversationId ? ["--conversation", existingRecord.nativeConversationId] : [])
+    ];
+
+    const inProgressTurn = {
+      id: turnId,
+      status: "inProgress",
+      model: resolvedModel,
+      effort: resolvedEffort,
+      items: [
+        {
+          id: `${turnId}:user`,
+          type: "userMessage",
+          content: [{ type: "text", text: String(prompt ?? "") }]
+        }
+      ]
+    };
+
+    const updatedWithInProgress = this.indexStore.upsert({
+      ...existingRecord,
+      updatedAt: Math.floor(Date.now() / 1000),
+      turns: [...(existingRecord.turns ?? []), inProgressTurn]
+    });
+
+    if (isNewThread) {
+      this.emit("event", {
+        method: "thread/started",
+        params: { thread: projectAgyThread(updatedWithInProgress, { currentWorkspace: this.cwd }) }
+      });
+    }
+
+    const runPromise = this.#runTurnProcess({
+      executablePath: executable.path,
+      cliArgs,
+      launchEnv: launch.env,
+      workingDirectory,
+      canonicalThreadId,
+      turnId,
+      rawPrompt: String(prompt ?? ""),
+      contextualPrompt,
+      resolvedModel,
+      resolvedEffort,
+      permissions,
+      settingsFilePath,
+      topology
+    });
+
+    const acceptance = {
+      executor: "agy_cli",
+      transport: "stream_json_stdio",
+      threadId: canonicalThreadId,
+      turnId
+    };
+
+    if (!waitForCompletion) {
+      runPromise.catch(() => {});
+      return acceptance;
+    }
+
+    return runPromise;
+  }
+
+  async #runTurnProcess({
+    executablePath,
+    cliArgs,
+    launchEnv,
+    workingDirectory,
+    canonicalThreadId,
+    turnId,
+    rawPrompt,
+    contextualPrompt,
+    resolvedModel,
+    resolvedEffort,
+    permissions,
+    settingsFilePath,
+    topology
+  }) {
+    let eventCount = 0;
+    const emitTracked = (event) => {
+      eventCount += 1;
+      this.emit("event", event);
+    };
+
+    emitTracked({
+      method: "turn/started",
+      params: {
+        threadId: canonicalThreadId,
+        turn: { id: turnId, status: "inProgress" }
+      }
+    });
+
+    const activeState = { interrupted: false, abort: null };
+    this.activeTurns.set(turnId, activeState);
+
+    let accumulatedText = "";
+    let explicitResultText = null;
+    let nativeConversationId = null;
+    let turnStatus = "completed";
+    let turnError = null;
+
+    const handleDelta = (delta) => {
+      if (!delta) return;
+      accumulatedText += delta;
+      emitTracked({
+        method: "item/agentMessage/delta",
+        params: {
+          threadId: canonicalThreadId,
+          turnId,
+          itemId: `${turnId}:agent`,
+          delta
+        }
+      });
+    };
+
+    try {
+      if (this.runner) {
+        const result = await this.runner({
+          command: executablePath,
+          args: cliArgs,
+          cwd: workingDirectory,
+          env: launchEnv,
+          threadId: canonicalThreadId,
+          rawThreadId: stripAgyThreadIdPrefix(canonicalThreadId),
+          turnId,
+          prompt: rawPrompt,
+          contextualPrompt,
+          model: resolvedModel,
+          effort: resolvedEffort,
+          permissions,
+          settingsFilePath,
+          topology,
+          emitDelta: handleDelta,
+          registerAbort: (fn) => { activeState.abort = fn; }
+        });
+        if (activeState.interrupted || result?.interrupted) {
+          turnStatus = "interrupted";
+        } else if (typeof result?.finalMessage === "string") {
+          if (!accumulatedText && result.finalMessage) {
+            handleDelta(result.finalMessage);
+          }
+          explicitResultText = result.finalMessage;
+        } else if (typeof result === "string") {
+          if (!accumulatedText && result) handleDelta(result);
+          explicitResultText = result;
+        }
+        if (typeof result?.nativeConversationId === "string" && result.nativeConversationId.trim()) {
+          nativeConversationId = result.nativeConversationId.trim();
+        }
+      } else {
+        await new Promise((resolve, reject) => {
+          const child = spawn(executablePath, cliArgs, {
+            cwd: workingDirectory,
+            env: launchEnv,
+            stdio: ["pipe", "pipe", "pipe"]
+          });
+          activeState.abort = () => {
+            if (child.exitCode === null) child.kill("SIGTERM");
+          };
+          let stderrTail = "";
+          let buffered = "";
+          child.stderr.setEncoding("utf8");
+          child.stderr.on("data", (chunk) => {
+            stderrTail = `${stderrTail}${chunk}`.slice(-8_000);
+          });
+          child.stdout.setEncoding("utf8");
+          const consumeLine = (line) => {
+            const trimmed = line.trim();
+            if (!trimmed) return;
+            try {
+              const frame = JSON.parse(trimmed);
+              const convId = extractNativeConversationId(frame);
+              if (convId) nativeConversationId = convId;
+              const delta = extractStreamDelta(frame);
+              if (delta) handleDelta(delta);
+              const finalText = extractResultText(frame);
+              if (finalText !== null) explicitResultText = finalText;
+              if (frame.type === "error" || frame.is_error === true) {
+                turnError = frame.error?.message ?? frame.message ?? frame.result ?? "AGY execution reported an error";
+              }
+            } catch {
+              handleDelta(`${line}\n`);
+            }
+          };
+          child.stdout.on("data", (chunk) => {
+            buffered += chunk;
+            let nl;
+            while ((nl = buffered.indexOf("\n")) !== -1) {
+              const line = buffered.slice(0, nl);
+              buffered = buffered.slice(nl + 1);
+              consumeLine(line);
+            }
+          });
+          child.stdout.on("end", () => {
+            if (buffered) consumeLine(buffered);
+            buffered = "";
+          });
+          child.once("error", (err) => {
+            reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
+          });
+          child.once("exit", (code, signal) => {
+            if (activeState.interrupted || signal === "SIGTERM" || signal === "SIGINT") {
+              turnStatus = "interrupted";
+              resolve();
+              return;
+            }
+            if (code !== 0 && !accumulatedText && explicitResultText === null) {
+              reject(new AppServerTransportError(
+                "agy_execution_failed",
+                `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
+              ));
+              return;
+            }
+            resolve();
+          });
+
+          const inputPayload = JSON.stringify({
+            type: "user",
+            message: {
+              role: "user",
+              content: contextualPrompt
+            }
+          });
+          child.stdin.write(`${inputPayload}\n`);
+          child.stdin.end();
+        });
+      }
+    } catch (error) {
+      turnStatus = activeState.interrupted ? "interrupted" : "failed";
+      turnError = error instanceof Error ? error.message : String(error);
+      const current = this.indexStore.get(canonicalThreadId);
+      if (current) {
+        const failedTurn = {
+          id: turnId,
+          status: turnStatus,
+          model: resolvedModel,
+          effort: resolvedEffort,
+          error: turnError,
+          items: [
+            { id: `${turnId}:user`, type: "userMessage", content: [{ type: "text", text: rawPrompt }] }
+          ]
+        };
+        this.indexStore.upsert({
+          ...current,
+          updatedAt: Math.floor(Date.now() / 1000),
+          turns: (current.turns ?? []).map((t) => (t.id === turnId ? failedTurn : t))
+        });
+      }
+      emitTracked({
+        method: "turn/completed",
+        params: {
+          threadId: canonicalThreadId,
+          turn: { id: turnId, status: turnStatus, error: turnError }
+        }
+      });
+      throw error;
+    } finally {
+      this.activeTurns.delete(turnId);
+      fs.rmSync(settingsFilePath, { force: true });
+    }
+
+    if (turnError && turnStatus === "completed" && !accumulatedText && !explicitResultText) {
+      turnStatus = "failed";
+    }
+
+    const finalMessage = explicitResultText ?? accumulatedText;
+    emitTracked({
+      method: "item/completed",
+      params: {
+        threadId: canonicalThreadId,
+        turnId,
+        item: {
+          id: `${turnId}:agent`,
+          type: "agentMessage",
+          text: finalMessage
+        }
+      }
+    });
+
+    const completedTurn = {
+      id: turnId,
+      status: turnStatus,
+      model: resolvedModel,
+      effort: resolvedEffort,
+      items: [
+        {
+          id: `${turnId}:user`,
+          type: "userMessage",
+          content: [{ type: "text", text: rawPrompt }]
+        },
+        {
+          id: `${turnId}:agent`,
+          type: "agentMessage",
+          text: finalMessage
+        }
+      ]
+    };
+
+    const current = this.indexStore.get(canonicalThreadId) ?? {
+      id: canonicalThreadId,
+      cwd: workingDirectory,
+      archived: false,
+      createdAt: Math.floor(Date.now() / 1000),
+      turns: []
+    };
+    const existingTurns = Array.isArray(current.turns) ? current.turns : [];
+    const hasPlaceholder = existingTurns.some((t) => t.id === turnId);
+    const nextTurns = hasPlaceholder
+      ? existingTurns.map((t) => (t.id === turnId ? completedTurn : t))
+      : [...existingTurns, completedTurn];
+
+    const savedRecord = this.indexStore.upsert({
+      ...current,
+      ...(nativeConversationId ? { nativeConversationId } : {}),
+      preview: current.preview || rawPrompt.slice(0, 120) || finalMessage.slice(0, 120),
+      updatedAt: Math.floor(Date.now() / 1000),
+      turns: nextTurns
+    });
+
+    const completedNotification = {
+      threadId: canonicalThreadId,
+      turn: completedTurn
+    };
+    emitTracked({
+      method: "turn/completed",
+      params: completedNotification
+    });
+
+    const canonicalThread = projectAgyThread(savedRecord, { currentWorkspace: this.cwd });
+    return {
+      executor: "agy_cli",
+      transport: "stream_json_stdio",
+      threadId: canonicalThreadId,
+      turnId,
+      finalMessage,
+      eventCount,
+      completed: completedNotification,
+      canonicalThread,
+      canonicalThreadReadback: { thread: canonicalThread },
+      cwd: workingDirectory,
+      permissions
+    };
+  }
+}
+
+export class AgyThreadAdapter extends EventEmitter {
+  constructor(transport) {
+    super();
+    this.transport = transport;
+    this.transport.on("event", (event) => this.emit("event", event));
+  }
+
+  capabilities() {
+    return {
+      available: this.transport.isConfigured(),
+      transport: "agy_stream_json_stdio",
+      threadStoreOwner: "agy_cli_conversations"
+    };
+  }
+
+  async listThreads(request = {}) {
+    const workspaceFilter = Array.isArray(request.workspace)
+      ? request.workspace
+      : typeof request.workspace === "string" && request.workspace
+        ? [request.workspace]
+        : [];
+    const searchTerm = typeof request.searchTerm === "string" ? request.searchTerm.trim().toLowerCase() : "";
+
+    const records = this.transport.indexStore.list();
+    let projected = records.map((record) => {
+      const base = projectAgyThread(record, { currentWorkspace: this.transport.cwd });
+      return { ...base, turns: [] };
+    });
+
+    projected = projected.filter((thread) => {
+      if (typeof request.archived === "boolean" && thread.archived !== request.archived) return false;
+      if (workspaceFilter.length > 0 && !workspaceFilter.includes(thread.workspace)) return false;
+      if (searchTerm) {
+        const hay = `${thread.summary ?? ""} ${thread.preview ?? ""}`.toLowerCase();
+        if (!hay.includes(searchTerm)) return false;
+      }
+      return true;
+    });
+
+    if (Number.isFinite(request.limit) && request.limit > 0) {
+      projected = projected.slice(0, request.limit);
+    }
+
+    return { data: projected, nextCursor: null };
+  }
+
+  async readThread({ threadId, includeTurns = false } = {}) {
+    if (!isAgyThreadId(threadId)) {
+      throw new ThreadAdapterError("invalid_thread_request", `Expected AGY thread id, got: ${String(threadId)}`, { threadId }, 400);
+    }
+    const record = this.transport.indexStore.get(threadId);
+    if (!record) {
+      throw new ThreadAdapterError("thread_not_found", `AGY thread not found: ${threadId}`, { threadId }, 404);
+    }
+    const projected = projectAgyThread(record, { currentWorkspace: this.transport.cwd });
+    return includeTurns ? projected : { ...projected, turns: [] };
+  }
+
+  async resumeThread({ threadId } = {}) {
+    return this.readThread({ threadId, includeTurns: true });
+  }
+
+  async renameThread({ threadId, name } = {}) {
+    if (!isAgyThreadId(threadId) || typeof name !== "string" || !name.trim()) {
+      throw new ThreadAdapterError("invalid_thread_request", "Missing threadId or name", {}, 400);
+    }
+    const record = this.transport.indexStore.get(threadId);
+    if (!record) {
+      throw new ThreadAdapterError("thread_not_found", `AGY thread not found: ${threadId}`, { threadId }, 404);
+    }
+    const updated = this.transport.indexStore.upsert({
+      ...record,
+      name: name.trim(),
+      updatedAt: Math.floor(Date.now() / 1000)
+    });
+    return projectAgyThread(updated, { currentWorkspace: this.transport.cwd });
+  }
+
+  async deleteThread({ threadId, confirmed } = {}) {
+    if (!isAgyThreadId(threadId)) {
+      throw new ThreadAdapterError("invalid_thread_request", "Missing AGY threadId", {}, 400);
+    }
+    if (confirmed !== true) {
+      throw new ThreadAdapterError("confirmation_required", "confirmation_required", { confirmationRequired: true }, 409);
+    }
+    this.transport.indexStore.delete(threadId);
+    return { threadId, deleted: true };
+  }
+
+  async setArchived({ threadId, archived, confirmed } = {}) {
+    if (!isAgyThreadId(threadId)) {
+      throw new ThreadAdapterError("invalid_thread_request", "Missing AGY threadId", {}, 400);
+    }
+    if (archived && confirmed !== true) {
+      throw new ThreadAdapterError(
+        "confirmation_required",
+        "Archiving a thread requires explicit user confirmation",
+        { confirmationRequired: true },
+        409
+      );
+    }
+    const record = this.transport.indexStore.get(threadId);
+    if (!record) {
+      throw new ThreadAdapterError("thread_not_found", `AGY thread not found: ${threadId}`, { threadId }, 404);
+    }
+    const updated = this.transport.indexStore.upsert({
+      ...record,
+      archived: Boolean(archived),
+      updatedAt: Math.floor(Date.now() / 1000)
+    });
+    return {
+      threadId,
+      archived: Boolean(archived),
+      thread: projectAgyThread(updated, { currentWorkspace: this.transport.cwd })
+    };
+  }
+}
