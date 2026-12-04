@@ -106,8 +106,6 @@ export function CodexInstructionsEditor({
                 disabled={busyKey !== null || userDraft === (userAgents?.content ?? "")}
                 onClick={() => {
                   const latestSha = userAgents?.sha256 ?? userBaseline.current.sha256 ?? null;
-                  userBaseline.current = { content: userDraft, sha256: userAgents?.sha256 };
-                  setSourceChanged(false);
                   onAction({
                     key: "instructions:user:save",
                     actionId: "codex_user_instructions_set",
