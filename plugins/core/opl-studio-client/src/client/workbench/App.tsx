@@ -75,12 +75,16 @@ import {
 import type { CodexThread } from "../threads/types";
 import { ArtifactPreviewCard } from "../ui/workbenchPrimitives";
 import {
+  PROJECTLESS_AFFINITY_ID,
   deriveWorkbenchModelFromState,
   deriveThreadDirectory,
   deriveThreadMessages,
   initialWorkbenchModel,
+  isManagedCodexScratchWorkspace,
   mergeManagedUpdateProjections,
+  normalizeWorkspacePath,
   readManagedUpdateProjection,
+  resolvePureProjectRoot,
   agentPackageSelectionIntent,
   type ManagedUpdateProjection,
   type AgentPackageSelectionIntent,
@@ -378,8 +382,8 @@ export function App({
   const [promptRevision, setPromptRevision] = useState(0);
   const promptRef = useRef(prompt);
   const [sendState, setSendState] = useState<"idle" | "running" | "error">("idle");
-  const [threadProjects, setThreadProjects] = useState<WorkbenchProjectGroup[]>([]);
-  const [archivedThreadProjects, setArchivedThreadProjects] = useState<WorkbenchProjectGroup[]>([]);
+  const [rawActiveThreadsPayload, setRawActiveThreadsPayload] = useState<unknown>(null);
+  const [rawArchivedThreadsPayload, setRawArchivedThreadsPayload] = useState<unknown>(null);
   const [threadDirectoryStatus, setThreadDirectoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [threadDirectoryError, setThreadDirectoryError] = useState("");
   const [pendingWorkspacePath, setPendingWorkspacePath] = useState<string | undefined>(undefined);
@@ -537,18 +541,47 @@ export function App({
   }));
   const previewAction = firstPreviewAction(model.contextActions);
   const exportAction = model.contextActions.find((action) => action.id === exportActionRefId && action.dryRunSupported) ?? previewAction;
+  const knownProjectRoots = useMemo(
+    () => (model.workItemRuntime?.projects ?? [])
+      .map((project) => project.workspacePath)
+      .filter((value): value is string => Boolean(value)),
+    [model.workItemRuntime]
+  );
+  const threadDirectoryOptions = useMemo(() => ({
+    savedWorkspaces: uiMetadata.savedWorkspaces,
+    knownProjectRoots,
+    threadProjectOverrides: uiMetadata.threadProjectOverrides
+  }), [knownProjectRoots, uiMetadata.savedWorkspaces, uiMetadata.threadProjectOverrides]);
+  const threadProjects = useMemo(
+    () => deriveThreadDirectory(rawActiveThreadsPayload ?? { data: [] }, threadDirectoryOptions),
+    [rawActiveThreadsPayload, threadDirectoryOptions]
+  );
+  const archivedThreadProjects = useMemo(
+    () => rawArchivedThreadsPayload ? deriveThreadDirectory(rawArchivedThreadsPayload, threadDirectoryOptions) : [],
+    [rawArchivedThreadsPayload, threadDirectoryOptions]
+  );
   const activeThreads = useMemo(() => threadProjects.flatMap((project) => project.threads), [threadProjects]);
   const archivedThreads = useMemo(() => archivedThreadProjects.flatMap((project) => project.threads), [archivedThreadProjects]);
   const visibleThreadProjects = useMemo(() => {
     const hidden = new Set(uiMetadata.hiddenWorkspaceIds);
     const workspaceOrder = new Map(uiMetadata.workspaceOrder.map((id, index) => [id, index]));
+    const isProjectHidden = (project: WorkbenchProjectGroup) => {
+      if (hidden.has(project.id)) return true;
+      if (!project.workspace) return false;
+      return hidden.has(`project:${project.workspace}`) || hidden.has(`workspace:${project.workspace}`);
+    };
+    const resolveProjectLabel = (project: WorkbenchProjectGroup) => (
+      uiMetadata.workspaceLabels[project.id]
+      ?? (project.workspace ? uiMetadata.workspaceLabels[`project:${project.workspace}`] ?? uiMetadata.workspaceLabels[`workspace:${project.workspace}`] : undefined)
+      ?? project.label
+    );
     return threadProjects
-      .filter((project) => !hidden.has(project.id))
+      .filter((project) => !isProjectHidden(project))
       .map((project) => {
         const threadOrder = new Map((uiMetadata.threadOrderByProject[project.id] ?? []).map((id, index) => [id, index]));
         return {
           ...project,
-          label: uiMetadata.workspaceLabels[project.id] ?? project.label,
+          label: resolveProjectLabel(project),
           threads: [...project.threads].sort((left, right) => (
             Number(uiMetadata.pinnedThreadIds.includes(right.id)) - Number(uiMetadata.pinnedThreadIds.includes(left.id))
             || (threadOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (threadOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER)
@@ -556,7 +589,10 @@ export function App({
           ))
         };
       })
-      .sort((left, right) => (workspaceOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (workspaceOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER));
+      .sort((left, right) => {
+        if (left.projectless !== right.projectless) return Number(left.projectless) - Number(right.projectless);
+        return (workspaceOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (workspaceOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER);
+      });
   }, [threadProjects, uiMetadata.hiddenWorkspaceIds, uiMetadata.pinnedThreadIds, uiMetadata.threadOrderByProject, uiMetadata.workspaceLabels, uiMetadata.workspaceOrder]);
   const allThreads = useMemo(() => [...activeThreads, ...archivedThreads], [activeThreads, archivedThreads]);
   const allThreadsRef = useRef(allThreads);
@@ -564,12 +600,32 @@ export function App({
   const currentAgentStatus = sendState === "running"
     ? (settings.locale === "zh" ? "运行中" : "Running")
     : threadRuntimeStatusLabel(currentSession?.status, settings.locale);
-  const selectedProject = visibleThreadProjects.find((project) => !project.projectless && project.id === uiMetadata.selectedProjectId)
-    ?? visibleThreadProjects.find((project) => !project.projectless && project.threads.some((thread) => thread.id === codexThreadId))
-    ?? visibleThreadProjects.find((project) => !project.projectless);
-  const currentProject = selectedProject?.label ?? settings.defaultWorkspace ?? "Current project";
-  const projectProgressWorkspace = currentSession?.workspace
-    ?? (codexThreadId ? "" : selectedProject?.workspace ?? "");
+  const selectedProject = codexThreadId
+    ? visibleThreadProjects.find((project) => !project.projectless && project.threads.some((thread) => thread.id === codexThreadId))
+    : visibleThreadProjects.find((project) => !project.projectless && (
+        project.id === uiMetadata.selectedProjectId
+        || (Boolean(uiMetadata.selectedProjectId) && Boolean(project.workspace) && (
+          `project:${project.workspace}` === uiMetadata.selectedProjectId
+          || `workspace:${project.workspace}` === uiMetadata.selectedProjectId
+        ))
+      ));
+  const noProjectTitle = settings.locale === "zh" ? "不关联项目" : "No project";
+  const currentProject = selectedProject?.label ?? noProjectTitle;
+  const sessionSubpath = useMemo(() => {
+    if (!codexThreadId || !currentSession?.workspace || !selectedProject?.workspace) return undefined;
+    const normalizedSession = normalizeWorkspacePath(currentSession.workspace);
+    const normalizedProject = normalizeWorkspacePath(selectedProject.workspace);
+    if (!normalizedSession || !normalizedProject || normalizedSession === normalizedProject) return undefined;
+    return normalizedSession.startsWith(`${normalizedProject}/`)
+      ? normalizedSession.slice(normalizedProject.length + 1)
+      : undefined;
+  }, [codexThreadId, currentSession?.workspace, selectedProject?.workspace]);
+  const effectiveWorkspacePath = codexThreadId
+    ? (currentSession?.workspace && !isManagedCodexScratchWorkspace(currentSession.workspace)
+        ? currentSession.workspace
+        : (selectedProject?.workspace ?? ""))
+    : (pendingWorkspacePath ?? selectedProject?.workspace ?? "");
+  const projectProgressWorkspace = effectiveWorkspacePath;
   const projectProgress = useMemo(
     () => selectProjectProgress(projectProgressWorkspace, model.workItemRuntime, settings.locale),
     [model.workItemRuntime, projectProgressWorkspace, settings.locale]
@@ -764,8 +820,24 @@ export function App({
   async function deleteWorkspace(workspaceId: string) {
     const group = threadProjects.find((project) => project.id === workspaceId);
     if (!group || group.projectless) throw new Error(settings.locale === "zh" ? "无法删除无项目分组。" : "The projectless group cannot be deleted.");
+    const normalizedGroupWorkspace = group.workspace ? normalizeWorkspacePath(group.workspace) : "";
+    const nextSavedWorkspaces = normalizedGroupWorkspace
+      ? uiMetadata.savedWorkspaces.filter((entry) => normalizeWorkspacePath(entry) !== normalizedGroupWorkspace)
+      : uiMetadata.savedWorkspaces;
+    const nextOverrides = { ...uiMetadata.threadProjectOverrides };
+    for (const [tid, target] of Object.entries(nextOverrides)) {
+      const normalizedTarget = normalizeWorkspacePath(target.replace(/^(?:project|workspace):/, ""));
+      if (target === workspaceId || (normalizedGroupWorkspace && normalizedTarget === normalizedGroupWorkspace)) {
+        delete nextOverrides[tid];
+      }
+    }
+    const hiddenVariants = normalizedGroupWorkspace
+      ? [workspaceId, `project:${normalizedGroupWorkspace}`, `workspace:${normalizedGroupWorkspace}`]
+      : [workspaceId];
     updateUiMetadata({
-      hiddenWorkspaceIds: [...new Set([...uiMetadata.hiddenWorkspaceIds, workspaceId])],
+      savedWorkspaces: nextSavedWorkspaces,
+      threadProjectOverrides: nextOverrides,
+      hiddenWorkspaceIds: [...new Set([...uiMetadata.hiddenWorkspaceIds, ...hiddenVariants])],
       selectedProjectId: uiMetadata.selectedProjectId === workspaceId ? undefined : uiMetadata.selectedProjectId
     });
     if (group.threads.some((thread) => thread.id === codexThreadId)) startNewChat();
@@ -788,11 +860,24 @@ export function App({
   }
 
   async function createWorkspace(path: string) {
-    const normalized = path.trim();
+    const normalized = normalizeWorkspacePath(path);
     if (!normalized) throw new Error(settings.locale === "zh" ? "请选择工作目录。" : "Choose a working directory.");
-    // Workspace rows remain projections of real thread cwd values. A native
-    // pick only arms the next conversation; it never registers a Workspace.
-    const view = createConversationWorkspaceView(normalized, threadProjects);
+    const candidateRoots = threadProjects
+      .filter((project) => !project.projectless && Boolean(project.workspace))
+      .map((project) => project.workspace as string);
+    const persistedRoot = resolvePureProjectRoot(normalized, candidateRoots) || normalized;
+    if (!isManagedCodexScratchWorkspace(persistedRoot)) {
+      const unhidden = uiMetadata.hiddenWorkspaceIds.filter((id) => (
+        id !== persistedRoot
+        && id !== `project:${persistedRoot}`
+        && id !== `workspace:${persistedRoot}`
+      ));
+      updateUiMetadata({
+        savedWorkspaces: [...new Set([persistedRoot, ...uiMetadata.savedWorkspaces])],
+        hiddenWorkspaceIds: unhidden
+      });
+    }
+    const view = createConversationWorkspaceView(persistedRoot, threadProjects);
     if (!view) throw new Error(settings.locale === "zh" ? "请选择工作目录。" : "Choose a working directory.");
     return view;
   }
@@ -802,6 +887,38 @@ export function App({
     const selection = selectConversationWorkspace(workspaceId, threadProjects);
     setPendingWorkspacePath(selection.pendingWorkspacePath);
     updateUiMetadata({ selectedProjectId: selection.selectedProjectId, threadScope: "current" });
+  }
+
+  function assignSessionProject(threadId: string, projectIdOrPath: string | null) {
+    if (!threadId) return;
+    if (projectIdOrPath === null) {
+      updateUiMetadata({
+        threadProjectOverrides: { ...uiMetadata.threadProjectOverrides, [threadId]: PROJECTLESS_AFFINITY_ID },
+        ...(codexThreadId === threadId ? { selectedProjectId: undefined } : {})
+      });
+      return;
+    }
+    const matched = threadProjects.find((project) => !project.projectless && (
+      project.id === projectIdOrPath
+      || (Boolean(project.workspace) && normalizeWorkspacePath(project.workspace ?? "") === normalizeWorkspacePath(projectIdOrPath))
+    ));
+    const targetWorkspace = normalizeWorkspacePath((matched?.workspace ?? projectIdOrPath).replace(/^(?:project|workspace):/, ""));
+    if (!targetWorkspace) return;
+    const nextSaved = !isManagedCodexScratchWorkspace(targetWorkspace) && !matched
+      ? [...new Set([targetWorkspace, ...uiMetadata.savedWorkspaces])]
+      : uiMetadata.savedWorkspaces;
+    const nextHidden = uiMetadata.hiddenWorkspaceIds.filter((id) => (
+      id !== matched?.id
+      && id !== `project:${targetWorkspace}`
+      && id !== `workspace:${targetWorkspace}`
+    ));
+    const overrideValue = matched?.id ?? targetWorkspace;
+    updateUiMetadata({
+      savedWorkspaces: nextSaved,
+      hiddenWorkspaceIds: nextHidden,
+      threadProjectOverrides: { ...uiMetadata.threadProjectOverrides, [threadId]: overrideValue },
+      ...(codexThreadId === threadId ? { selectedProjectId: matched?.id ?? `workspace:${targetWorkspace}` } : {})
+    });
   }
 
   async function pickStudioDirectory() {
@@ -1367,8 +1484,9 @@ export function App({
       setSelectedRuntimeWorkItemId(undefined);
       selectedThreadIdRef.current = thread.id;
       setCodexThreadId(thread.id);
-      const affinityProjectId = threadProjects.find(project => project.threads.some(item => item.id === thread.id))?.id;
-      const selection = resetConversationWorkspace(affinityProjectId ?? uiMetadata.selectedProjectId);
+      const affinityProject = threadProjects.find(project => project.threads.some(item => item.id === thread.id));
+      const affinityProjectId = affinityProject && !affinityProject.projectless ? affinityProject.id : undefined;
+      const selection = resetConversationWorkspace(affinityProjectId);
       setPendingWorkspacePath(selection.pendingWorkspacePath);
       updateUiMetadata({ selectedThreadId: thread.id, selectedProjectId: selection.selectedProjectId });
       rememberThreadAffinity(thread.id, affinityProjectId);
@@ -1435,23 +1553,32 @@ export function App({
         ? await bridge.listThreads({ archived: true, limit: 100 })
         : null;
       if (!mountedRef.current) return;
-      const activeProjects = active ? deriveThreadDirectory(active) : threadProjects;
-      const archivedProjects = archived ? deriveThreadDirectory(archived) : archivedThreadProjects;
-      if (active) setThreadProjects(activeProjects);
+      const activeProjects = active ? deriveThreadDirectory(active, threadDirectoryOptions) : threadProjects;
+      const archivedProjects = archived ? deriveThreadDirectory(archived, threadDirectoryOptions) : archivedThreadProjects;
+      if (active) setRawActiveThreadsPayload(active);
       for (const thread of activeProjects.flatMap((project) => project.threads)) {
         if (thread.activeTurnId) trackedTurnIdsRef.current.set(thread.id, thread.activeTurnId);
       }
-      if (archived) setArchivedThreadProjects(archivedProjects);
-      const selectedThreadId = uiMetadata.selectedThreadId;
+      if (archived) setRawArchivedThreadsPayload(archived);
+      const selectedThreadId = selectedThreadIdRef.current;
       const directoryProjects = scope === "archived" ? archivedProjects : activeProjects;
-      const selectedThreadProject = directoryProjects.find((project) => !project.projectless && project.threads.some((thread) => thread.id === selectedThreadId));
-      const currentWorkspaceProject = directoryProjects.find((project) => !project.projectless && project.threads.some((thread) => thread.currentWorkspace));
-      const persistedProject = directoryProjects.find((project) => !project.projectless && project.id === uiMetadata.selectedProjectId);
-      const selectedProject = scope === "current"
-        ? currentWorkspaceProject ?? selectedThreadProject ?? persistedProject ?? directoryProjects[0]
-        : persistedProject ?? selectedThreadProject ?? currentWorkspaceProject
-          ?? directoryProjects.find((project) => !project.projectless);
-      if (selectedProject && selectedProject.id !== uiMetadata.selectedProjectId) updateUiMetadata({ selectedProjectId: selectedProject.id });
+      if (selectedThreadId) {
+        const owningProject = directoryProjects.find((project) => project.threads.some((thread) => thread.id === selectedThreadId));
+        if (owningProject) {
+          const nextProjectId = owningProject.projectless ? undefined : owningProject.id;
+          if (nextProjectId !== uiMetadata.selectedProjectId) updateUiMetadata({ selectedProjectId: nextProjectId });
+        }
+      } else if (uiMetadata.selectedProjectId && !pendingWorkspacePath) {
+        const matchedPersisted = directoryProjects.find((project) => !project.projectless && (
+          project.id === uiMetadata.selectedProjectId
+          || (Boolean(project.workspace) && (
+            `project:${project.workspace}` === uiMetadata.selectedProjectId
+            || `workspace:${project.workspace}` === uiMetadata.selectedProjectId
+          ))
+        ));
+        if (!matchedPersisted) updateUiMetadata({ selectedProjectId: undefined });
+        else if (matchedPersisted.id !== uiMetadata.selectedProjectId) updateUiMetadata({ selectedProjectId: matchedPersisted.id });
+      }
       if (openSavedThread && scope !== "archived" && selectedThreadId && !promptRef.current && selectedThreadIdRef.current === selectedThreadId) {
         const savedThread = activeProjects.flatMap((project) => project.threads).find((thread) => thread.id === selectedThreadId);
         if (savedThread) {
@@ -2231,8 +2358,7 @@ export function App({
     openThreadSequence.current += 1;
     setPrimaryView("conversation");
     setSelectedRuntimeWorkItemId(undefined);
-    const currentWorkspaceProject = threadProjects.find((project) => !project.projectless && project.threads.some((thread) => thread.currentWorkspace));
-    const selection = resetConversationWorkspace(currentWorkspaceProject?.id ?? uiMetadata.selectedProjectId);
+    const selection = resetConversationWorkspace(undefined);
     setPendingWorkspacePath(selection.pendingWorkspacePath);
     const nextMessages = createIntroMessages();
     messagesRef.current = nextMessages;
@@ -2267,9 +2393,13 @@ export function App({
 
   function startConversationInWorkspace(workspacePath: string) {
     startNewChat();
-    const normalized = workspacePath.trim();
+    const normalized = normalizeWorkspacePath(workspacePath);
     if (!normalized) return;
-    const matched = threadProjects.find((project) => !project.projectless && project.workspace === normalized);
+    const candidateRoots = threadProjects
+      .filter((project) => !project.projectless && Boolean(project.workspace))
+      .map((project) => project.workspace as string);
+    const resolved = resolvePureProjectRoot(normalized, candidateRoots) || normalized;
+    const matched = threadProjects.find((project) => !project.projectless && (project.workspace === normalized || project.workspace === resolved));
     if (matched) {
       setPendingWorkspacePath(undefined);
       updateUiMetadata({ selectedProjectId: matched.id, threadScope: "current" });
@@ -2840,10 +2970,11 @@ export function App({
   ]);
   return renderShell({
     locale: settings.locale,
-    projectTitle: pendingWorkspacePath ? directoryLabel(pendingWorkspacePath) : currentProject,
+    projectTitle: !codexThreadId && pendingWorkspacePath ? directoryLabel(pendingWorkspacePath) : currentProject,
     sessionTitle: localizedSessionTitle(currentSession?.title || t.newTaskTitle, settings.locale),
+    sessionSubpath,
     agentPermissions: settings.agentPermissions,
-    workspacePath: pendingWorkspacePath ?? selectedProject?.workspace ?? currentProject,
+    workspacePath: effectiveWorkspacePath,
     pendingWorkspacePath,
     directoryPickerAvailable: bridge.platformCapabilities.workspaceRootSelection,
     prompt,
@@ -2860,8 +2991,9 @@ export function App({
     codexConnectionStatus: modelCatalogStatus,
     retryCodexConnection: () => { void retryStartup().catch(error => setThreadActionError(String(error))); },
     currentThreadId: codexThreadId,
-    selectedProjectId: uiMetadata.selectedProjectId,
+    selectedProjectId: selectedProject?.id,
     selectSessionWorkspace,
+    assignSessionProject,
     pickDirectory: pickStudioDirectory,
     modelOptions,
     modelSelection: effectiveSelection,

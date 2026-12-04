@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
+import { resolveThreadProjectMetadata } from "./project-root-resolver.mjs";
 
 export { ThreadAdapterError };
 
@@ -45,31 +46,26 @@ export function projectCodexThread(thread, scope = {}) {
   const turns = Array.isArray(thread?.turns) ? thread.turns : [];
   const activeTurn = [...turns].reverse().find((turn) => turn?.status === "inProgress") ?? null;
   const extra = thread?.extra && typeof thread.extra === "object" ? thread.extra : {};
-  const canonicalProjectId = [
-    thread?.canonicalProjectId,
-    thread?.canonical_project_id,
-    extra.canonicalProjectId,
-    extra.canonical_project_id,
-    thread?.projectId
-  ].find((value) => typeof value === "string" && value.trim());
-  const isTemporaryWorkspace = [
-    thread?.isTemporaryWorkspace,
-    thread?.is_temporary_workspace,
-    extra.isTemporaryWorkspace,
-    extra.is_temporary_workspace
-  ].some((value) => value === true);
+  const projectMeta = resolveThreadProjectMetadata(thread, {
+    env: scope.env,
+    readGlobalState: scope.readGlobalState
+  });
   return {
     ...thread,
     id,
     sessionId: typeof thread?.sessionId === "string" ? thread.sessionId : id,
     projectKey: thread?.projectKey ?? extra.projectKey ?? null,
-    canonicalProjectId: typeof canonicalProjectId === "string" ? canonicalProjectId.trim() : undefined,
-    isTemporaryWorkspace,
+    canonicalProjectId: projectMeta.canonicalProjectId,
+    ...(projectMeta.projectLabel ? { projectLabel: projectMeta.projectLabel } : {}),
+    isTemporaryWorkspace: projectMeta.isTemporaryWorkspace,
     status,
     state: stateFromStatus(status),
     summary: thread?.name ?? thread?.preview ?? "",
     workspace: thread?.cwd ?? "",
-    currentWorkspace: Boolean(scope.currentWorkspace && thread?.cwd === scope.currentWorkspace),
+    currentWorkspace: Boolean(
+      scope.currentWorkspace
+      && (thread?.cwd === scope.currentWorkspace || projectMeta.canonicalProjectId === scope.currentWorkspace)
+    ),
     archived: Boolean(thread?.archived ?? scope.archived),
     parentThreadId: thread?.parentThreadId ?? thread?.forkedFromId ?? null,
     agentRole: typeof thread?.agentRole === "string" ? thread.agentRole : undefined,

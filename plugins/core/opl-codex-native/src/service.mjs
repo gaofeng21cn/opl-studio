@@ -5,6 +5,7 @@ import path from "node:path";
 import { CHANNEL_CALLBACK_SCHEMA, CodexAppServerTransport } from "./app-server-transport.mjs";
 import { ChannelBindingStore } from "@gaofeng21cn/opl-host-kit/channel-bindings";
 import { CodexThreadAdapter } from "./thread-adapter.mjs";
+import { ensureManagedUnboundWorkspace } from "./project-root-resolver.mjs";
 import {
   applyPendingContextOperation,
   cancelPendingContextOperation,
@@ -121,6 +122,7 @@ export class OplCodexNative extends EventEmitter {
     this.computerUseWriteChain = Promise.resolve();
     this.transport = transport ?? new CodexAppServerTransport({
       cwd: workspaceRoot,
+      unboundCwd: () => ensureManagedUnboundWorkspace(stateDir, launchEnv),
       env: childEnv,
       args: this.#buildCodexArgs(),
       // Explicit app-server arguments can select a non-Codex protocol fixture

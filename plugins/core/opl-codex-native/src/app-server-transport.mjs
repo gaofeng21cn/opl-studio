@@ -56,6 +56,7 @@ export class CodexAppServerTransport extends EventEmitter {
     this.stopGeneration = 0;
     this.prepareLaunch = options.prepareLaunch;
     this.cwd = cwd;
+    this.unboundCwd = options.unboundCwd;
     this.host = requiredChannelString(host, "host");
     this.env = env;
     this.clientVersion = clientVersion;
@@ -591,7 +592,11 @@ export class CodexAppServerTransport extends EventEmitter {
       const resumed = await resolveResumedThread(this, activeThreadId);
       workingDirectory = resumed.cwd;
     } else {
-      workingDirectory = assertAbsoluteDirectory(cwd ?? this.cwd, "selected workspace");
+      const fallbackCwd = assertAbsoluteDirectory(this.cwd, "selected workspace");
+      const resolvedUnbound = cwd === undefined && typeof this.unboundCwd === "function"
+        ? this.unboundCwd()
+        : (cwd === undefined && typeof this.unboundCwd === "string" ? this.unboundCwd : fallbackCwd);
+      workingDirectory = assertAbsoluteDirectory(cwd ?? resolvedUnbound, "selected workspace");
       const started = await this.startThread({
         model: model || undefined,
         developerInstructions: threadDeveloperInstructions(selection, additionalInstructions),

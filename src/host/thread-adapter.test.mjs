@@ -180,3 +180,88 @@ test("adapter rejects a repeated thread/list cursor", async () => {
     (error) => error instanceof ThreadAdapterError && error.code === "invalid_app_server_response"
   );
 });
+
+test("projectCodexThread rolls subdirectories up to project roots and marks scratch/system cwds temporary", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { ensureManagedUnboundWorkspace, resolveThreadProjectMetadata } = await import(
+    "../../plugins/core/opl-codex-native/src/project-root-resolver.mjs"
+  );
+
+  const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "opl-codex-state-"));
+  try {
+    fs.writeFileSync(path.join(codexHome, ".codex-global-state.json"), JSON.stringify({
+      "projectless-thread-ids": ["explicit-projectless"],
+      "electron-saved-workspace-roots": ["/Users/tester/Documents/research/paper-a"],
+      "local-projects": {
+        "proj-custom": {
+          name: "Custom Lab",
+          rootPaths: ["/Users/tester/Documents/custom-lab"]
+        }
+      },
+      "thread-project-assignments": {
+        "assigned-thread": "proj-custom"
+      }
+    }), "utf8");
+
+    const env = { CODEX_HOME: codexHome, HOME: "/Users/tester" };
+
+    const workspaceSubdir = resolveThreadProjectMetadata(
+      thread("ws-sub", { cwd: "/Users/tester/workspace/opl-netfleet/packages/agent" }),
+      { env }
+    );
+    assert.equal(workspaceSubdir.canonicalProjectId, "/Users/tester/workspace/opl-netfleet");
+    assert.equal(workspaceSubdir.projectLabel, "opl-netfleet");
+    assert.equal(workspaceSubdir.isTemporaryWorkspace, false);
+
+    const homeProjectSubdir = resolveThreadProjectMetadata(
+      thread("video-ep", { cwd: "/Users/tester/科普视频/第03季/ep01" }),
+      { env }
+    );
+    assert.equal(homeProjectSubdir.canonicalProjectId, "/Users/tester/科普视频");
+    assert.equal(homeProjectSubdir.projectLabel, "科普视频");
+    assert.equal(homeProjectSubdir.isTemporaryWorkspace, false);
+
+    const savedDocSubdir = resolveThreadProjectMetadata(
+      thread("saved-doc", { cwd: "/Users/tester/Documents/research/paper-a/figures" }),
+      { env }
+    );
+    assert.equal(savedDocSubdir.canonicalProjectId, "/Users/tester/Documents/research/paper-a");
+    assert.equal(savedDocSubdir.isTemporaryWorkspace, false);
+
+    const assigned = resolveThreadProjectMetadata(
+      thread("assigned-thread", { cwd: "/Users/tester/Codex/scratch-run" }),
+      { env }
+    );
+    assert.equal(assigned.canonicalProjectId, "/Users/tester/Documents/custom-lab");
+    assert.equal(assigned.projectLabel, "Custom Lab");
+    assert.equal(assigned.isTemporaryWorkspace, true);
+
+    const explicitProjectless = resolveThreadProjectMetadata(
+      thread("explicit-projectless", { cwd: "/Users/tester/workspace/opl-netfleet" }),
+      { env }
+    );
+    assert.equal(explicitProjectless.canonicalProjectId, undefined);
+    assert.equal(explicitProjectless.isTemporaryWorkspace, true);
+
+    for (const noisyCwd of [
+      "/Users/tester/workspace/scratch_workspace",
+      "/Users/tester/Codex",
+      "/Users/tester/Documents/Codex/session-1",
+      "/Users/tester",
+      "/Users/tester/workspace",
+      "/tmp/random-run"
+    ]) {
+      const projected = projectCodexThread(thread("noisy", { cwd: noisyCwd }));
+      assert.equal(projected.isTemporaryWorkspace, true, `expected ${noisyCwd} to be temporary`);
+      assert.equal(projected.canonicalProjectId, undefined, `expected ${noisyCwd} to have no canonicalProjectId`);
+    }
+
+    const unboundDir = ensureManagedUnboundWorkspace(path.join(codexHome, "state"), env);
+    assert.equal(fs.existsSync(unboundDir), true);
+    assert.match(unboundDir, /codex-temp-unbound$/);
+  } finally {
+    fs.rmSync(codexHome, { recursive: true, force: true });
+  }
+});

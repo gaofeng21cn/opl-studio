@@ -60,12 +60,51 @@ function createStudioMenus(ctx: Context) {
   ctx.effect(() => menus.register({
     id: "opl-studio.session", target: "session", order: 100,
     observe: () => [surfaceRevision],
-    resolve: ({ sessionId, displayTitle }) => currentSession(sessionId) ? [
-      { id: "rename", label: t("rename"), run: () => requestSessionRename(sessionId, displayTitle) },
-      { id: "fork", label: t("menu.fork"), run: () => requireSession(sessionId).forkThread(sessionId) },
-      { id: "archive", label: t("menu.archiveSession"), separatorBefore: true,
-        run: () => requireSession(sessionId).archiveThread(sessionId) },
-    ] : [],
+    resolve: ({ sessionId, displayTitle }) => {
+      if (!currentSession(sessionId) || !surface) return [];
+      const zh = surface.locale === "zh";
+      const projects = surface.threadProjects.filter(project => !project.projectless);
+      const owningProject = projects.find(project => project.threads.some(thread => thread.id === sessionId));
+      const moveChildren = [
+        ...projects.map((project) => ({
+          id: `move-project:${project.id}`,
+          label: owningProject?.id === project.id ? `✓ ${project.label}` : project.label,
+          disabled: owningProject?.id === project.id,
+          run: () => requireSession(sessionId).assignSessionProject(sessionId, project.id),
+        })),
+        ...(surface.directoryPickerAvailable ? [{
+          id: "move-project:pick",
+          label: zh ? "选择其他项目目录…" : "Choose another project folder…",
+          separatorBefore: projects.length > 0,
+          run: async () => {
+            const activeSurface = requireSession(sessionId);
+            const picked = await activeSurface.pickDirectory();
+            if (!picked) return;
+            await activeSurface.createWorkspace(picked);
+            activeSurface.assignSessionProject(sessionId, picked);
+          },
+        }] : []),
+      ];
+      return [
+        { id: "rename", label: t("rename"), run: () => requestSessionRename(sessionId, displayTitle) },
+        { id: "fork", label: t("menu.fork"), run: () => requireSession(sessionId).forkThread(sessionId) },
+        ...(moveChildren.length > 0 ? [{
+          id: "move-to-project",
+          label: owningProject
+            ? (zh ? "移动到项目" : "Move to project")
+            : (zh ? "关联到项目" : "Add to project"),
+          separatorBefore: true,
+          children: moveChildren,
+        }] : []),
+        ...(owningProject ? [{
+          id: "detach-from-project",
+          label: zh ? "移出项目（归入最近）" : "Remove from project",
+          run: () => requireSession(sessionId).assignSessionProject(sessionId, null),
+        }] : []),
+        { id: "archive", label: t("menu.archiveSession"), separatorBefore: true,
+          run: () => requireSession(sessionId).archiveThread(sessionId) },
+      ];
+    },
   }));
   ctx.effect(() => menus.register({
     id: "opl-studio.workspace", target: "workspace", order: 100,

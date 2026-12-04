@@ -154,3 +154,41 @@ test("supported native picking returns the chosen folder", async () => {
   // Then the native absolute path reaches the official flow.
   expect(path).toBe("/work/native");
 });
+
+test("explicit No project option owns unbound blank conversations and stays switchable when bound", () => {
+  const unboundSelection = selectConversationWorkspace("__opl_no_project__", [alpha, beta]);
+  expect(unboundSelection).toEqual({});
+  expect(resetConversationWorkspace(undefined)).toEqual({});
+  expect(resetConversationWorkspace("projectless")).toEqual({});
+
+  const unboundItems = buildConversationWorkspaceItems({
+    projects: [alpha, beta],
+    workspacePath: "",
+    projectTitle: "不关联项目",
+    sessionId: "opl-current",
+    includeNoProjectOption: true,
+    noProjectLabel: "不关联项目"
+  });
+  expect(unboundItems[0]).toMatchObject({
+    workspaceId: "__opl_no_project__",
+    title: "不关联项目",
+    sessionIds: ["opl-current"]
+  });
+  expect(unboundItems.find(item => item.workspaceId === "project-a")?.sessionIds).toEqual(["thread-a"]);
+
+  const boundItems = buildConversationWorkspaceItems({
+    projects: [alpha, beta],
+    selectedProjectId: "project-b",
+    workspacePath: "/work/beta",
+    projectTitle: "project-b",
+    sessionId: "opl-current",
+    includeNoProjectOption: true,
+    noProjectLabel: "不关联项目"
+  });
+  expect(boundItems[0]).toMatchObject({
+    workspaceId: "__opl_no_project__",
+    title: "不关联项目",
+    sessionIds: []
+  });
+  expect(boundItems.find(item => item.workspaceId === "project-b")?.sessionIds).toEqual(["thread-b", "opl-current"]);
+});

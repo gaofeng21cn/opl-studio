@@ -354,17 +354,98 @@ function pathLabel(value: string): string {
   return normalized.split("/").filter(Boolean).at(-1) ?? value;
 }
 
+export function normalizeWorkspacePath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+  const slashNormalized = trimmed.replaceAll("\\", "/").replace(/\/{2,}/g, "/");
+  if (slashNormalized === "/") return "/";
+  return slashNormalized.replace(/\/+$/, "");
+}
+
 const managedCodexScratchPatterns = [
-  /^\/Users\/[^/]+\/Documents\/Codex(?:\/|$)/i,
-  /^\/home\/[^/]+\/Documents\/Codex(?:\/|$)/i,
-  /^[a-z]:\/Users\/[^/]+\/Documents\/Codex(?:\/|$)/i,
-  /^\/mnt\/[a-z]\/Users\/[^/]+\/Documents\/Codex(?:\/|$)/i,
-  /\/(?:Library\/Application Support\/One Person Lab\/opl-data|\.opl-app-data)\/conversations(?:\/[^/]+)*\/codex-temp-[^/]+$/i
+  /^\/(?:tmp|private\/tmp|var\/folders|private\/var\/folders)(?:\/|$)/i,
+  /^\/(?:Users|home)\/[^/]+\/?$/,
+  /^\/(?:Users|home)\/[^/]+\/(?:workspace|workspaces|projects|developer|repos|code|github|src|documents|desktop|downloads)\/?$/i,
+  /^\/Users\/[^/]+\/(?:Documents\/)?Codex(?:\/|$)/i,
+  /^\/home\/[^/]+\/(?:Documents\/)?Codex(?:\/|$)/i,
+  /^[a-z]:\/Users\/[^/]+\/(?:Documents\/)?Codex(?:\/|$)/i,
+  /^\/mnt\/[a-z]\/Users\/[^/]+\/(?:Documents\/)?Codex(?:\/|$)/i,
+  /^\/(?:Users|home)\/[^/]+\/\.(?:codex|opl|opl-studio|dsh|gemini)(?:\/|$)/i,
+  /\/(?:Library\/Application Support\/(?:One Person Lab|OPL)|\.opl-app-data)(?:\/|$)/i,
+  /\/(?:scratch_workspace[^/]*|scratch-workspaces|codex-temp-[^/]+)(?:\/|$)/i,
+  /^\/(?:Users|home)\/[^/]+\/(?:workspace\/)?scratch(?:\/|$)/i
 ];
 
+const pureContainerChildPatterns = [
+  /^(\/(?:Users|home)\/[^/]+\/(?:workspace|workspaces|projects|repos|github)\/[^/]+)(?:\/|$)/i,
+  /^(\/(?:Users|home)\/[^/]+\/Library\/Mobile Documents\/iCloud~md~obsidian\/Documents\/[^/]+)(?:\/|$)/i
+];
+
+const homeDirectChildPattern = /^(\/(?:Users|home)\/[^/]+)\/([^/]+)(?:\/|$)/;
+const nonProjectHomeChildren = new Set([
+  "workspace",
+  "workspaces",
+  "projects",
+  "developer",
+  "repos",
+  "code",
+  "github",
+  "src",
+  "documents",
+  "desktop",
+  "downloads",
+  "library",
+  "applications",
+  "public",
+  "movies",
+  "music",
+  "pictures",
+  "codex",
+  "scratch",
+  "scratch_workspace"
+]);
+
 export function isManagedCodexScratchWorkspace(workspace: string): boolean {
-  const normalized = workspace.trim().replaceAll("\\", "/").replace(/\/{2,}/g, "/");
+  const normalized = normalizeWorkspacePath(workspace);
+  if (!normalized) return false;
   return managedCodexScratchPatterns.some((pattern) => pattern.test(normalized));
+}
+
+export function resolvePureProjectRoot(rawPath: string, candidateRoots: readonly string[] = []): string {
+  const normalized = normalizeWorkspacePath(rawPath);
+  if (!normalized || isManagedCodexScratchWorkspace(normalized)) return "";
+
+  let bestRoot = normalized;
+
+  for (const rawCandidate of candidateRoots) {
+    const candidate = normalizeWorkspacePath(rawCandidate);
+    if (!candidate || isManagedCodexScratchWorkspace(candidate)) continue;
+    if (normalized === candidate || normalized.startsWith(`${candidate}/`)) {
+      if (candidate.length < bestRoot.length) {
+        bestRoot = candidate;
+      }
+    }
+  }
+
+  for (const pattern of pureContainerChildPatterns) {
+    const match = bestRoot.match(pattern);
+    if (match?.[1] && !isManagedCodexScratchWorkspace(match[1]) && match[1].length < bestRoot.length) {
+      bestRoot = match[1];
+    }
+  }
+
+  const homeMatch = bestRoot.match(homeDirectChildPattern);
+  if (homeMatch) {
+    const [, homePrefix, childName] = homeMatch;
+    if (childName && !childName.startsWith(".") && !nonProjectHomeChildren.has(childName.toLowerCase())) {
+      const candidate = `${homePrefix}/${childName}`;
+      if (!isManagedCodexScratchWorkspace(candidate) && candidate.length < bestRoot.length) {
+        bestRoot = candidate;
+      }
+    }
+  }
+
+  return bestRoot;
 }
 
 export {

@@ -29,6 +29,7 @@ export interface MenuAction {
   readonly danger?: boolean;
   readonly separatorBefore?: boolean;
   readonly afterContent?: boolean;
+  readonly children?: readonly MenuAction[];
   readonly run?: () => void | Promise<void>;
 }
 export interface ContextMenus {

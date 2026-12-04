@@ -19,6 +19,8 @@ export type WorkbenchUiMetadata = {
   selectedProjectId?: string;
   selectedThreadId?: string;
   threadAffinityById: Record<string, string>;
+  threadProjectOverrides: Record<string, string>;
+  savedWorkspaces: string[];
   workspaceLabels: Record<string, string>;
   hiddenWorkspaceIds: string[];
   workspaceOrder: string[];
@@ -52,6 +54,8 @@ export function readPersistedWorkbenchUi(): { metadata: WorkbenchUiMetadata; dra
     metadata: {
       schema: "opl_ui_metadata.v1" as const,
       threadAffinityById: {},
+      threadProjectOverrides: {},
+      savedWorkspaces: [],
       workspaceLabels: {},
       hiddenWorkspaceIds: [],
       workspaceOrder: [],
@@ -89,6 +93,12 @@ export function readPersistedWorkbenchUi(): { metadata: WorkbenchUiMetadata; dra
         selectedProjectId: typeof metadata?.selectedProjectId === "string" ? metadata.selectedProjectId : undefined,
         selectedThreadId,
         threadAffinityById: metadata?.threadAffinityById && typeof metadata.threadAffinityById === "object" ? metadata.threadAffinityById as Record<string, string> : {},
+        threadProjectOverrides: metadata?.threadProjectOverrides && typeof metadata.threadProjectOverrides === "object"
+          ? Object.fromEntries(Object.entries(metadata.threadProjectOverrides).filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string"))
+          : {},
+        savedWorkspaces: Array.isArray(metadata?.savedWorkspaces)
+          ? metadata.savedWorkspaces.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+          : [],
         workspaceLabels: metadata?.workspaceLabels && typeof metadata.workspaceLabels === "object" ? metadata.workspaceLabels as Record<string, string> : {},
         hiddenWorkspaceIds: Array.isArray(metadata?.hiddenWorkspaceIds) ? metadata.hiddenWorkspaceIds.filter((item): item is string => typeof item === "string") : [],
         workspaceOrder: Array.isArray(metadata?.workspaceOrder) ? metadata.workspaceOrder.filter((item): item is string => typeof item === "string") : [],

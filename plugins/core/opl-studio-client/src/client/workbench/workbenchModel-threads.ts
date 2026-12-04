@@ -12,10 +12,26 @@ import {
   isManagedCodexScratchWorkspace,
   listRecords,
   nestedRecord,
+  normalizeWorkspacePath,
   pathLabel,
   payloadRecord,
+  resolvePureProjectRoot,
   timestampString
 } from "./workbenchModel-primitives";
+
+export const PROJECTLESS_AFFINITY_ID = "__projectless__";
+
+export type DeriveThreadDirectoryOptions = {
+  savedWorkspaces?: readonly string[];
+  knownProjectRoots?: readonly string[];
+  threadProjectOverrides?: Readonly<Record<string, string>>;
+};
+
+function stripGroupPrefix(idOrPath: string): string {
+  if (idOrPath.startsWith("project:")) return idOrPath.slice("project:".length);
+  if (idOrPath.startsWith("workspace:")) return idOrPath.slice("workspace:".length);
+  return idOrPath;
+}
 
 function threadFromRecord(
   record: Record<string, unknown>,
@@ -67,7 +83,7 @@ function threadFromRecord(
   };
 }
 
-export function deriveThreadDirectory(value: unknown): WorkbenchProjectGroup[] {
+export function deriveThreadDirectory(value: unknown, options?: DeriveThreadDirectoryOptions): WorkbenchProjectGroup[] {
   const payload = payloadRecord(value);
   const projectRows = asRecordArray(payload?.projects ?? payload?.workspaces);
   const inheritedThreads = projectRows.flatMap((project) => {
@@ -79,27 +95,115 @@ export function deriveThreadDirectory(value: unknown): WorkbenchProjectGroup[] {
   const threads = [...inheritedThreads, ...directThreads]
     .filter((thread): thread is WorkbenchThreadItem => Boolean(thread));
   const uniqueThreads = Array.from(new Map(threads.map((thread) => [thread.id, thread])).values());
+
+  const savedRoots = (options?.savedWorkspaces ?? [])
+    .map((entry) => normalizeWorkspacePath(stripGroupPrefix(entry)))
+    .filter((entry) => Boolean(entry) && !isManagedCodexScratchWorkspace(entry));
+  const knownRoots = (options?.knownProjectRoots ?? [])
+    .map((entry) => normalizeWorkspacePath(stripGroupPrefix(entry)))
+    .filter((entry) => Boolean(entry) && !isManagedCodexScratchWorkspace(entry));
+
+  const explicitCandidateRoots = [
+    ...savedRoots,
+    ...knownRoots,
+    ...uniqueThreads
+      .map((thread) => thread.canonicalProjectId ? normalizeWorkspacePath(thread.canonicalProjectId) : "")
+      .filter((entry) => Boolean(entry) && !isManagedCodexScratchWorkspace(entry))
+  ];
+  const allCandidateRoots = [
+    ...explicitCandidateRoots,
+    ...uniqueThreads
+      .filter((thread) => !thread.isTemporaryWorkspace && thread.workspace)
+      .map((thread) => normalizeWorkspacePath(thread.workspace ?? ""))
+      .filter((entry) => Boolean(entry) && !isManagedCodexScratchWorkspace(entry))
+  ];
+
+  const canonicalKeyRoots = new Set<string>();
+  for (const thread of uniqueThreads) {
+    const rawCanonical = thread.canonicalProjectId ? normalizeWorkspacePath(thread.canonicalProjectId) : "";
+    if (rawCanonical && !isManagedCodexScratchWorkspace(rawCanonical)) {
+      canonicalKeyRoots.add(resolvePureProjectRoot(rawCanonical, explicitCandidateRoots));
+    }
+  }
+  const groupKeyForRoot = (root: string) => canonicalKeyRoots.has(root) ? `project:${root}` : `workspace:${root}`;
+
   const groups = new Map<string, WorkbenchProjectGroup>();
 
+  for (const saved of savedRoots) {
+    const root = resolvePureProjectRoot(saved, allCandidateRoots);
+    if (!root || isManagedCodexScratchWorkspace(root)) continue;
+    const key = groupKeyForRoot(root);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        id: key,
+        label: pathLabel(root),
+        workspace: root,
+        projectless: false,
+        threads: []
+      });
+    }
+  }
+
+  const overrides = options?.threadProjectOverrides ?? {};
+
   for (const thread of uniqueThreads) {
-    const canonicalProjectId = thread.canonicalProjectId?.trim();
-    const workspace = thread.workspace?.trim();
-    const projectless = !canonicalProjectId && (
-      thread.isTemporaryWorkspace
-      || !workspace
-      || isManagedCodexScratchWorkspace(workspace)
-    );
-    const projectKey = canonicalProjectId
-      ? `project:${canonicalProjectId}`
-      : projectless
-        ? "projectless"
-        : `workspace:${workspace}`;
+    const rawOverride = overrides[thread.id]?.trim();
+    if (rawOverride === PROJECTLESS_AFFINITY_ID) {
+      const group = groups.get("projectless") ?? {
+        id: "projectless",
+        label: "No project",
+        workspace: undefined,
+        projectless: true,
+        threads: []
+      };
+      group.threads.push(thread);
+      groups.set("projectless", group);
+      continue;
+    }
+
+    if (rawOverride) {
+      const overrideRoot = resolvePureProjectRoot(stripGroupPrefix(rawOverride), allCandidateRoots);
+      if (overrideRoot && !isManagedCodexScratchWorkspace(overrideRoot)) {
+        const key = rawOverride.startsWith("project:") || rawOverride.startsWith("workspace:")
+          ? (groups.has(rawOverride) ? rawOverride : groupKeyForRoot(overrideRoot))
+          : groupKeyForRoot(overrideRoot);
+        const group = groups.get(key) ?? {
+          id: key,
+          label: pathLabel(overrideRoot),
+          workspace: overrideRoot,
+          projectless: false,
+          threads: []
+        };
+        group.threads.push(thread);
+        groups.set(key, group);
+        continue;
+      }
+    }
+
+    const rawCanonical = thread.canonicalProjectId ? normalizeWorkspacePath(thread.canonicalProjectId) : "";
+    const canonicalRoot = rawCanonical && !isManagedCodexScratchWorkspace(rawCanonical)
+      ? resolvePureProjectRoot(rawCanonical, explicitCandidateRoots)
+      : undefined;
+    const rawWorkspace = thread.workspace ? normalizeWorkspacePath(thread.workspace) : "";
+    const rolledWorkspace = !canonicalRoot
+      && !thread.isTemporaryWorkspace
+      && rawWorkspace
+      && !isManagedCodexScratchWorkspace(rawWorkspace)
+      ? resolvePureProjectRoot(rawWorkspace, allCandidateRoots)
+      : undefined;
+
+    const effectiveWorkspace = canonicalRoot ?? rolledWorkspace;
+    const projectless = !effectiveWorkspace || isManagedCodexScratchWorkspace(effectiveWorkspace);
+    const projectKey = projectless ? "projectless" : groupKeyForRoot(effectiveWorkspace);
+    const preferredLabel = projectless
+      ? "No project"
+      : (canonicalRoot && thread.projectLabel && canonicalRoot === rawCanonical
+          ? thread.projectLabel
+          : pathLabel(effectiveWorkspace));
     const group = groups.get(projectKey) ?? {
       id: projectKey,
-      label: projectless
-        ? "No project"
-        : thread.projectLabel ?? pathLabel(canonicalProjectId ?? workspace ?? "Project"),
-      workspace: projectless ? undefined : workspace,
+      label: preferredLabel,
+      workspace: projectless ? undefined : effectiveWorkspace,
       projectless,
       threads: []
     };
@@ -113,10 +217,13 @@ export function deriveThreadDirectory(value: unknown): WorkbenchProjectGroup[] {
       threads: group.threads.sort((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))
     }))
     .sort((left, right) => {
+      if (left.projectless !== right.projectless) return Number(left.projectless) - Number(right.projectless);
+      const leftHasThreads = left.threads.length > 0;
+      const rightHasThreads = right.threads.length > 0;
+      if (leftHasThreads !== rightHasThreads) return Number(rightHasThreads) - Number(leftHasThreads);
       const leftUpdated = left.threads[0]?.updatedAt ?? "";
       const rightUpdated = right.threads[0]?.updatedAt ?? "";
-      return Number(left.projectless) - Number(right.projectless)
-        || rightUpdated.localeCompare(leftUpdated)
+      return rightUpdated.localeCompare(leftUpdated)
         || left.label.localeCompare(right.label);
     });
 }

@@ -12,6 +12,8 @@ export type ConversationWorkspaceSelection = {
   pendingWorkspacePath?: string;
 };
 
+export const NO_PROJECT_WORKSPACE_ID = "__opl_no_project__";
+
 const SessionId = (id: string) => brandString<SessionIdBrand>(id);
 const WorkspaceId = (id: string) => brandString<WorkspaceIdBrand>(id);
 
@@ -29,12 +31,16 @@ function projectForWorkspace(workspaceId: string, projects: readonly WorkbenchPr
 
 export function selectConversationWorkspace(workspaceId: string, projects: readonly WorkbenchProjectGroup[]): ConversationWorkspaceSelection {
   const normalized = workspaceId.trim();
+  if (!normalized || normalized === NO_PROJECT_WORKSPACE_ID) return {};
   const project = projectForWorkspace(normalized, projects);
   return project ? { selectedProjectId: project.id } : { pendingWorkspacePath: normalized };
 }
 
 export function resetConversationWorkspace(selectedProjectId?: string): ConversationWorkspaceSelection {
-  return selectedProjectId ? { selectedProjectId } : {};
+  if (!selectedProjectId || selectedProjectId === "projectless" || selectedProjectId === NO_PROJECT_WORKSPACE_ID) {
+    return {};
+  }
+  return { selectedProjectId };
 }
 
 export function createConversationWorkspaceView(path: string, projects: readonly WorkbenchProjectGroup[]): WorkspaceView | null {
@@ -71,28 +77,46 @@ export function buildConversationWorkspaceItems(input: {
   workspacePath: string;
   projectTitle: string;
   sessionId: string;
+  includeNoProjectOption?: boolean;
+  noProjectLabel?: string;
 }): WorkspaceView[] {
   const projects = input.projects.filter(project => !project.projectless);
-  const currentProject = projects.find(project => project.id === input.selectedProjectId)
-    ?? projects.find(project => (project.workspace ?? project.label) === input.workspacePath);
+  const pendingMatchedProject = !input.currentThreadId && input.pendingWorkspacePath
+    ? projects.find(project => project.id === input.pendingWorkspacePath || (project.workspace ?? project.label) === input.pendingWorkspacePath)
+    : undefined;
+  const currentProject = pendingMatchedProject ?? (input.includeNoProjectOption
+    ? projects.find(project => project.id === input.selectedProjectId)
+    : (projects.find(project => project.id === input.selectedProjectId)
+        ?? projects.find(project => (project.workspace ?? project.label) === input.workspacePath)));
   const items: WorkspaceView[] = projects.map(project => ({
     workspaceId: WorkspaceId(project.id),
     path: project.workspace ?? project.label,
     title: project.label,
     sessionIds: [
       ...project.threads.map(thread => SessionId(thread.id === input.currentThreadId ? input.sessionId : thread.id)),
-      ...(!input.currentThreadId && project.id === currentProject?.id ? [SessionId(input.sessionId)] : [])
+      ...(!input.currentThreadId && (!input.pendingWorkspacePath || pendingMatchedProject !== undefined) && project.id === currentProject?.id ? [SessionId(input.sessionId)] : [])
     ],
     createdAt: projectionTimestamp,
     updatedAt: projectionTimestamp
   }));
-  if (!input.currentThreadId && input.pendingWorkspacePath
+  if (!input.currentThreadId && input.pendingWorkspacePath && !pendingMatchedProject
     && !items.some(item => item.workspaceId === input.pendingWorkspacePath || item.path === input.pendingWorkspacePath)) {
     items.unshift({
       workspaceId: WorkspaceId(input.pendingWorkspacePath),
       path: input.pendingWorkspacePath,
       title: directoryLabel(input.pendingWorkspacePath),
       sessionIds: [SessionId(input.sessionId)],
+      createdAt: projectionTimestamp,
+      updatedAt: projectionTimestamp
+    });
+  }
+  if (input.includeNoProjectOption) {
+    const ownedByProjectOrPending = items.some(item => item.sessionIds.includes(SessionId(input.sessionId)));
+    items.unshift({
+      workspaceId: WorkspaceId(NO_PROJECT_WORKSPACE_ID),
+      path: "",
+      title: input.noProjectLabel ?? "No project",
+      sessionIds: ownedByProjectOrPending ? [] : [SessionId(input.sessionId)],
       createdAt: projectionTimestamp,
       updatedAt: projectionTimestamp
     });

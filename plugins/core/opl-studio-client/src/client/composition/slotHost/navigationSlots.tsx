@@ -47,7 +47,9 @@ function conversationWorkspaceSnapshot(studio: OplStudioSurface, sessionId: stri
       pendingWorkspacePath: studio.pendingWorkspacePath,
       workspacePath: studio.workspacePath,
       projectTitle: studio.projectTitle,
-      sessionId
+      sessionId,
+      includeNoProjectOption: true,
+      noProjectLabel: studio.locale === "zh" ? "不关联项目" : "No project"
     }),
     archivedSessionIds: [],
     pinnedSessionIds: [],
@@ -418,12 +420,14 @@ export function ConversationSlot({ renderSlot }: { renderSlot: any }) {
         useComposerBlock={(selector: any) => selector(undefined)}
         renderSlot={renderSlot}
         renderSlotChain={(_key: string, _owner: unknown, chain: { fallback: ReactNode }) => chain.fallback}
+        onWorkspaceSelected={async (workspaceId: string) => studio.selectSessionWorkspace(workspaceId)}
         selectWorkspace={async (workspaceId: string) => studio.selectSessionWorkspace(workspaceId)}
         useFactorySlot={(key: string, fallback: unknown) => key === "views" ? SessionViews : options.slots?.[key] ?? fallback}
         t={(key: string, params?: Record<string, unknown>) => translate(studio.locale, key, params)}
       />}
       renderSlotChain={(_key: string, _owner: unknown, options: { fallback: ReactNode }) => options.fallback}
-      selectWorkspace={async () => undefined}
+      openWorkspace={async (workspaceId: string) => studio.selectSessionWorkspace(workspaceId)}
+      selectWorkspace={async (workspaceId: string) => studio.selectSessionWorkspace(workspaceId)}
       t={(key: string, params?: Record<string, unknown>) => translate(studio.locale, key, params)}
     />
   </div>;
@@ -434,10 +438,13 @@ export function SchedulesMainSlot() { return <>{useStudio().scheduledTasks}</>; 
 
 export function ConversationHeaderSlot() {
   const studio = useStudio();
+  const subtitle = studio.sessionSubpath
+    ? `${studio.projectTitle} · ${studio.sessionSubpath}`
+    : studio.projectTitle;
   return <header className="opl-dsh-session-header" data-testid="opl-session-header">
     <div className="opl-dsh-session-header-copy">
       <strong title={studio.sessionTitle}>{studio.sessionTitle}</strong>
-      <span title={studio.projectTitle}>{studio.projectTitle}</span>
+      <span title={studio.workspacePath || subtitle}>{subtitle}</span>
     </div>
   </header>;
 }

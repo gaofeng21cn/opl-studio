@@ -48,6 +48,7 @@ export type OplStudioSurface = {
   };
   locale: "zh" | "en";
   projectTitle: string;
+  sessionSubpath?: string;
   sessionTitle: string;
   agentPermissions: OplAgentPermission;
   workspacePath: string;
@@ -142,6 +143,7 @@ export type OplStudioSurface = {
   selectSessionWorkspace(workspaceId: string): void;
   pickDirectory(): Promise<string | null>;
   openThread(threadId: string): void;
+  assignSessionProject(threadId: string, projectIdOrPath: string | null): void;
   renameSession(threadId: string, title: string): Promise<void>;
   renameWorkspace(workspaceId: string, title: string): Promise<void>;
   deleteWorkspace(workspaceId: string): Promise<void>;
