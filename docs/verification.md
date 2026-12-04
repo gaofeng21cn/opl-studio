@@ -116,13 +116,12 @@ ref, package cohort, GUI roots, and file inventory consumed by
 
 ## Desktop, Headless, And OCI Qualification
 
-- **Desktop CI:** `.github/workflows/macos-desktop-release-qualification.yml`
-  validates unsigned arm64 DMG/ZIP startup, architecture, AX tree, and cleanup;
-  `.github/workflows/additional-carrier-qualification.yml` validates Windows NSIS
-  and Linux DEB install/update/rollback/uninstall and UIA/AT-SPI trees with
-  `--publish never` (AppImage is excluded due to FUSE/AppArmor Chromium sandbox
-  constraints). See [Desktop distribution](delivery/desktop-distribution.md) for
-  signing, Squirrel.Mac loopback, Preview/Stable migration, and Windows WSL2 payload checks.
+- **Desktop packages:** The local macOS, Windows NSIS, and Linux DEB scripts
+  build and validate unsigned candidates with `--publish never`. Installed
+  lifecycle and UIA/AT-SPI checks remain available on demand through the
+  candidate and carrier qualification commands. See
+  [Desktop distribution](delivery/desktop-distribution.md) for signing,
+  Squirrel.Mac loopback, Preview/Stable migration, and Windows WSL2 payload checks.
 - **Headless & OCI:** `npm run build:webui && npm run start:headless` serves
   `/healthz` and `/readyz` with bounded SIGINT/SIGTERM shutdown; hosted headless
   lanes exercise macOS LaunchAgent and Linux systemd install/update/rollback.

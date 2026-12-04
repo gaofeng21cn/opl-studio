@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import YAML from "yaml";
 import {
   nativeAccessibilityInvocation,
   qualifyNativeAccessibility,
   validateNativeAccessibilityReceipt
 } from "../../desktop/native-accessibility-qualification.mjs";
-
-const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 function passingReceipt(platform, processIds) {
   return {
@@ -81,55 +76,5 @@ test("native accessibility qualification fails closed on invalid inputs and prob
       run: () => ({ status: 1, signal: null, stderr: "UIAutomation unavailable", stdout: "" })
     }),
     /UIAutomation unavailable/
-  );
-});
-
-test("hosted installed lifecycle exercises native platform trees without disabling the sandbox", async () => {
-  const workflowSource = await readFile(
-    path.join(repositoryRoot, ".github", "workflows", "additional-carrier-qualification.yml"),
-    "utf8"
-  );
-  const smokeSource = await readFile(
-    path.join(repositoryRoot, "scripts", "smoke-desktop-live.mjs"),
-    "utf8"
-  );
-  const workflow = YAML.parse(workflowSource);
-  const steps = workflow.jobs["desktop-distribution"].steps;
-  const named = (name) => {
-    const step = steps.find((candidate) => candidate.name === name);
-    assert.ok(step, `missing workflow step: ${name}`);
-    return step;
-  };
-
-  const linuxRuntime = named("Install Linux native accessibility runtime");
-  assert.equal(linuxRuntime.if, "matrix.distribution == 'linux'");
-  assert.match(linuxRuntime.run, /at-spi2-core/);
-  assert.match(linuxRuntime.run, /python3-pyatspi/);
-
-  for (const name of [
-    "Start base Windows app and read exact version",
-    "Start updated Windows app and read exact version",
-    "Start rolled-back Windows app and read exact version"
-  ]) {
-    assert.match(named(name).run, /OPL_DESKTOP_NATIVE_ACCESSIBILITY_QUALIFICATION/);
-  }
-  for (const name of [
-    "Start base Linux app and read exact version",
-    "Start updated Linux app and read exact version",
-    "Start rolled-back Linux app and read exact version"
-  ]) {
-    const run = named(name).run;
-    assert.match(run, /dbus-run-session/);
-    assert.match(run, /NO_AT_BRIDGE=0/);
-    assert.match(run, /OPL_DESKTOP_NATIVE_ACCESSIBILITY_QUALIFICATION=1/);
-    assert.match(run, /xvfb-run/);
-  }
-
-  assert.doesNotMatch(workflowSource, /--no-sandbox/);
-  assert.doesNotMatch(workflowSource, /APPIMAGE_EXTRACT_AND_RUN/);
-  assert.match(
-    smokeSource,
-    /nativeAccessibilityRequired && process\.platform === "linux"[\s\S]+ACCESSIBILITY_ENABLED: "1"/,
-    "the Linux qualification launch must opt into Chromium's native AT-SPI bridge"
   );
 });

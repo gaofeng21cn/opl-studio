@@ -86,10 +86,3 @@ test("platform qualification fails closed when one native distribution artifact 
     /artifact is missing/
   );
 });
-
-test("Linux hosted live smoke prepares the Chromium sandbox without disabling it", async () => {
-  const workflow = await readFile(path.join(repositoryRoot, ".github", "workflows", "additional-carrier-qualification.yml"), "utf8");
-  assert.match(workflow, /sudo chown root:root out\/linux-unpacked\/chrome-sandbox/);
-  assert.match(workflow, /sudo chmod 4755 out\/linux-unpacked\/chrome-sandbox/);
-  assert.doesNotMatch(workflow, /--no-sandbox/);
-});
