@@ -181,7 +181,7 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
   if (allCurrent) {
     return <details className="settings-advanced-actions opl-plugin-updates-details" data-testid="dsh-plugin-updates">
       <summary>{zh ? `应用扩展组件 · 已是最新 (${entries.length} 项)` : `App extension components · Up to date (${entries.length})`}</summary>
-      <p className="settings-inline-note">{zh ? "所有扩展组件与已安装软件均为最新。OPL App 通过插件与组件自动更新保持最新，通常无需重新下载完整安装包。" : "All extension components and installed software are up to date. OPL App stays current through automatic plugin updates without full reinstalls."}</p>
+      <p className="settings-inline-note">{zh ? "所有扩展组件均为最新。界面与宿主插件通过独立通道在线热更新（纯界面刷新即生效），无需重新下载完整安装包。" : "All extension components are up to date. UI and host plugins update independently (UI reloads immediately) without full installer downloads."}</p>
       {rows}
     </details>;
   }

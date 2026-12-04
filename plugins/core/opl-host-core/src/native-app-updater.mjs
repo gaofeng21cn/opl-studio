@@ -113,10 +113,13 @@ function normalizeRunnerResult(stdout, { carrier, host, operation, currentVersio
     state: result.state,
     restartRequired: result.restartRequired === true
   };
-  for (const field of ["currentVersion", "targetVersion", "reasonCode", "errorCode", "message"]) {
+  for (const field of ["currentVersion", "targetVersion", "shellFingerprint", "skippedTargetVersion", "reasonCode", "errorCode", "message"]) {
     if (typeof result[field] === "string" && result[field]) normalized[field] = result[field];
   }
   if (!normalized.currentVersion && currentVersion) normalized.currentVersion = currentVersion;
+  if (typeof result.shellEquivalentSkipped === "boolean") {
+    normalized.shellEquivalentSkipped = result.shellEquivalentSkipped;
+  }
   if (typeof result.progressPercent === "number" && Number.isFinite(result.progressPercent)) {
     normalized.progressPercent = result.progressPercent;
   }

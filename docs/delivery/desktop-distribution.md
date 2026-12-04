@@ -42,9 +42,14 @@ while App owns the shared toolchain, signing/notarization stages, and public rea
 - **Renderer cache & dependency pruning:** `build:desktop` reuses a renderer
   build only when sources, plugins, lockfile, App contracts, environment, and
   output SHA-256/size match (`--skip-vite` requires a verified hit). Standard and
-  Preview carriers keep the unpacked production Host dependency graph while
-  pruning source maps, `.ts` authoring files, tests, docs, and changelogs; the
-  packaged Host startup check verifies runtime closure.
+  Preview carriers keep the unpacked production Host dependency graph (required by
+  the standalone Node Host runtime) while pruning source maps, `.ts`/`.tsx`/`.d.mts`/`.d.cts`/`.flow`
+  type definitions, MSVC `.pdb`/`.lib` debug and static link artifacts, native C/C++
+  build sources, cross-OS `prebuilds` (`win32-*`/`linux-*` on macOS and vice versa),
+  package tests/demos/docs/changelogs, and unbundled browser-only UI/diagram dists
+  already bundled into `dist/desktop` and plugin `lib/client.js` (reducing the macOS
+  `node_modules` payload by ~170.6 MiB / 26.3% and ~11,500 files); the `afterPack`
+  packaged Host startup check verifies runtime closure on an isolated unpacked tree.
 - **macOS signing exclusions:** Signing excludes Chromium resource data, KaTeX
   fonts, and PDF CMaps from individual signing calls while keeping executables,
   libraries, addons, and the deep strict App seal intact.
