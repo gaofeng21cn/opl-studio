@@ -8,6 +8,7 @@
     "./profile-boot-recovery": "./profile-boot-recovery.mjs",
     "./dsh-plugin-catalog": "./dsh-plugin-catalog.mjs",
     "./app-server-protocol": "./app-server-protocol.mjs",
+    "./host-mcp-topology": "./host-mcp-topology.mjs",
     "./staged-inputs": "./staged-inputs.mjs",
     "./webui-auth": "./webui-auth.mjs",
     "./official-profile": "./official-profile.mjs",
