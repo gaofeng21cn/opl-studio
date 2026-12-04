@@ -199,6 +199,7 @@ test("loopback HTTP host exposes standard thread lifecycle, subagent projection,
     [
       ["@gaofeng21cn/opl-dsh-tool-mcp", true, "active"],
       ["@gaofeng21cn/opl-codex-native", true, "active"],
+      ["@gaofeng21cn/opl-agy-native", true, "active"],
       ["@gaofeng21cn/opl-channel-weixin", true, "active"],
       ["@gaofeng21cn/opl-framework-bridge", true, "active"],
       ["@gaofeng21cn/opl-materials-space", true, "active"],

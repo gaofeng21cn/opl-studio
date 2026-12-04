@@ -248,14 +248,17 @@ export class OplHostCore extends EventEmitter {
         }
       }]
     ]);
-    this.codex.on("event", (event) => {
+    this.started = false;
+    this.onCodexEvent = (event) => {
       const rewritten = this.router.rewriteOutgoingEvent(event);
       if (rewritten) this.emit("event", rewritten);
-    });
-    this.agy?.on?.("event", (event) => {
+    };
+    this.onAgyEvent = (event) => {
       const rewritten = this.router.rewriteOutgoingEvent(event);
       if (rewritten) this.emit("event", rewritten);
-    });
+    };
+    this.codex.on("event", this.onCodexEvent);
+    this.agy?.on?.("event", this.onAgyEvent);
     this.onFrameworkEvent = (event) => {
       if (event.method === "event.pack.catalog.changed") {
         this.emit("event", { method: "host/app-state-changed", params: { source: "package_catalog" } });
@@ -264,7 +267,22 @@ export class OplHostCore extends EventEmitter {
     this.framework.on?.("event", this.onFrameworkEvent);
   }
 
+  setAgy(agy) {
+    const nextAgy = agy ?? null;
+    if (this.agy === nextAgy) return;
+    this.agy?.off?.("event", this.onAgyEvent);
+    this.agy = nextAgy;
+    if (this.router) {
+      this.router.agy = nextAgy;
+    }
+    this.agy?.on?.("event", this.onAgyEvent);
+    if (this.started && !this.closePromise && this.agy) {
+      void Promise.resolve(this.agy.start?.()).catch(() => {});
+    }
+  }
+
   async start() {
+    this.started = true;
     await this.codex.start();
     await this.agy?.start?.();
     const studioWeixin = this.hostContext?.get("oplWeixinChannel");
@@ -1102,6 +1120,8 @@ export class OplHostCore extends EventEmitter {
     if (!this.managedByDsh) this.mcpApps.dispose();
     this.closePromise ??= (async () => {
       this.framework.off?.("event", this.onFrameworkEvent);
+      this.codex.off?.("event", this.onCodexEvent);
+      this.agy?.off?.("event", this.onAgyEvent);
       clearInterval(this.linkOwnershipTimer);
       this.disposeLinkRoutes?.();
       await this.linkOperation?.catch(() => {});
