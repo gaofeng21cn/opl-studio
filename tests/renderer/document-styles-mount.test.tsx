@@ -79,6 +79,7 @@ afterEach(async () => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 25));
   });
+  await browser.happyDOM.abort();
   browser.close();
   for (const [key, descriptor] of originals) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -160,4 +161,31 @@ test("oplStudioClientPlugin mounts cleanly when modules service is absent", asyn
     disposeMount?.();
   });
   await fiber.dispose();
+});
+
+test("oplStudioClientPlugin cancels startup state retries on unmount without touching global window after DOM teardown", async () => {
+  const { oplStudioClientPlugin } = await import("../../plugins/core/opl-studio-client/src/client/composition/oplStudioClientPlugin");
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: async () => new Response("Service Unavailable", { status: 503 })
+  });
+  const ctx = createContext(false);
+  const fiber = await ctx.plugin(oplStudioClientPlugin);
+  const renderer = ctx.get("uiRenderer") as { mount(target: HTMLElement): () => void };
+
+  let disposeMount: (() => void) | undefined;
+  await act(async () => {
+    disposeMount = renderer.mount(container);
+  });
+  await act(async () => {
+    disposeMount?.();
+  });
+  await fiber.dispose();
+
+  await browser.happyDOM.abort();
+  browser.close();
+  Reflect.deleteProperty(globalThis, "window");
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect("window" in globalThis).toBe(false);
 });

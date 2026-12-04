@@ -820,15 +820,19 @@ export function App({
 
 
   const { firstRunVisible, openFirstRun, completeFirstRun, acceptStartupReadiness } = useFirstRunNavigation();
+  const mountedRef = useRef(true);
   const initializeReadSequence = useRef(0);
   const stateReadSequence = useRef(0);
   function loadState(profile = settings.runtimeProfile, recoverStartup = false, includeSetup = false) {
+    if (!mountedRef.current) return Promise.resolve(null);
     const sequence = ++stateReadSequence.current;
     setStateStatus("loading");
     setStateError("");
     const setupSequence = includeSetup ? ++initializeReadSequence.current : undefined;
+    const isActive = () => mountedRef.current && sequence === stateReadSequence.current;
+    const isSetupActive = () => mountedRef.current && setupSequence === initializeReadSequence.current;
     const read = () => bridge.readState(profile, includeSetup).then(state => {
-      if (setupSequence === initializeReadSequence.current) {
+      if (isSetupActive()) {
         const setup = normalizeInitializeReadback({ system_initialize: state.app_state.system_initialize, readback: state.readback });
         setInitializeReadback(setup);
         setInitializeStatus("ready");
@@ -836,15 +840,15 @@ export function App({
       }
       return state;
     }).catch(error => {
-      if (setupSequence === initializeReadSequence.current) {
+      if (isSetupActive()) {
         setInitializeStatus("error");
         acceptStartupReadiness(undefined);
       }
       throw error;
     });
-    return (recoverStartup ? readStartupState(read, () => sequence === stateReadSequence.current) : read())
+    return (recoverStartup ? readStartupState(read, isActive) : read())
       .then((state) => {
-        if (!state || sequence !== stateReadSequence.current) return null;
+        if (!state || !isActive()) return null;
         const nextModel = deriveWorkbenchModelFromState(state);
         onHostStateChange?.(state);
         setModel(nextModel);
@@ -881,7 +885,7 @@ export function App({
         return nextModel;
       })
       .catch((error) => {
-        if (sequence !== stateReadSequence.current) return null;
+        if (!isActive()) return null;
         setModel((current) => current.gatewayAccount
           ? { ...current, gatewayAccount: markGatewayAccountCacheStale(current.gatewayAccount) }
           : current);
@@ -893,17 +897,18 @@ export function App({
   }
 
   function loadInitialize() {
+    if (!mountedRef.current) return Promise.resolve(null);
     const sequence = ++initializeReadSequence.current;
     setInitializeStatus("loading");
     return bridge.readInitialize()
       .then((readback) => {
-        if (sequence !== initializeReadSequence.current) return null;
+        if (!mountedRef.current || sequence !== initializeReadSequence.current) return null;
         setInitializeReadback(readback);
         setInitializeStatus(readback.readback.exitCode === 0 && !readback.readback.timedOut ? "ready" : "error");
         return readback;
       })
       .catch(() => {
-        if (sequence !== initializeReadSequence.current) return null;
+        if (!mountedRef.current || sequence !== initializeReadSequence.current) return null;
         setInitializeReadback(null);
         setInitializeStatus("error");
         return null;
@@ -1405,6 +1410,7 @@ export function App({
   }
 
   async function loadThreadDirectory(openSavedThread = false, scope = uiMetadata.threadScope) {
+    if (!mountedRef.current) return;
     if (typeof bridge.listThreads !== "function") {
       setThreadDirectoryStatus("error");
       setThreadDirectoryError("Codex thread adapter is unavailable.");
@@ -1419,6 +1425,7 @@ export function App({
       const archived = scope === "archived"
         ? await bridge.listThreads({ archived: true, limit: 100 })
         : null;
+      if (!mountedRef.current) return;
       const activeProjects = active ? deriveThreadDirectory(active) : threadProjects;
       const archivedProjects = archived ? deriveThreadDirectory(archived) : archivedThreadProjects;
       if (active) setThreadProjects(activeProjects);
@@ -1440,6 +1447,7 @@ export function App({
         const savedThread = activeProjects.flatMap((project) => project.threads).find((thread) => thread.id === selectedThreadId);
         if (savedThread) {
           const openError = await openThread(savedThread);
+          if (!mountedRef.current) return;
           if (openError) {
             setThreadDirectoryStatus("error");
             setThreadDirectoryError(openError);
@@ -1447,23 +1455,28 @@ export function App({
           }
         }
       }
+      if (!mountedRef.current) return;
       setThreadDirectoryStatus("ready");
     } catch (error) {
+      if (!mountedRef.current) return;
       setThreadDirectoryStatus("error");
       setThreadDirectoryError(String(error));
     }
   }
 
   function loadModels() {
+    if (!mountedRef.current) return Promise.resolve(false);
     setModelCatalogStatus("loading");
     setModelCatalogError("");
     return bridge.readCodexModels()
       .then((catalog) => {
+        if (!mountedRef.current) return false;
         setCodexCatalog(catalog.models);
         setModelCatalogStatus("ready");
         return true;
       })
       .catch((error) => {
+        if (!mountedRef.current) return false;
         setCodexCatalog([]);
         setModelCatalogStatus("error");
         setModelCatalogError(String(error));
@@ -1479,7 +1492,7 @@ export function App({
       // The first shared fast snapshot includes the bounded Core setup read.
       // Restore a user-selected full profile after the startup snapshot.
       loadState("fast", true, true).then(() => {
-        if (settings.runtimeProfile === "full" && startupLoadKeyRef.current === loadKey) return loadState("full");
+        if (mountedRef.current && settings.runtimeProfile === "full" && startupLoadKeyRef.current === loadKey) return loadState("full");
       }),
       loadThreadDirectory(true),
       loadModels(),
@@ -1489,7 +1502,7 @@ export function App({
 
   async function retryStartup() {
     await bridge.retryDesktopHost();
-    setStartupAttempt((attempt) => attempt + 1);
+    if (mountedRef.current) setStartupAttempt((attempt) => attempt + 1);
   }
 
   // Older owners can return a fast snapshot without setup details. Opening
@@ -1502,10 +1515,22 @@ export function App({
     if (initializeStatus === "error" || initializeReadback?.systemInitialize.setupFlow.readyToLaunch === undefined) void loadInitialize();
   }, [firstRunVisible, initializeStatus, initializeReadback]);
 
-  useEffect(() => () => onHostStateDispose?.(), [onHostStateDispose]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stateReadSequence.current += 1;
+      initializeReadSequence.current += 1;
+      openThreadSequence.current += 1;
+      startupLoadKeyRef.current = "";
+      onHostStateDispose?.();
+    };
+  }, [onHostStateDispose]);
 
   useEffect(() => {
-    void bridge.readNativeAppUpdateStatus().then(setNativeAppUpdate).catch(() => setNativeAppUpdate(null));
+    void bridge.readNativeAppUpdateStatus()
+      .then((value) => { if (mountedRef.current) setNativeAppUpdate(value); })
+      .catch(() => { if (mountedRef.current) setNativeAppUpdate(null); });
   }, [bridge]);
 
   useEffect(() => {
@@ -1712,8 +1737,8 @@ export function App({
 
   useEffect(() => {
     void bridge.listPendingServerRequests()
-      .then(setPendingServerRequests)
-      .catch((error) => setPendingServerRequestError(String(error)));
+      .then((items) => { if (mountedRef.current) setPendingServerRequests(items); })
+      .catch((error) => { if (mountedRef.current) setPendingServerRequestError(String(error)); });
   }, [bridge]);
 
   async function respondToServerRequest(request: import("../bridge/oplBridge").CodexPendingServerRequest, response: { result?: unknown; error?: { code: number; message: string } }) {
@@ -2320,11 +2345,13 @@ export function App({
   }
 
   async function loadCapabilities(force = false) {
+    if (!mountedRef.current) return false;
     if (capabilityStatus === "loading" && !force) return false;
     setCapabilityStatus("loading");
     setCapabilityError("");
     try {
       const catalog = await bridge.readCodexCapabilities(codexThreadId);
+      if (!mountedRef.current) return false;
       if (catalog.errors.length && !catalog.skills.length && !catalog.plugins.length && !catalog.apps.length) {
         setCapabilityStatus("error");
         setCapabilityError(catalog.errors.join("\n"));
@@ -2335,6 +2362,7 @@ export function App({
         return true;
       }
     } catch (error) {
+      if (!mountedRef.current) return false;
       setCapabilityStatus("error");
       setCapabilityError(String(error));
       return false;
