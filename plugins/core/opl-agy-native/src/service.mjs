@@ -9,6 +9,7 @@ const defaultWorkspaceRoot = process.env.OPL_NATIVE_WORKBENCH_CODEX_CWD
 export class OplAgyNative extends EventEmitter {
   constructor({
     workspaceRoot = defaultWorkspaceRoot,
+    transport: hostTransportOverride,
     agyTransport,
     agyRunner,
     agyFetch,
@@ -23,7 +24,9 @@ export class OplAgyNative extends EventEmitter {
     this.stateDir = stateDir;
     this.env = env;
     const connection = dshToolMcp?.codexConnection?.() ?? null;
+    const isolatedCodexFixture = Boolean(hostTransportOverride && !agyTransport && !agyRunner && !env?.OPL_AGY_BIN);
     this.transport = agyTransport ?? new AgyStreamTransport({
+      ...(isolatedCodexFixture ? { command: "" } : {}),
       cwd: workspaceRoot,
       stateDir,
       dshHome,

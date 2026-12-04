@@ -162,7 +162,7 @@
         "label_zh": "Gemini 4 Neon",
         "label_en": "Gemini 4 Neon",
         "default_reasoning_effort": "xhigh",
-        "supported_reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
+        "supported_reasoning_efforts": ["low", "medium", "high", "xhigh"],
         "gateway_group_id": "gemini"
       }
     ]

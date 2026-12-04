@@ -312,13 +312,16 @@ export function resolveCodexSelection(
   const autoReasoningEffort = autoUsesAppDefault
     ? codexModelPolicy.knownModelReasoningEffortOverrides[model.id] ?? codexModelPolicy.defaultReasoningEffort
     : model.defaultReasoningEffort;
+  const fallbackFixedReasoning = reasoningOptions.includes(model.defaultReasoningEffort)
+    ? model.defaultReasoningEffort
+    : reasoningOptions.at(-1) ?? model.defaultReasoningEffort;
   const reasoningEffort = selection === "__auto"
     ? reasoningOptions.includes(autoReasoningEffort)
       ? autoReasoningEffort
       : reasoningOptions.at(-1) ?? autoReasoningEffort
     : reasoningOptions.includes(requestedReasoning)
       ? requestedReasoning
-      : reasoningOptions.at(-1) ?? model.defaultReasoningEffort;
+      : fallbackFixedReasoning;
   return { model, reasoningEffort, reasoningOptions, effectiveSelection };
 }
 

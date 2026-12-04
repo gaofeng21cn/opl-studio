@@ -1,0 +1,536 @@
+import fs from "node:fs";
+import path from "node:path";
+import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
+import {
+  isAgyThreadId,
+  resolveEffectiveStateDir,
+  resolveModelExecutionBackend
+} from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+
+function readJsonSafe(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonAtomic(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  } finally {
+    fs.rmSync(tempPath, { force: true });
+  }
+}
+
+function extractTurnUserText(turn) {
+  for (const item of Array.isArray(turn?.items) ? turn.items : []) {
+    if (item?.type === "userMessage") {
+      if (typeof item.text === "string" && item.text.trim()) return item.text.trim();
+      if (Array.isArray(item.content)) {
+        const joined = item.content
+          .map((part) => (typeof part?.text === "string" ? part.text : ""))
+          .join("\n")
+          .trim();
+        if (joined) return joined;
+      }
+    }
+  }
+  return "";
+}
+
+function extractTurnAssistantText(turn) {
+  const items = Array.isArray(turn?.items) ? turn.items : [];
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item?.type === "agentMessage" && typeof item.text === "string" && item.text.trim()) {
+      return item.text.trim();
+    }
+  }
+  return "";
+}
+
+function summarizeTurnsForHandoff(turns, maxTurns = 6) {
+  const recent = (Array.isArray(turns) ? turns : []).slice(-maxTurns);
+  const lines = [];
+  for (const turn of recent) {
+    const userText = extractTurnUserText(turn);
+    const assistantText = extractTurnAssistantText(turn);
+    if (userText) lines.push(`User: ${userText.slice(0, 1200)}`);
+    if (assistantText) lines.push(`Assistant: ${assistantText.slice(0, 1600)}`);
+  }
+  return lines.join("\n\n");
+}
+
+export class OplExecutionRouter {
+  constructor({ codex, agy = null, dshHome, stateDir, env = process.env } = {}) {
+    this.codex = codex;
+    this.agy = agy;
+    const indexRoot = dshHome
+      ? path.resolve(dshHome)
+      : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
+    this.handoffIndexFile = path.join(indexRoot, "thread-handoff-index.json");
+    this.activeCompanionRewrites = new Map();
+  }
+
+  #readHandoffDoc() {
+    const parsed = readJsonSafe(this.handoffIndexFile);
+    if (!parsed || parsed.schema !== "opl_studio_thread_handoff_index.v1" || typeof parsed.anchors !== "object") {
+      return { schema: "opl_studio_thread_handoff_index.v1", anchors: {} };
+    }
+    return parsed;
+  }
+
+  #writeHandoffDoc(doc) {
+    writeJsonAtomic(this.handoffIndexFile, doc);
+  }
+
+  #getAnchorRecord(anchorThreadId) {
+    if (!anchorThreadId) return null;
+    const doc = this.#readHandoffDoc();
+    return doc.anchors[anchorThreadId] ?? null;
+  }
+
+  #upsertAnchorRecord(anchorThreadId, updater) {
+    const doc = this.#readHandoffDoc();
+    const current = doc.anchors[anchorThreadId] ?? {
+      anchorThreadId,
+      primaryBackend: isAgyThreadId(anchorThreadId) ? "agy_cli" : "codex_cli",
+      companionThreadId: null,
+      lastBackend: isAgyThreadId(anchorThreadId) ? "agy_cli" : "codex_cli",
+      turnLedger: []
+    };
+    const next = updater(current);
+    doc.anchors[anchorThreadId] = next;
+    this.#writeHandoffDoc(doc);
+    return next;
+  }
+
+  #deleteAnchorRecord(anchorThreadId) {
+    const doc = this.#readHandoffDoc();
+    const existing = doc.anchors[anchorThreadId] ?? null;
+    if (existing) {
+      delete doc.anchors[anchorThreadId];
+      this.#writeHandoffDoc(doc);
+    }
+    return existing;
+  }
+
+  #hiddenCompanionIds() {
+    const doc = this.#readHandoffDoc();
+    const set = new Set();
+    for (const entry of Object.values(doc.anchors)) {
+      if (typeof entry?.companionThreadId === "string" && entry.companionThreadId) {
+        set.add(entry.companionThreadId);
+      }
+    }
+    return set;
+  }
+
+  rewriteOutgoingEvent(event) {
+    const rawThreadId = event?.params?.threadId ?? event?.params?.thread?.id;
+    if (!rawThreadId) return event;
+    const anchorThreadId = this.activeCompanionRewrites.get(rawThreadId);
+    if (!anchorThreadId) {
+      if (event.method === "thread/started" && this.#hiddenCompanionIds().has(rawThreadId)) {
+        return null;
+      }
+      return event;
+    }
+    if (event.method === "thread/started") {
+      return null;
+    }
+    return {
+      ...event,
+      params: {
+        ...event.params,
+        ...(event.params?.threadId ? { threadId: anchorThreadId } : {}),
+        ...(event.params?.thread ? { thread: { ...event.params.thread, id: anchorThreadId } } : {})
+      }
+    };
+  }
+
+  async listModels() {
+    const [codexResult, agyResult] = await Promise.allSettled([
+      this.codex.transport.listModels(),
+      this.agy ? this.agy.transport.listModels() : Promise.resolve({ data: [], nextCursor: null })
+    ]);
+    const merged = [];
+    const seen = new Set();
+    const appendRows = (rows) => {
+      for (const item of Array.isArray(rows) ? rows : []) {
+        const key = String(item?.id ?? item?.model ?? "").trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    };
+    if (codexResult.status === "fulfilled") {
+      appendRows(codexResult.value?.data);
+    } else if (!this.agy) {
+      throw codexResult.reason;
+    }
+    if (agyResult.status === "fulfilled") {
+      appendRows(agyResult.value?.data);
+    }
+    if (codexResult.status === "rejected" && merged.length === 0) {
+      throw codexResult.reason;
+    }
+    return { data: merged, nextCursor: null };
+  }
+
+  async listCapabilities(threadId) {
+    if (isAgyThreadId(threadId) && this.agy) {
+      return this.agy.transport.listCapabilities(threadId);
+    }
+    const [codexCaps, agyCaps] = await Promise.allSettled([
+      this.codex.transport.listCapabilities(threadId),
+      this.agy ? this.agy.transport.listCapabilities() : Promise.resolve({ skills: [], plugins: [], apps: [], errors: [] })
+    ]);
+    if (codexCaps.status === "rejected" && !this.agy) {
+      throw codexCaps.reason;
+    }
+    const base = codexCaps.status === "fulfilled"
+      ? codexCaps.value
+      : { skills: [], plugins: [], apps: [], errors: [String(codexCaps.reason?.message ?? codexCaps.reason)] };
+    const extra = agyCaps.status === "fulfilled"
+      ? agyCaps.value
+      : { skills: [], plugins: [], apps: [], errors: [] };
+
+    const seenSkills = new Set();
+    const skills = [];
+    for (const s of [...(base.skills ?? []), ...(extra.skills ?? [])]) {
+      const key = `${s?.name ?? ""}:${s?.path ?? ""}`;
+      if (!seenSkills.has(key)) {
+        seenSkills.add(key);
+        skills.push(s);
+      }
+    }
+
+    const seenPlugins = new Set();
+    const plugins = [];
+    for (const p of [...(base.plugins ?? []), ...(extra.plugins ?? [])]) {
+      const key = String(p?.id ?? p?.name ?? "");
+      if (!seenPlugins.has(key)) {
+        seenPlugins.add(key);
+        plugins.push(p);
+      }
+    }
+
+    return {
+      skills,
+      plugins,
+      apps: base.apps ?? [],
+      errors: [...(base.errors ?? []), ...(extra.errors ?? [])]
+    };
+  }
+
+  async listThreads(payload = {}) {
+    const [codexRes, agyRes] = await Promise.allSettled([
+      this.codex.threads.listThreads(payload),
+      this.agy ? this.agy.threads.listThreads(payload) : Promise.resolve({ data: [], nextCursor: null })
+    ]);
+    if (codexRes.status === "rejected" && !this.agy) {
+      throw codexRes.reason;
+    }
+    const hiddenCompanions = this.#hiddenCompanionIds();
+    const codexData = codexRes.status === "fulfilled" ? (codexRes.value?.data ?? []) : [];
+    const agyData = agyRes.status === "fulfilled" ? (agyRes.value?.data ?? []) : [];
+    const combined = [...codexData, ...agyData]
+      .filter((thread) => !hiddenCompanions.has(thread?.id))
+      .sort((a, b) => Number(b?.updatedAt ?? 0) - Number(a?.updatedAt ?? 0));
+    const limited = Number.isFinite(payload.limit) && payload.limit > 0
+      ? combined.slice(0, payload.limit)
+      : combined;
+    return { data: limited, nextCursor: null };
+  }
+
+  #adapterForThread(threadId) {
+    if (isAgyThreadId(threadId)) {
+      if (!this.agy) {
+        throw new ThreadAdapterError("agy_unavailable", "AGY runtime service is unavailable in this host", { threadId }, 503);
+      }
+      return this.agy;
+    }
+    return this.codex;
+  }
+
+  async readThread(payload = {}) {
+    const { threadId, includeTurns = false } = payload;
+    const primaryOwner = this.#adapterForThread(threadId);
+    const primaryThread = await primaryOwner.threads.readThread(payload);
+    if (!includeTurns) return primaryThread;
+
+    const handoff = this.#getAnchorRecord(threadId);
+    if (!handoff?.companionThreadId) return primaryThread;
+
+    const companionOwner = this.#adapterForThread(handoff.companionThreadId);
+    let companionThread = null;
+    try {
+      companionThread = await companionOwner.threads.readThread({
+        threadId: handoff.companionThreadId,
+        includeTurns: true
+      });
+    } catch {
+      return primaryThread;
+    }
+
+    const primaryTurns = Array.isArray(primaryThread?.turns) ? primaryThread.turns : [];
+    const companionTurns = Array.isArray(companionThread?.turns) ? companionThread.turns : [];
+    if (companionTurns.length === 0) return primaryThread;
+
+    const byId = new Map();
+    for (const turn of primaryTurns) if (turn?.id) byId.set(turn.id, turn);
+    for (const turn of companionTurns) if (turn?.id) byId.set(turn.id, turn);
+
+    const ordered = [];
+    const used = new Set();
+    for (const entry of handoff.turnLedger ?? []) {
+      const turn = byId.get(entry.turnId);
+      if (turn && !used.has(turn.id)) {
+        used.add(turn.id);
+        ordered.push(turn);
+      }
+    }
+    for (const turn of primaryTurns) {
+      if (turn?.id && !used.has(turn.id)) {
+        used.add(turn.id);
+        ordered.push(turn);
+      }
+    }
+    for (const turn of companionTurns) {
+      if (turn?.id && !used.has(turn.id)) {
+        used.add(turn.id);
+        ordered.push(turn);
+      }
+    }
+
+    const activeTurn = [...ordered].reverse().find((t) => t?.status === "inProgress") ?? null;
+    return {
+      ...primaryThread,
+      updatedAt: Math.max(Number(primaryThread?.updatedAt ?? 0), Number(companionThread?.updatedAt ?? 0)),
+      turns: ordered,
+      ...(activeTurn ? { activeTurnId: activeTurn.id } : {})
+    };
+  }
+
+  async resumeThread(payload = {}) {
+    const resumed = await this.#adapterForThread(payload.threadId).threads.resumeThread(payload);
+    const handoff = this.#getAnchorRecord(payload.threadId);
+    if (!handoff?.companionThreadId) return resumed;
+    return this.readThread({ threadId: payload.threadId, includeTurns: true });
+  }
+
+  async forkThread(payload = {}) {
+    if (isAgyThreadId(payload.threadId)) {
+      throw new ThreadAdapterError("unsupported_operation", "AGY threads do not support forkThread", { threadId: payload.threadId }, 400);
+    }
+    return this.codex.threads.forkThread(payload);
+  }
+
+  async renameThread(payload = {}) {
+    return this.#adapterForThread(payload.threadId).threads.renameThread(payload);
+  }
+
+  async deleteThread(payload = {}) {
+    const primaryResult = await this.#adapterForThread(payload.threadId).threads.deleteThread(payload);
+    const handoff = this.#deleteAnchorRecord(payload.threadId);
+    if (handoff?.companionThreadId) {
+      await this.#adapterForThread(handoff.companionThreadId).threads
+        .deleteThread({ threadId: handoff.companionThreadId, confirmed: true })
+        .catch(() => {});
+    }
+    return primaryResult;
+  }
+
+  async setArchived(payload = {}) {
+    const primaryResult = await this.#adapterForThread(payload.threadId).threads.setArchived(payload);
+    const handoff = this.#getAnchorRecord(payload.threadId);
+    if (handoff?.companionThreadId) {
+      await this.#adapterForThread(handoff.companionThreadId).threads
+        .setArchived({ ...payload, threadId: handoff.companionThreadId })
+        .catch(() => {});
+    }
+    return primaryResult;
+  }
+
+  async steerMessage(payload = {}) {
+    const handoff = this.#getAnchorRecord(payload.threadId);
+    const ledgerEntry = handoff?.turnLedger?.find((item) => item.turnId === payload.expectedTurnId);
+    if (ledgerEntry?.backend === "agy_cli" || isAgyThreadId(payload.threadId)) {
+      throw new ThreadAdapterError("unsupported_operation", "AGY turns do not support mid-turn steer; interrupt and send a new message instead", {}, 400);
+    }
+    return this.codex.transport.steerMessage(payload);
+  }
+
+  async interruptMessage(payload = {}) {
+    const handoff = this.#getAnchorRecord(payload.threadId);
+    const ledgerEntry = handoff?.turnLedger?.find((item) => item.turnId === payload.turnId);
+    if (ledgerEntry && ledgerEntry.threadId !== payload.threadId) {
+      const res = await this.#adapterForThread(ledgerEntry.threadId).transport.interruptMessage({
+        ...payload,
+        threadId: ledgerEntry.threadId
+      });
+      return { ...res, threadId: payload.threadId };
+    }
+    return this.#adapterForThread(payload.threadId).transport.interruptMessage(payload);
+  }
+
+  async sendMessage(payload = {}) {
+    return this.#dispatchMessage(payload, "sendMessage");
+  }
+
+  async acceptMessage(payload = {}) {
+    return this.#dispatchMessage(payload, "acceptMessage");
+  }
+
+  async #dispatchMessage(payload, mode) {
+    const targetBackend = payload.model
+      ? resolveModelExecutionBackend(payload.model)
+      : payload.threadId && isAgyThreadId(payload.threadId)
+        ? "agy_cli"
+        : "codex_cli";
+
+    if (targetBackend === "agy_cli" && !this.agy) {
+      throw new ThreadAdapterError("agy_unavailable", "AGY runtime service is unavailable in this host", {}, 503);
+    }
+
+    // Case 1: Brand new conversation
+    if (!payload.threadId) {
+      const owner = targetBackend === "agy_cli" ? this.agy : this.codex;
+      return owner.transport[mode](payload);
+    }
+
+    const anchorThreadId = payload.threadId;
+    const primaryBackend = isAgyThreadId(anchorThreadId) ? "agy_cli" : "codex_cli";
+    const existingHandoff = this.#getAnchorRecord(anchorThreadId);
+
+    // Case 2: Same backend as anchor, and never handed off before -> pure zero-overhead fast path!
+    if (targetBackend === primaryBackend && !existingHandoff) {
+      const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
+      return owner.transport[mode](payload);
+    }
+
+    // Case 3: Cross-backend turn OR returning to primary backend after a companion turn!
+    const unifiedThread = await this.readThread({ threadId: anchorThreadId, includeTurns: true });
+    const anchorWorkspace = unifiedThread?.cwd || unifiedThread?.workspace;
+    const needsContextSummary = !existingHandoff || existingHandoff.lastBackend !== targetBackend;
+    const handoffSummary = needsContextSummary
+      ? [
+          anchorWorkspace ? `Workspace: ${anchorWorkspace}` : "",
+          summarizeTurnsForHandoff(unifiedThread?.turns ?? [])
+        ].filter(Boolean).join("\n\n")
+      : "";
+
+    const seedLedger = (priorLedger) => {
+      const priorById = new Map();
+      for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
+        if (item?.turnId) priorById.set(item.turnId, item);
+      }
+      const merged = [];
+      const seen = new Set();
+      for (const turn of Array.isArray(unifiedThread?.turns) ? unifiedThread.turns : []) {
+        if (!turn?.id || seen.has(turn.id)) continue;
+        seen.add(turn.id);
+        merged.push(
+          priorById.get(turn.id) ?? {
+            turnId: turn.id,
+            backend: primaryBackend,
+            threadId: anchorThreadId
+          }
+        );
+      }
+      for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
+        if (item?.turnId && !seen.has(item.turnId)) {
+          seen.add(item.turnId);
+          merged.push(item);
+        }
+      }
+      return merged;
+    };
+
+    if (targetBackend === primaryBackend) {
+      const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
+      const enrichedPayload = handoffSummary
+        ? primaryBackend === "agy_cli"
+          ? { ...payload, handoffSummary }
+          : {
+              ...payload,
+              prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}`
+            }
+        : payload;
+      const response = await owner.transport[mode](enrichedPayload);
+      this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+        ...curr,
+        lastBackend: targetBackend,
+        turnLedger: [
+          ...seedLedger(curr.turnLedger),
+          { turnId: response.turnId, backend: targetBackend, threadId: anchorThreadId }
+        ]
+      }));
+      return response;
+    }
+
+    // Executing on the companion backend!
+    const companionOwner = targetBackend === "agy_cli" ? this.agy : this.codex;
+    const companionThreadId = existingHandoff?.companionThreadId ?? null;
+    if (companionThreadId) {
+      this.activeCompanionRewrites.set(companionThreadId, anchorThreadId);
+    }
+
+    const companionPayload = {
+      ...payload,
+      threadId: companionThreadId ?? undefined,
+      ...(companionThreadId ? { cwd: undefined, agentSelection: undefined, turnAgentSelection: payload.turnAgentSelection ?? payload.agentSelection } : { cwd: anchorWorkspace || payload.cwd }),
+      ...(targetBackend === "agy_cli"
+        ? { handoffSummary }
+        : handoffSummary
+          ? { prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}` }
+          : {})
+    };
+
+    const onCompanionThreadStarted = (event) => {
+      if (event?.method === "thread/started" && event?.params?.thread?.id && !companionThreadId) {
+        this.activeCompanionRewrites.set(event.params.thread.id, anchorThreadId);
+      }
+    };
+    companionOwner.on("event", onCompanionThreadStarted);
+
+    try {
+      const response = await companionOwner.transport[mode](companionPayload);
+      const resolvedCompanionId = response.threadId;
+      if (resolvedCompanionId) {
+        this.activeCompanionRewrites.set(resolvedCompanionId, anchorThreadId);
+      }
+      this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+        ...curr,
+        companionThreadId: resolvedCompanionId ?? curr.companionThreadId,
+        lastBackend: targetBackend,
+        turnLedger: [
+          ...seedLedger(curr.turnLedger),
+          { turnId: response.turnId, backend: targetBackend, threadId: resolvedCompanionId }
+        ]
+      }));
+
+      const canonicalThread = mode === "sendMessage"
+        ? await this.readThread({ threadId: anchorThreadId, includeTurns: true })
+        : undefined;
+
+      return {
+        ...response,
+        threadId: anchorThreadId,
+        companionThreadId: resolvedCompanionId,
+        ...(canonicalThread ? {
+          canonicalThread,
+          canonicalThreadReadback: { thread: canonicalThread }
+        } : {})
+      };
+    } finally {
+      companionOwner.off("event", onCompanionThreadStarted);
+    }
+  }
+}

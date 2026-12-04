@@ -15,10 +15,12 @@ import { createSettingsSearchLog } from "./settings-search-log.mjs";
 import { EventEmitter } from "node:events";
 import { createNativeAppUpdaterFromEnvironment } from "./native-app-updater.mjs";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
+import { isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { createLinkCompanion } from "./link-companion.mjs";
 import { createLinkHostClient } from "./link-host-client.mjs";
 import { createLinkInternet, readLinkGatewayAccount } from "./link-internet.mjs";
 import { createThreadWorkspaceService } from "./thread-workspace-service.mjs";
+import { OplExecutionRouter } from "./execution-router.mjs";
 import { Peer } from "@deepseek-ai/dsh-client-connection";
 
 const linkOperations = new Map([
@@ -164,6 +166,7 @@ export async function classifyAndRefreshDshPluginUpdate({ installed, dshProfileD
 export class OplHostCore extends EventEmitter {
   constructor({
     codex,
+    agy = null,
     framework,
     mcpApps,
     managedByDsh = false,
@@ -180,11 +183,25 @@ export class OplHostCore extends EventEmitter {
       throw new TypeError("OPL Host Core requires the Codex, Framework and MCP Apps services from its Cordis profile");
     }
     this.codex = codex;
+    this.agy = agy;
     this.framework = framework;
     this.transport = this.codex.transport;
     this.mcpApps = mcpApps;
     this.threads = this.codex.threads;
-    this.threadWorkspace = threadWorkspace ?? createThreadWorkspaceService({ threads: this.threads });
+    this.router = new OplExecutionRouter({
+      codex: this.codex,
+      agy: this.agy,
+      dshHome: options.dshHome,
+      stateDir: options.stateDir,
+      env
+    });
+    this.threadWorkspace = threadWorkspace ?? createThreadWorkspaceService({
+      threads: {
+        readThread: (req) => (isAgyThreadId(req?.threadId) && this.agy
+          ? this.agy.threads.readThread(req)
+          : this.threads.readThread(req))
+      }
+    });
     this.opl = this.framework.opl;
     this.gatewayAccountLogin = this.framework.gatewayAccountLogin;
     this.codexApiKeyConfiguration = this.framework.codexApiKeyConfiguration;
@@ -231,7 +248,14 @@ export class OplHostCore extends EventEmitter {
         }
       }]
     ]);
-    this.codex.on("event", (event) => this.emit("event", event));
+    this.codex.on("event", (event) => {
+      const rewritten = this.router.rewriteOutgoingEvent(event);
+      if (rewritten) this.emit("event", rewritten);
+    });
+    this.agy?.on?.("event", (event) => {
+      const rewritten = this.router.rewriteOutgoingEvent(event);
+      if (rewritten) this.emit("event", rewritten);
+    });
     this.onFrameworkEvent = (event) => {
       if (event.method === "event.pack.catalog.changed") {
         this.emit("event", { method: "host/app-state-changed", params: { source: "package_catalog" } });
@@ -242,6 +266,7 @@ export class OplHostCore extends EventEmitter {
 
   async start() {
     await this.codex.start();
+    await this.agy?.start?.();
     const studioWeixin = this.hostContext?.get("oplWeixinChannel");
     const disabledAtBoot = this.hostContext?.get("oplStudioHostOptions")?.dshDisabledAtBoot ?? [];
     // A disabled native plugin keeps channel ownership so that the old Framework
@@ -451,6 +476,7 @@ export class OplHostCore extends EventEmitter {
         const receipt = await this.opl.executeAction(payload);
         if (receipt.status === "executed" && receipt.exitCode === 0) {
           await this.codex.reloadConfiguration({ maintenanceHeld: true });
+          await this.agy?.reloadConfiguration?.();
         }
         return receipt;
       });
@@ -509,6 +535,7 @@ export class OplHostCore extends EventEmitter {
       params: { reasonCode: error?.code ?? "codex_configuration_refresh_failed" }
     });
     try {
+      await this.agy?.reloadConfiguration?.().catch(() => {});
       if (typeof this.transport?.scheduleWhenIdle === "function") {
         const reload = () => this.codex.reloadConfiguration({ maintenanceHeld: true });
         // Acquire the immediate lease before yielding so another turn cannot
@@ -989,14 +1016,14 @@ export class OplHostCore extends EventEmitter {
       case "callMcpAppTool": return this.mcpApps.call(payload);
       case "readMcpAppResource": return this.mcpApps.read(payload);
       case "closeMcpApp": return this.mcpApps.close(payload);
-      case "readCodexModels": return this.transport.listModels();
+      case "readCodexModels": return this.router.listModels();
       case "readBillionContext": return this.codex.readBillionContext();
       case "setBillionContext": return this.codex.setBillionContext(payload);
       case "manageBillionContext": return this.codex.manageBillionContext(payload);
       case "readComputerUse": return this.codex.readComputerUse();
       case "setComputerUse": return this.codex.setComputerUse(payload);
       case "performComputerUseAction": return this.codex.performComputerUseAction(payload);
-      case "readCodexCapabilities": return this.transport.listCapabilities(payload.threadId);
+      case "readCodexCapabilities": return this.router.listCapabilities(payload.threadId);
       case "readCodexPermissionProfiles": return this.transport.listPermissionProfiles();
       case "pickFiles": return this.platform.pickFiles(payload);
       case "pickDirectory": return this.platform.pickDirectory(payload);
@@ -1034,15 +1061,18 @@ export class OplHostCore extends EventEmitter {
         ?? Promise.reject(new ThreadAdapterError("desktop_capability_unavailable", "Log folder access is unavailable", {}, 501));
       case "setLogDirectory": return this.carrierDiagnostics.setLogDirectory?.(payload)
         ?? unsupportedLogDirectoryUpdate();
-      case "sendMessage": return this.transport.sendMessage(payload);
-      case "acceptMessage": return this.transport.acceptMessage(payload);
+      case "sendMessage": return this.router.sendMessage(payload);
+      case "acceptMessage": return this.router.acceptMessage(payload);
       case "listPendingServerRequests": return this.transport.listPendingServerRequests();
       case "respondToServerRequest": return this.transport.respondToServerRequest(payload?.id, payload?.response ?? {});
-      case "steerTurn": return this.transport.steerMessage(payload);
-      case "interruptTurn": return this.transport.interruptMessage(payload);
+      case "steerTurn": return this.router.steerMessage(payload);
+      case "interruptTurn": return this.router.interruptMessage(payload);
       case "loginGatewayAccount": {
         const result = await this.gatewayAccountLogin(payload);
-        if (result?.ok || result?.stateRefreshRequired) this.syncLinkWithGatewayAccount().catch(() => {});
+        if (result?.ok || result?.stateRefreshRequired) {
+          await this.agy?.reloadConfiguration?.().catch(() => {});
+          this.syncLinkWithGatewayAccount().catch(() => {});
+        }
         return result;
       }
       case "configureCodexApiKey": return this.configureCodexApiKey(payload);
@@ -1051,13 +1081,13 @@ export class OplHostCore extends EventEmitter {
       case "checkNativeAppUpdate": return this.nativeUpdater.perform("check", payload);
       case "applyNativeAppUpdate": return this.nativeUpdater.perform("apply", payload);
       case "restartNativeApp": return this.nativeUpdater.perform("restart", payload);
-      case "listThreads": return this.threads.listThreads(payload);
-      case "readThread": return this.threads.readThread(payload);
-      case "resumeThread": return this.threads.resumeThread(payload);
-      case "forkThread": return this.threads.forkThread(payload);
-      case "renameThread": return this.threads.renameThread(payload);
-      case "deleteThread": return this.threads.deleteThread(payload);
-      case "setArchived": return this.threads.setArchived(payload);
+      case "listThreads": return this.router.listThreads(payload);
+      case "readThread": return this.router.readThread(payload);
+      case "resumeThread": return this.router.resumeThread(payload);
+      case "forkThread": return this.router.forkThread(payload);
+      case "renameThread": return this.router.renameThread(payload);
+      case "deleteThread": return this.router.deleteThread(payload);
+      case "setArchived": return this.router.setArchived(payload);
       default:
         throw new ThreadAdapterError(
           "host_method_not_found",
@@ -1083,11 +1113,13 @@ export class OplHostCore extends EventEmitter {
         await this.framework.close();
         await this.hostContext.get("oplTeamBots")?.dispose();
         await this.hostContext.get("oplSuperagent")?.stop();
+        await this.agy?.close?.();
         await this.codex.close();
         await this.hostContext.fiber.dispose();
         return;
       }
       await this.framework.close();
+      await this.agy?.close?.();
       await this.codex.close();
     })();
     return this.closePromise;

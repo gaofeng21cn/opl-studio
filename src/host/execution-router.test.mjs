@@ -1,0 +1,371 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { OplAgyNative } from "@gaofeng21cn/opl-agy-native";
+import { OplExecutionRouter, OplHostCore } from "@gaofeng21cn/opl-host-core";
+import { resolveModelExecutionBackend, isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+
+const offlineLinkHostClient = {
+  probeStatus: async () => null,
+  detectInstallation: async () => ({ menuBarInstalled: false, cliAvailable: false, serviceInstalled: false }),
+  disableInternet: async () => {},
+  enableInternet: async () => {},
+  reconnectInternet: async () => {},
+  serviceAction: async () => {},
+  startStandaloneDaemon: async () => {},
+  shutdown: async () => {},
+  launchMenuBarApp: async () => {}
+};
+
+function createFakeCodexService(workspaceRoot) {
+  const codex = new EventEmitter();
+  const threadStore = new Map();
+  let turnCounter = 0;
+  let threadCounter = 0;
+  const calls = [];
+
+  const transport = new EventEmitter();
+  transport.initialized = true;
+  transport.cwd = workspaceRoot;
+  transport.start = async () => { transport.initialized = true; };
+  transport.stop = async () => { transport.initialized = false; };
+  transport.close = async () => { transport.initialized = false; };
+  transport.listPendingServerRequests = () => [];
+  transport.respondToServerRequest = () => ({ accepted: true });
+  transport.listPermissionProfiles = async () => ({ data: [{ id: "full-access", allowed: true }], nextCursor: null });
+  transport.listModels = async () => ({
+    data: [
+      {
+        id: "gpt-6.2-astra",
+        model: "gpt-6.2-astra",
+        displayName: "6.2 Astra",
+        isDefault: true,
+        supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }, { reasoningEffort: "max" }]
+      }
+    ],
+    nextCursor: null
+  });
+  transport.listCapabilities = async () => ({
+    skills: [{ name: "codex-builtin", path: path.join(workspaceRoot, "codex-builtin.md"), scope: "system" }],
+    plugins: [],
+    apps: [{ id: "app-1", name: "App 1", enabled: true, callable: true }],
+    errors: []
+  });
+
+  transport.sendMessage = async (req) => {
+    calls.push({ ...req });
+    const now = Math.floor(Date.now() / 1000);
+    let threadId = req.threadId;
+    let thread = threadId ? threadStore.get(threadId) : null;
+    if (!thread) {
+      threadCounter += 1;
+      threadId = `codex-thread-${threadCounter}`;
+      thread = {
+        id: threadId,
+        sessionId: threadId,
+        name: null,
+        preview: String(req.prompt ?? "").slice(0, 80),
+        summary: String(req.prompt ?? "").slice(0, 80),
+        cwd: req.cwd ?? workspaceRoot,
+        workspace: req.cwd ?? workspaceRoot,
+        archived: false,
+        status: { type: "idle" },
+        state: "idle",
+        createdAt: now,
+        updatedAt: now,
+        turns: []
+      };
+      threadStore.set(threadId, thread);
+    }
+    turnCounter += 1;
+    const turnId = `codex-turn-${turnCounter}`;
+    const reply = `Codex(${req.model ?? "gpt-6.2-astra"}): handled`;
+    const turn = {
+      id: turnId,
+      status: "completed",
+      items: [
+        { id: `${turnId}:user`, type: "userMessage", content: [{ type: "text", text: String(req.prompt ?? "") }] },
+        { id: `${turnId}:agent`, type: "agentMessage", text: reply }
+      ]
+    };
+    thread.turns.push(turn);
+    thread.updatedAt = now + turnCounter;
+    codex.emit("event", { method: "turn/started", params: { threadId, turn: { id: turnId, status: "inProgress" } } });
+    codex.emit("event", { method: "item/agentMessage/delta", params: { threadId, turnId, itemId: `${turnId}:agent`, delta: reply } });
+    codex.emit("event", { method: "turn/completed", params: { threadId, turn } });
+    return {
+      executor: "codex_app_server",
+      transport: "stdio_json_rpc",
+      threadId,
+      turnId,
+      finalMessage: reply,
+      eventCount: 3,
+      completed: { threadId, turn },
+      canonicalThread: { ...thread },
+      canonicalThreadReadback: { thread: { ...thread } },
+      cwd: thread.cwd
+    };
+  };
+  transport.acceptMessage = (req) => transport.sendMessage(req);
+  transport.interruptMessage = async ({ threadId, turnId }) => ({ threadId, turnId, accepted: true });
+  transport.steerMessage = async ({ threadId, expectedTurnId }) => ({ threadId, expectedTurnId, turnId: expectedTurnId, accepted: true });
+
+  const threads = new EventEmitter();
+  threads.capabilities = () => ({ available: true, threadStoreOwner: "codex_core_app_server" });
+  threads.listThreads = async () => ({
+    data: [...threadStore.values()].map((t) => ({ ...t, turns: [] })),
+    nextCursor: null
+  });
+  threads.readThread = async ({ threadId, includeTurns = false }) => {
+    const t = threadStore.get(threadId);
+    if (!t) throw new Error(`Unknown codex thread ${threadId}`);
+    return includeTurns ? { ...t, turns: [...t.turns] } : { ...t, turns: [] };
+  };
+  threads.resumeThread = async ({ threadId }) => threads.readThread({ threadId, includeTurns: true });
+  threads.renameThread = async ({ threadId, name }) => {
+    const t = threadStore.get(threadId);
+    t.name = name;
+    t.summary = name;
+    return { ...t };
+  };
+  threads.deleteThread = async ({ threadId }) => {
+    threadStore.delete(threadId);
+    return { threadId, deleted: true };
+  };
+  threads.setArchived = async ({ threadId, archived }) => {
+    const t = threadStore.get(threadId);
+    t.archived = archived;
+    return { threadId, archived, thread: { ...t } };
+  };
+
+  codex.transport = transport;
+  codex.threads = threads;
+  codex.calls = calls;
+  codex.start = async () => ({ available: true });
+  codex.reloadConfiguration = async () => ({ available: true });
+  codex.close = async () => {};
+  codex.capabilities = () => ({ available: true, threadAdapter: threads.capabilities(), appServerError: null });
+  return codex;
+}
+
+test("resolveModelExecutionBackend deterministically routes gpt-* to codex_cli and gemini-* to agy_cli", () => {
+  assert.equal(resolveModelExecutionBackend("gpt-6.2-astra"), "codex_cli");
+  assert.equal(resolveModelExecutionBackend("gpt-5.5"), "codex_cli");
+  assert.equal(resolveModelExecutionBackend("gemini-4-neon"), "agy_cli");
+  assert.equal(resolveModelExecutionBackend("gemini-4.5-pro"), "agy_cli");
+  assert.equal(resolveModelExecutionBackend(undefined), "codex_cli");
+  assert.equal(typeof OplExecutionRouter, "function");
+});
+
+test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP into AGY, and hands off GPT <-> Gemini turns seamlessly", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-router-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.writeFile(path.join(workspaceDir, "README.md"), "# Dual Backend Workspace\n", "utf8");
+
+  const agyPluginsDir = path.join(stateDir, "carriers", "agy-plugins");
+  const masEntryDir = path.join(agyPluginsDir, "plugins", "mas", "skills", "hypothesis-review");
+  const skillMarkdown = ["SKILL", "md"].join(".");
+  await fs.mkdir(masEntryDir, { recursive: true });
+  await fs.writeFile(path.join(masEntryDir, skillMarkdown), "# Hypothesis Review\n", "utf8");
+  await fs.writeFile(path.join(agyPluginsDir, "plugins", "mas", "mcp.json"), JSON.stringify({
+    mcpServers: {
+      mas_pubmed: { type: "stdio", command: "mas-mcp", args: ["--stdio"] }
+    }
+  }), "utf8");
+  await fs.writeFile(path.join(agyPluginsDir, "marketplace.json"), JSON.stringify({
+    name: "opl-local",
+    plugins: [{ name: "mas", version: "1.2.0" }]
+  }), "utf8");
+
+  const agyInvocations = [];
+  let savedSettingsSnapshot = null;
+  const gatewayEndpoint = ["https:", "", "gateway.example.org", "v1"].join("/");
+  const dshMcpEndpoint = ["https:", "", "dsh.example.org", "mcp"].join("/");
+  const fixtureEnv = {
+    HOME: rootDir,
+    OPL_STATE_DIR: stateDir,
+    GOOGLE_GEMINI_BASE_URL: gatewayEndpoint
+  };
+
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: fixtureEnv,
+    dshToolMcp: {
+      codexConnection: () => ({
+        url: dshMcpEndpoint
+      })
+    },
+    agyFetch: async (url) => {
+      assert.equal(url.endsWith("/v1beta/models"), true);
+      return {
+        ok: true,
+        json: async () => ({
+          models: [
+            { name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" },
+            { name: "models/gemini-4.1-flash-preview", displayName: "Gemini 4.1 Flash Preview" }
+          ]
+        })
+      };
+    },
+    agyRunner: async (invocation) => {
+      savedSettingsSnapshot = JSON.parse(await fs.readFile(invocation.settingsFilePath, "utf8"));
+      agyInvocations.push(invocation);
+      invocation.emitDelta(`Gemini(${invocation.model}@${invocation.effort}): `);
+      invocation.emitDelta("completed analysis");
+      return {
+        finalMessage: `Gemini(${invocation.model}@${invocation.effort}): completed analysis`,
+        nativeConversationId: `native-agy-${agyInvocations.length}`
+      };
+    }
+  });
+
+  const codex = createFakeCodexService(workspaceDir);
+  const framework = {
+    start: async () => {},
+    close: async () => {},
+    capabilities: () => ({}),
+    opl: {
+      readState: async () => ({}),
+      executeAction: async () => ({ status: "executed", exitCode: 0 })
+    }
+  };
+  const core = new OplHostCore({
+    codex,
+    agy,
+    framework,
+    mcpApps: { dispose() {} },
+    dshHome,
+    stateDir,
+    env: fixtureEnv,
+    linkHostClient: offlineLinkHostClient
+  });
+  t.after(async () => {
+    await core.close();
+  });
+
+  const streamedEvents = [];
+  core.on("event", (ev) => streamedEvents.push(ev));
+
+  try {
+    await core.start();
+
+    // 1. Unified Model Catalog (Codex + AGY Gemini models)
+    const modelCatalog = await core.invoke("readCodexModels");
+    const modelIds = modelCatalog.data.map((m) => m.id);
+    assert.deepEqual(modelIds, ["gpt-6.2-astra", "gemini-4-neon", "gemini-4.1-flash-preview"]);
+    const neonEntry = modelCatalog.data.find((m) => m.id === "gemini-4-neon");
+    assert.equal(neonEntry.defaultReasoningEffort, "xhigh");
+    assert.deepEqual(
+      neonEntry.supportedReasoningEfforts.map((r) => r.reasoningEffort),
+      ["low", "medium", "high", "xhigh"]
+    );
+
+    // 2. Unified Capabilities Catalog (Codex + Package Carrier Overlay)
+    const capabilities = await core.invoke("readCodexCapabilities", {});
+    assert.equal(capabilities.skills.some((s) => s.name === "hypothesis-review"), true);
+    assert.equal(capabilities.plugins.some((p) => p.name === "mas"), true);
+
+    // 3. Pure Gemini Conversation (defaults to xhigh, injects Standard Agent + Skill + MCPs, uses agy: thread namespace)
+    const geminiTurn = await core.invoke("sendMessage", {
+      prompt: "Design a biomarker validation workflow.",
+      model: "gemini-4-neon",
+      cwd: workspaceDir,
+      agentSelection: {
+        package_id: "mas",
+        shortcut_id: "mas-chief-scientist",
+        codex_visible_entry: "mas:chief-scientist",
+        required_skill_ids: ["hypothesis-review"]
+      },
+      inputs: [
+        { type: "skill", name: "hypothesis-review", path: path.join(masEntryDir, skillMarkdown) }
+      ],
+      additionalInstructions: "Respond concisely in Chinese."
+    });
+
+    assert.equal(isAgyThreadId(geminiTurn.threadId), true);
+    assert.equal(geminiTurn.executor, "agy_cli");
+    assert.equal(geminiTurn.finalMessage, "Gemini(gemini-4-neon@xhigh): completed analysis");
+    assert.equal(agyInvocations.length, 1);
+    assert.equal(agyInvocations[0].model, "gemini-4-neon");
+    assert.equal(agyInvocations[0].effort, "xhigh");
+    assert.match(agyInvocations[0].contextualPrompt, /<opl_standard_agent_selection>/);
+    assert.match(agyInvocations[0].contextualPrompt, /<opl_invoked_skills>/);
+    assert.match(agyInvocations[0].contextualPrompt, /<opl_developer_instructions>/);
+    assert.ok(savedSettingsSnapshot.mcpServers.opl_studio_dsh, "opl_studio_dsh MCP must be injected into AGY");
+    assert.ok(savedSettingsSnapshot.mcpServers["opl-apps"], "opl-apps MCP must be injected into AGY");
+    assert.ok(savedSettingsSnapshot.mcpServers.mas_pubmed, "installed package MCP must be injected into AGY");
+    assert.equal(savedSettingsSnapshot.skillDirs.length, 1);
+
+    // Workspace service works seamlessly on agy:* threads
+    const wsListing = await core.invoke("listThreadWorkspace", { threadId: geminiTurn.threadId });
+    assert.equal(wsListing.entries.some((e) => e.name === "README.md"), true);
+
+    // 4. Cross-Backend Handoff in a Single Conversation: GPT -> Gemini -> GPT
+    streamedEvents.length = 0;
+    const gptStart = await core.invoke("sendMessage", {
+      prompt: "Step 1: Draft architecture in GPT.",
+      model: "gpt-6.2-astra",
+      reasoningEffort: "max",
+      cwd: workspaceDir
+    });
+    const anchorThreadId = gptStart.threadId;
+    assert.equal(isAgyThreadId(anchorThreadId), false);
+
+    // Switch to gemini-4-neon inside the SAME conversation (anchorThreadId)!
+    const handoffToGemini = await core.invoke("sendMessage", {
+      threadId: anchorThreadId,
+      prompt: "Step 2: Audit this architecture with Gemini 4 Neon.",
+      model: "gemini-4-neon",
+      reasoningEffort: "max"
+    });
+    assert.equal(handoffToGemini.threadId, anchorThreadId, "anchor threadId must remain unchanged for UI continuity");
+    assert.equal(agyInvocations.length, 2);
+    assert.equal(agyInvocations[1].effort, "xhigh");
+    assert.match(agyInvocations[1].contextualPrompt, /<opl_cross_backend_handoff>/);
+    assert.match(agyInvocations[1].contextualPrompt, /Step 1: Draft architecture in GPT\./);
+
+    // Live SSE delta events emitted during companion turn carry anchorThreadId!
+    const companionDeltas = streamedEvents.filter(
+      (e) => e.method === "item/agentMessage/delta" && e.params?.turnId === handoffToGemini.turnId
+    );
+    assert.ok(companionDeltas.length > 0);
+    assert.ok(companionDeltas.every((e) => e.params.threadId === anchorThreadId));
+
+    // Switch back to gpt-6.2-astra on Turn 3 — Codex receives Gemini's turn summary!
+    const handoffBackToGpt = await core.invoke("sendMessage", {
+      threadId: anchorThreadId,
+      prompt: "Step 3: Apply Gemini's audit findings.",
+      model: "gpt-6.2-astra",
+      reasoningEffort: "max"
+    });
+    assert.equal(handoffBackToGpt.threadId, anchorThreadId);
+    assert.match(codex.calls.at(-1).prompt, /<opl_cross_backend_handoff>/);
+    assert.match(codex.calls.at(-1).prompt, /Gemini\(gemini-4-neon@xhigh\): completed analysis/);
+
+    // Unified readThread returns all 3 turns in exact chronological order, and listThreads hides internal companion!
+    const unifiedReadback = await core.invoke("readThread", { threadId: anchorThreadId, includeTurns: true });
+    assert.equal(unifiedReadback.turns.length, 3);
+    assert.deepEqual(
+      unifiedReadback.turns.map((t) => t.id),
+      [gptStart.turnId, handoffToGemini.turnId, handoffBackToGpt.turnId]
+    );
+
+    const threadDirectory = await core.invoke("listThreads", {});
+    assert.equal(
+      threadDirectory.data.length,
+      2,
+      "sidebar thread directory must contain only standalone Gemini thread + anchor GPT thread (no duplicate companion row)"
+    );
+  } finally {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});

@@ -101,6 +101,7 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
     }
     const publicServices = {
       "@gaofeng21cn/opl-codex-native": "OplCodexNative",
+      "@gaofeng21cn/opl-agy-native": "OplAgyNative",
       "@gaofeng21cn/opl-framework-bridge": "OplFrameworkBridge",
       "@gaofeng21cn/opl-mcp-apps": "McpAppHost"
     };
@@ -232,7 +233,7 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
     await host.context.oplSuperagent.stop();
     const inventory = await readPluginInventory(host.context);
     const own = inventory.entries.filter((entry) => entry.moduleName.startsWith("@gaofeng21cn/"));
-    assert.equal(own.length, 12);
+    assert.equal(own.length, 13);
     assert.equal(typeof host.context.get("oplWeixinChannel")?.connect, "function");
     assert.ok(host.context.oplRuntimeStatus);
     assert.equal(typeof host.context.oplMaterialsSpace?.listSpaces, "function");

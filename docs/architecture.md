@@ -129,7 +129,7 @@ checkout). Candidate artifacts do not prove release readiness or adoption.
 
 Studio supports both **Codex App Server** (`codex app-server --stdio` via
 `opl-codex-native`, resolving `OPL_CODEX_BIN` or exact external Codex) and
-**Antigravity CLI** (`agy acp --stdio` via `opl-agy-native`, resolving
+**Antigravity CLI** (`agy --input-format stream-json --output-format stream-json` via `opl-agy-native`, resolving
 `OPL_AGY_BIN`, App-managed runtime, `/Applications/Antigravity.app/Contents/Resources/app/bin/agy`,
 `~/.local/bin/agy`, or Homebrew) behind `OplExecutionRouter` inside
 `opl-host-core`:
@@ -141,9 +141,9 @@ Studio supports both **Codex App Server** (`codex app-server --stdio` via
 - **Unified capability & MCP injection:** `opl-host-core` builds a shared
   `HostMcpTopology` (`opl_studio_dsh` loopback HTTP MCP, `sharedAppsMcp`,
   `dsh_cua` computer-use MCP, plus enabled OPL Package MCP servers) and compiles
-  it into both Codex `-c mcp_servers.*` overrides and AGY ACP `session/new` /
-  `--settings` payloads alongside enabled Package `skillDirs`, standard Agent
-  routing snapshots, and mirrored user instructions (`--gemini-dir`).
+  it into both Codex `-c mcp_servers.*` overrides and AGY ephemeral `--settings`
+  payloads alongside enabled Package `skillDirs`, standard Agent routing
+  snapshots, and mirrored user instructions (`GEMINI_CLI_SYSTEM_DEFAULTS_PATH` / `GEMINI.md`).
 - **Single-store thread continuity:** Neither `opl-studio` nor `OplExecutionRouter`
   creates a second SQLite conversation database. Native threads stay with their
   canonical CLI owners (`codex` or `agy`), while mid-conversation cross-family

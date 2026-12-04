@@ -212,6 +212,25 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     }
   },
   {
+    pluginId: "opl-agy-native",
+    packageName: "@gaofeng21cn/opl-agy-native",
+    tier: "core_runtime",
+    origin: "opl",
+    intentCategory: "dependency",
+    canToggle: false,
+    canInstall: false,
+    canUninstall: false,
+    labelI18n: { zh: "AGY 原生执行桥", en: "AGY Native Bridge" },
+    descriptionI18n: {
+      zh: "连接本机 Antigravity (AGY) CLI，驱动 Gemini 系列模型与统一技能/MCP 注入。",
+      en: "Connects local Antigravity (AGY) CLI for Gemini models, skills, and MCP tools."
+    },
+    permissionsI18n: {
+      zh: ["必需运行时核心，随 OPL 自动维护"],
+      en: ["Required core runtime maintained automatically by OPL"]
+    }
+  },
+  {
     pluginId: "opl-framework-bridge",
     packageName: "@gaofeng21cn/opl-framework-bridge",
     tier: "core_runtime",

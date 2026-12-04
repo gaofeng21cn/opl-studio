@@ -194,4 +194,26 @@ const missingDefaultEffort = cloneModelPolicyProfile();
 missingDefaultEffort.gui.home.codex_model_display_options.user_reasoning_effort_options = ["low"];
 assert.throws(() => createCodexModelPolicy(missingDefaultEffort), /default reasoning effort must be included/);
 
+const { readStudioRuntimeProfile } = await import("./client-runtime-policy.mjs");
+const liveStudioPolicy = createCodexModelPolicy(readStudioRuntimeProfile());
+assert.equal(liveStudioPolicy.knownModelReasoningEffortOverrides["gemini-4-neon"], "xhigh");
+assert.equal(liveStudioPolicy.visibleModels.some((item) => item.id === "gemini-4-neon"), true);
+
+const geminiOption = {
+  id: "gemini-4-neon",
+  wireModel: "gemini-4-neon",
+  label_zh: "Gemini 4 Neon",
+  label_en: "Gemini 4 Neon",
+  available: true,
+  known: true,
+  isCatalogDefault: false,
+  defaultReasoningEffort: "xhigh",
+  supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
+};
+const switchedFromMax = resolveCodexSelection([geminiOption], "gemini-4-neon", "max");
+assert.equal(switchedFromMax.model?.id, "gemini-4-neon");
+assert.equal(switchedFromMax.reasoningEffort, "xhigh");
+const explicitHigh = resolveCodexSelection([geminiOption], "gemini-4-neon", "high");
+assert.equal(explicitHigh.reasoningEffort, "high");
+
 console.log(JSON.stringify({ status: "dynamic_app_model_policy_regression_passed" }));
