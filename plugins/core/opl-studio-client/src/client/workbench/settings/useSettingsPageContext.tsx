@@ -100,6 +100,10 @@ export function useSettingsPageContext({
   };
   const serviceRevision = `${actionReceipt?.receiptId ?? ""}:${refreshRevision}`;
   const navigate = (destination: SettingsDestinationId | "memory") => {
+    if (destination === "agents" && onOpenSoftwareCenter) {
+      onOpenSoftwareCenter("applications");
+      return;
+    }
     if (destination === "memory") {
       if (onNavigate) onNavigate("instructions");
       else setSubDestination("instructions");

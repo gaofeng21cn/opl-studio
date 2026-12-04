@@ -423,7 +423,7 @@ test("OplFlowWorkbenchPanel mounts canonical MCP App HTML in a sandboxed iframe 
     frameWindow
   );
   expect(openedThreads).toEqual(["thread-codex-101"]);
-  expect(openedViews).toEqual(["chat"]);
+  expect(openedViews).toEqual(["conversation"]);
 
   // launch_new opens a new workspace conversation.
   await dispatchNav(
@@ -436,7 +436,7 @@ test("OplFlowWorkbenchPanel mounts canonical MCP App HTML in a sandboxed iframe 
     frameWindow
   );
   expect(startedWorkspaces).toEqual(["/tmp/ws-done"]);
-  expect(openedViews).toEqual(["chat", "chat"]);
+  expect(openedViews).toEqual(["conversation", "conversation"]);
 
   // external_focus_only never triggers misrouted jumps.
   await dispatchNav(

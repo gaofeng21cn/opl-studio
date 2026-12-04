@@ -28,7 +28,7 @@ export function MemoryRefsPanel({ locale, read }: { locale: 'zh' | 'en'; read():
       }
       const result = readMemoryRefs(value);
       setRefs(result);
-      if (result === null) setStatus(locale === 'zh' ? '当前 Framework 未提供记忆引用。' : 'This Framework does not provide memory references.');
+      if (result === null) setStatus(locale === 'zh' ? '当前运行环境暂未提供记忆引用。' : 'Memory references are not available in this environment.');
       else if (!result.length) setStatus(locale === 'zh' ? '本次读取没有记忆引用。' : 'No memory references in this read.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -37,10 +37,10 @@ export function MemoryRefsPanel({ locale, read }: { locale: 'zh' | 'en'; read():
     }
   }
   return <section data-testid="opl-memory-refs" className="feature-status-panel"><h3>{locale === 'zh' ? '记忆引用' : 'Memory references'}</h3>
-    <button type="button" disabled={busy} onClick={refresh}>{locale === 'zh' ? '读取 Owner 记忆引用' : 'Read owner memory refs'}</button>
+    <button type="button" disabled={busy} onClick={refresh}>{locale === 'zh' ? '读取项目记忆引用' : 'Read project memory refs'}</button>
     {error && <p role="alert">{error}</p>}
     <div role="status">{status}</div>
     {refs?.map((item, index) => <p key={`${item.ref}:${index}`}><code>{item.ref}</code> · {item.role}</p>)}
-    <small>{locale === 'zh' ? '引用来自 Framework 的领域详情；正文、写入与清理由所属 owner 管理。会话草稿不是长期记忆。' : 'Refs come from Framework drilldown. The owner manages memory content, writes and cleanup; drafts are not long-term memory.'}</small>
+    <small>{locale === 'zh' ? '仅展示当前项目的记忆引用目录；记忆内容的写入与清理由对应模块管理，会话草稿不会自动写入长期记忆。' : 'Shows memory reference pointers for the current project. Memory writes and cleanup are managed by each module; drafts are not long-term memory.'}</small>
   </section>;
 }

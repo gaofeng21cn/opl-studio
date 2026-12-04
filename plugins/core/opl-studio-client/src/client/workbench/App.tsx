@@ -375,6 +375,7 @@ export function App({
   const [uiMetadata, setUiMetadata] = useState<WorkbenchUiMetadata>(persistedUi.metadata);
   const [drafts, setDrafts] = useState<WorkbenchDrafts>(persistedUi.drafts);
   const [prompt, setPrompt] = useState(persistedUi.drafts.prompts[persistedUi.metadata.selectedThreadId ?? "new"] ?? "");
+  const [promptRevision, setPromptRevision] = useState(0);
   const promptRef = useRef(prompt);
   const [sendState, setSendState] = useState<"idle" | "running" | "error">("idle");
   const [threadProjects, setThreadProjects] = useState<WorkbenchProjectGroup[]>([]);
@@ -812,6 +813,7 @@ export function App({
   function updatePrompt(value: string) {
     promptRef.current = value;
     setPrompt(value);
+    setPromptRevision((rev) => rev + 1);
     const key = codexThreadId ?? "new";
     updateDrafts((current) => ({ ...current, prompts: { ...current.prompts, [key]: value } }));
   }
@@ -1358,8 +1360,17 @@ export function App({
       rememberThreadAffinity(thread.id, affinityProjectId);
       promptRef.current = drafts.prompts[thread.id] ?? "";
       setPrompt(promptRef.current);
+      setPromptRevision((rev) => rev + 1);
       releaseComposerSelections(composerSelections);
+      for (const queued of ephemeralQueueRef.current) releaseComposerSelections(queued.selections);
+      replaceEphemeralQueue([]);
       setComposerSelections([]);
+      setPendingInputFiles([]);
+      setLastDryRun("");
+      setArtifactPreviewOpen(false);
+      setComposerSubmissionError("");
+      setMcpTaskTarget(undefined);
+      if (mcpAppContext.current && mcpAppContext.current.threadId !== thread.id) mcpAppContext.current = null;
       setComposerPaletteOpen(false);
       await reconcileCanonicalThread(thread.id, "open", undefined, snapshot);
       return null;
@@ -1639,10 +1650,26 @@ export function App({
     if ((method === "item/started" || method === "item/agentMessage/delta" || method === "item/completed") && !isEventForActiveTurn(params, activeTurnRef.current)) return;
     if (method === "item/started") {
       const item = params.item as Record<string, unknown> | undefined;
-      if (item?.type === "agentMessage") setMessages(items => items.map(message => message.id === pendingAssistantIdRef.current
-        ? { ...message, text: typeof item.text === "string" ? item.text : "", itemId: typeof item.id === "string" ? item.id : undefined, turnId: activeTurnRef.current?.turnId,
-            presentation: item.phase === "commentary" ? "progress" : undefined }
-        : message));
+      if (item?.type === "agentMessage") {
+        const nextItemId = typeof item.id === "string" ? item.id : undefined;
+        const initialText = typeof item.text === "string" ? item.text : "";
+        const nextPresentation = item.phase === "commentary" ? "progress" as const : undefined;
+        setMessages(items => {
+          const currentPending = items.find(message => message.id === pendingAssistantIdRef.current);
+          if (currentPending && currentPending.itemId && nextItemId && currentPending.itemId !== nextItemId && currentPending.text) {
+            const segmentedId = `assistant-item:${activeTurnRef.current?.turnId ?? "turn"}:${nextItemId}`;
+            pendingAssistantIdRef.current = segmentedId;
+            const next = items.concat({ id: segmentedId, role: "assistant", text: initialText, itemId: nextItemId, turnId: activeTurnRef.current?.turnId, presentation: nextPresentation });
+            messagesRef.current = next;
+            return next;
+          }
+          const next = items.map(message => message.id === pendingAssistantIdRef.current
+            ? { ...message, text: initialText, itemId: nextItemId, turnId: activeTurnRef.current?.turnId, presentation: nextPresentation }
+            : message);
+          messagesRef.current = next;
+          return next;
+        });
+      }
       return;
     }
     if (method === "item/agentMessage/delta") {
@@ -1803,7 +1830,7 @@ export function App({
     developerDetails: settings.developerDetails,
     runtimeDetailIdentity,
     openRuntimeWorkbench: selectedRuntimeWorkItem ? (viewId?: string) => {
-      setMcpTaskTarget({ itemId: selectedRuntimeWorkItem.id, viewId, threadId: codexThreadId }); setMcpAppSelectedLaunch(undefined); setPrimaryView("workspace");
+      setMcpTaskTarget({ itemId: selectedRuntimeWorkItem.id, viewId, threadId: selectedRuntimeWorkItem.canonicalThreadIds?.[0] ?? codexThreadId }); setMcpAppSelectedLaunch(undefined); setPrimaryView("workspace");
     } : undefined,
     openSoftwareCenter: () => setPrimaryView("applications"),
     pickDirectory: bridge.platformCapabilities.workspaceRootSelection ? async () => (await bridge.pickDirectory()).find(item => item.kind === "folder")?.path : undefined,
@@ -2001,7 +2028,10 @@ export function App({
     if (sendState === "running") {
       const queuedAgentSelection = selectedAgentSnapshot();
       const item = queuedItemFromComposer(text, pendingSelections, queuedAgentSelection);
-      if (mcpAppContext.current?.threadId === codexThreadId && mcpAppContext.current) item.prompt = `${item.prompt}\n\n${mcpAppContext.current.text}`;
+      if (mcpAppContext.current?.threadId === codexThreadId && mcpAppContext.current) {
+        item.prompt = item.prompt ? `${item.prompt}\n\n${mcpAppContext.current.text}` : mcpAppContext.current.text;
+        mcpAppContext.current = null;
+      }
       replaceEphemeralQueue(ephemeralQueueRef.current.concat(item));
       updatePrompt("");
       setComposerSelections([]);
@@ -2036,9 +2066,11 @@ export function App({
       selections: pendingSelections
     };
     pendingSubmissionSelectionsRef.current = submission;
+    const consumedMcpContext = mcpAppContext.current && mcpAppContext.current.threadId === codexThreadId ? mcpAppContext.current.text : "";
+    if (consumedMcpContext) mcpAppContext.current = null;
     void bridge
       .sendMessage({
-        prompt: mcpAppContext.current && mcpAppContext.current.threadId === codexThreadId ? `${text}\n\n${mcpAppContext.current.text}` : text,
+        prompt: consumedMcpContext ? (text ? `${text}\n\n${consumedMcpContext}` : consumedMcpContext) : text,
         inputs: [
           ...pendingSelections.map((selection) => selection.input),
           ...selectedAgentInputs()
@@ -2070,7 +2102,7 @@ export function App({
           ? String((reply as { turnId?: unknown }).turnId ?? "")
           : "";
         const nextMessages = messagesRef.current.map((item) => item.id === pendingId
-          ? { id: pendingId, role: wasInterrupted ? "system" as const : "assistant" as const, text: wasInterrupted ? (item.text || (settings.locale === "zh" ? "运行已停止。" : "Run stopped.")) : finalMessage || formatReceipt(reply) }
+          ? { id: pendingId, role: wasInterrupted ? "system" as const : "assistant" as const, text: wasInterrupted ? (item.text || (settings.locale === "zh" ? "运行已停止。" : "Run stopped.")) : finalMessage || item.text || (settings.locale === "zh" ? "已完成操作。" : "Completed.") }
           : item);
         messagesRef.current = nextMessages;
         setMessages(nextMessages);
@@ -2175,10 +2207,16 @@ export function App({
     });
     promptRef.current = drafts.prompts.new ?? "";
     setPrompt(promptRef.current);
+    setPromptRevision((rev) => rev + 1);
     setLastDryRun("");
+    setArtifactPreviewOpen(false);
+    setComposerSubmissionError("");
+    setMcpTaskTarget(undefined);
+    mcpAppContext.current = null;
     setThreadActionError("");
     setSendState("idle");
     releaseComposerSelections(composerSelections);
+    for (const queued of ephemeralQueueRef.current) releaseComposerSelections(queued.selections);
     setComposerSelections([]);
     setSelectedAgent(null);
     setPendingInputFiles([]);
@@ -2244,7 +2282,9 @@ export function App({
 
   async function selectStudioAgentPreset(id: string) {
     if (id === "opl-manage-agents") {
-      setSettingsNavigation(current => ({ open: true, destination: "agents", revision: (current?.revision ?? 0) + 1 }));
+      setSettingsNavigation(current => ({ open: false, revision: (current?.revision ?? 0) + 1 }));
+      setApplicationManagementTab("applications");
+      setPrimaryView("applications");
       return;
     }
     if (id === "opl-daily-work") {
@@ -2256,7 +2296,10 @@ export function App({
       return settings.locale === "zh" ? "智能体目录已变化，请重新选择。" : "The agent directory changed. Please select again.";
     }
     if (!agent.appEnabled || !agent.readiness.selectable || !agent.homeShortcuts.some(shortcut => shortcut.route)) {
-      setSettingsNavigation(current => ({ open: true, destination: "agents", revision: (current?.revision ?? 0) + 1 }));
+      setSettingsNavigation(current => ({ open: false, revision: (current?.revision ?? 0) + 1 }));
+      setSoftwareCenterFocus(current => ({ packageId: agent.packageId, revision: (current?.revision ?? 0) + 1 }));
+      setApplicationManagementTab("applications");
+      setPrimaryView("applications");
       return agentAvailabilityDetail(agent, settings.locale);
     }
     setSelectedAgent(agentPackageSelectionIntent(agent));
@@ -2389,7 +2432,7 @@ export function App({
     <div className="opl-dsh-thread" ref={conversationRef as never}>
       {installationProgress}
       {modelCatalogStatus === "error" && <div role="status" data-testid="opl-codex-recovery"><p>{modelCatalogError}</p><button type="button" onClick={() => void retryStartup().catch(error => setThreadActionError(String(error)))}>{settings.locale === "zh" ? "重试连接" : "Retry connection"}</button><a href="https://github.com/gaofeng21cn/opl-studio/issues/new" target="_blank" rel="noreferrer">{settings.locale === "zh" ? "报告启动问题" : "Report startup issue"}</a></div>}
-      <CodexServerRequestPanel requests={pendingServerRequests} locale={settings.locale} error={pendingServerRequestError} onRespond={(request, response) => void respondToServerRequest(request, response)} />
+      <CodexServerRequestPanel requests={pendingServerRequests} locale={settings.locale} developerDetails={settings.developerDetails} error={pendingServerRequestError} onRespond={(request, response) => void respondToServerRequest(request, response)} />
       {threadActionError ? <p className="thread-read-error" role="alert">{threadActionError}</p> : null}
       <SubagentsPanel key={codexThreadId ?? "new"} threadId={codexThreadId} threads={allThreads} messages={messages} locale={settings.locale} onOpen={openCanonicalThreadRef} />
       {historyControls}
@@ -2450,7 +2493,7 @@ export function App({
             <strong>{settings.locale === "zh" ? "当前项目" : "Current project"}</strong>
             <button type="button" aria-label={t.refresh} title={t.refresh} onClick={() => void loadState(settings.runtimeProfile)}><RefreshCw aria-hidden="true" size={14} /></button>
           </div>
-          <ProjectProgressPanel onOpen={itemId => { setMcpTaskTarget({ itemId, threadId: codexThreadId }); setMcpAppSelectedLaunch(undefined); setPrimaryView("workspace"); }} locale={settings.locale} progress={selectedRuntimeWorkItem?.workspacePath ? selectProjectProgress(selectedRuntimeWorkItem.workspacePath, model.workItemRuntime, settings.locale) : projectProgress} refreshing={stateStatus === "loading"} />
+          <ProjectProgressPanel onOpen={itemId => { const matchedItem = model.workItemRuntime?.items.find((candidate) => candidate.id === itemId || candidate.workItemId === itemId); setMcpTaskTarget({ itemId, threadId: matchedItem?.canonicalThreadIds?.[0] ?? codexThreadId }); setMcpAppSelectedLaunch(undefined); setPrimaryView("workspace"); }} locale={settings.locale} progress={selectedRuntimeWorkItem?.workspacePath ? selectProjectProgress(selectedRuntimeWorkItem.workspacePath, model.workItemRuntime, settings.locale) : projectProgress} refreshing={stateStatus === "loading"} />
         </section>
         <section data-testid="opl-files-results-panel" className="context-block opl-files-surface" hidden={activeContextTab !== "opl-files-results-panel"}>
           <nav className="opl-files-section-nav" aria-label={settings.locale === "zh" ? "文件与结果" : "Files and results"}>
@@ -2516,7 +2559,7 @@ export function App({
           <div className="runtime-current-agent" data-testid="opl-current-agent-capabilities" data-status={sendState === "running" ? "running" : currentSession?.status ?? "idle"}>
             <span className="runtime-status-dot" aria-hidden="true" />
             <div>
-              <strong>{currentSession?.agentNickname ?? currentSession?.agentRole ?? "Codex"}</strong>
+              <strong>{currentSession?.agentNickname ?? currentSession?.agentRole ?? (settings.locale === "zh" ? "默认助手" : "Assistant")}</strong>
               <span>{currentAgentStatus}</span>
             </div>
           </div>
@@ -2582,12 +2625,12 @@ export function App({
       onOpenAppWorkspace={() => { onClose?.(); setMcpTaskTarget(undefined); setMcpAppSelectedLaunch(undefined); setPreferredSoftwareEntry(undefined); setPrimaryView("workspace"); }}
       onOpenSoftwareCenter={(section = "applications", packageId) => { onClose?.(); setSoftwareCenterFocus(current => packageId ? { packageId, revision: (current?.revision ?? 0) + 1 } : undefined); setSettingsNavigation(current => ({ open: false, revision: (current?.revision ?? 0) + 1 })); setApplicationManagementTab(section); setPrimaryView("applications"); }}
       model={{ ...model, features: featureRefsWithCodexStatus(model.features, threadDirectoryStatus, threadDirectoryError, stateStatus, {
-        ...(activeTurnId ? { 'B0-03': { state: 'available', summary: '当前 canonical turn 已接受并运行；最终结果尚待回读。' } } : {}),
+        ...(activeTurnId ? { 'B0-03': { state: 'available', summary: '当前任务正在执行，完成后将自动更新对话结果。' } } : {}),
         ...(sendState === 'error' ? { 'B0-03': { state: 'unavailable', summary: composerSubmissionError || '最近一次发送失败；草稿已保留，请重试。' } } : {}),
         ...(composerSubmissionError ? { 'B0-04': { state: 'degraded', summary: composerSubmissionError } } : {}),
-        ...(pendingServerRequestError ? { 'B0-05': { state: 'degraded', summary: pendingServerRequestError } } : pendingServerRequests.length ? { 'B0-05': { state: 'available', summary: '当前任务有待处理的 App Server 确认请求。' } } : {}),
-        ...(threadDetail?.id === codexThreadId && threadDetail ? { 'B0-10': { state: 'available', summary: '当前任务的工作区关系已从 canonical thread 读取。' } } : {}),
-        ...(messages.some(message => message.subagent) ? { 'B0-11': { state: 'available', summary: '当前任务已投影子 Agent 信息；打开结果时再次读取 canonical child thread。' } } : {}),
+        ...(pendingServerRequestError ? { 'B0-05': { state: 'degraded', summary: pendingServerRequestError } } : pendingServerRequests.length ? { 'B0-05': { state: 'available', summary: '当前任务有待处理的运行确认请求。' } } : {}),
+        ...(threadDetail?.id === codexThreadId && threadDetail ? { 'B0-10': { state: 'available', summary: '当前任务的工作目录关联已就绪。' } } : {}),
+        ...(messages.some(message => message.subagent) ? { 'B0-11': { state: 'available', summary: '当前任务包含协作子任务，可点击查看详情。' } } : {}),
       }) }}
       managedUpdate={managedUpdate}
       actionViewModel={settingsActionViewModel}
@@ -2666,7 +2709,7 @@ export function App({
   voiceInputContextRef.current = voiceInputContext;
   const mcpApps = {
       bridge,
-      task: mcpTaskTarget?.threadId === codexThreadId ? mcpTaskTarget : undefined,
+      task: mcpTaskTarget,
       preferredEntry: preferredSoftwareEntry,
       onPreferredEntryConsumed: (entry: NonNullable<typeof preferredSoftwareEntry>) => setPreferredSoftwareEntry(current => current === entry ? undefined : current),
       launch: mcpAppSelectedLaunch?.threadId === codexThreadId ? mcpAppSelectedLaunch : undefined,
@@ -2691,7 +2734,7 @@ export function App({
     openMaintenance: () => setSettingsNavigation(current => ({ open: true, destination: "services", revision: (current?.revision ?? 0) + 1 })),
     openPrimaryView: (view: string, focus?: import("@gaofeng21cn/opl-host-contracts").OplStudioShellPanelFocus) => {
       if (view === "applications") setApplicationManagementTab("applications");
-      setPanelFocus(focus);
+      setPanelFocus(focus ? { ...focus, revision: focus.revision ?? Date.now() } : undefined);
       setPrimaryView(view);
     },
     openThread: openCanonicalThreadRef,
@@ -2707,7 +2750,7 @@ export function App({
     openMaintenance: () => setSettingsNavigation(current => ({ open: true, destination: "services", revision: (current?.revision ?? 0) + 1 })),
     openPrimaryView: (view, focus) => {
       if (view === "applications") setApplicationManagementTab("applications");
-      setPanelFocus(focus);
+      setPanelFocus(focus ? { ...focus, revision: focus.revision ?? Date.now() } : undefined);
       setPrimaryView(view);
     },
     openThread: openCanonicalThreadRef,
@@ -2763,7 +2806,7 @@ export function App({
     pendingWorkspacePath,
     directoryPickerAvailable: bridge.platformCapabilities.workspaceRootSelection,
     prompt,
-    promptRevision: prompt.length,
+    promptRevision,
     conversationBlank: messages.length === 0,
     sending: sendState === "running",
     queue: ephemeralQueue,
@@ -2930,7 +2973,7 @@ export function App({
     setupCapabilities,
     chooseWorkspaceRoot,
     installCodex,
-    overlay: <><SettingsActionDialog settings={settings} products={packageDisplayInfo} pendingConfirmation={settingsActionConfirmation} actionBusyKey={settingsActionBusyKey} onConfirmAction={() => void confirmSettingsAction()} onCancelAction={cancelSettingsAction} /><style>{codexWorkbenchStyles}</style><ThreadDetailPopover thread={threadDetail} locale={settings.locale} busy={threadActionBusy} onClose={() => setThreadDetail(null)} onResume={(thread) => void resumeThreadAndOpen(thread)} onFork={(thread) => void forkThread(thread)} onRequestArchive={(thread, archived) => { setLifecycleConfirmation({ thread, action: archived ? "archive" : "unarchive" }); setThreadActionError(""); setThreadDetail(null); }} onRequestDelete={(thread) => { setLifecycleConfirmation({ thread, action: "delete" }); setThreadActionError(""); setThreadDetail(null); }} /><ThreadLifecycleConfirmationDialog thread={lifecycleConfirmation?.thread ?? null} action={lifecycleConfirmation?.action ?? "archive"} locale={settings.locale} busy={threadActionBusy} error={threadActionError} onClose={() => setLifecycleConfirmation(null)} onConfirm={() => void confirmThreadLifecycle()} /><Modal closeLabel={settings.locale === "zh" ? "关闭" : "Close"} open={contributionActionConfirmation !== null} onClose={cancelContributionAction} title={settings.locale === "zh" ? "确认执行能力操作" : "Confirm capability action"} description={contributionActionConfirmation ? (settings.locale === "zh" ? `此操作将由 ${contributionActionConfirmation.entry.packageId} 通过 OPL App 执行。` : `This action will be executed by ${contributionActionConfirmation.entry.packageId} through OPL App.`) : ""} footer={<><Button variant="outline" onClick={cancelContributionAction}>{settings.locale === "zh" ? "取消" : "Cancel"}</Button><Button variant="primary" disabled={contributionActionBusy || !contributionActionConfirmation} onClick={() => void confirmContributionAction()}>{settings.locale === "zh" ? "确认执行" : "Confirm"}</Button></>}>{contributionActionConfirmation ? <><h3>{contributionLabel(contributionActionConfirmation.command.label, settings.locale, contributionActionConfirmation.command.commandId)}</h3><WorkspaceReviewPreview value={{...contributionActionConfirmation.preview, ...contributionActionConfirmation.input}} zh={settings.locale === "zh"}/></> : null}</Modal></>,
+    overlay: <><SettingsActionDialog settings={settings} products={packageDisplayInfo} pendingConfirmation={settingsActionConfirmation} actionBusyKey={settingsActionBusyKey} onConfirmAction={() => void confirmSettingsAction()} onCancelAction={cancelSettingsAction} /><style>{codexWorkbenchStyles}</style><ThreadDetailPopover thread={threadDetail} locale={settings.locale} developerDetails={settings.developerDetails} busy={threadActionBusy} onClose={() => setThreadDetail(null)} onResume={(thread) => void resumeThreadAndOpen(thread)} onFork={(thread) => void forkThread(thread)} onRequestArchive={(thread, archived) => { setLifecycleConfirmation({ thread, action: archived ? "archive" : "unarchive" }); setThreadActionError(""); setThreadDetail(null); }} onRequestDelete={(thread) => { setLifecycleConfirmation({ thread, action: "delete" }); setThreadActionError(""); setThreadDetail(null); }} /><ThreadLifecycleConfirmationDialog thread={lifecycleConfirmation?.thread ?? null} action={lifecycleConfirmation?.action ?? "archive"} locale={settings.locale} developerDetails={settings.developerDetails} busy={threadActionBusy} error={threadActionError} onClose={() => setLifecycleConfirmation(null)} onConfirm={() => void confirmThreadLifecycle()} /><Modal closeLabel={settings.locale === "zh" ? "关闭" : "Close"} open={contributionActionConfirmation !== null} onClose={cancelContributionAction} title={settings.locale === "zh" ? "确认执行能力操作" : "Confirm capability action"} description={contributionActionConfirmation ? (settings.locale === "zh" ? `此操作将由 ${contributionActionConfirmation.entry.packageId} 通过 OPL App 执行。` : `This action will be executed by ${contributionActionConfirmation.entry.packageId} through OPL App.`) : ""} footer={<><Button variant="outline" onClick={cancelContributionAction}>{settings.locale === "zh" ? "取消" : "Cancel"}</Button><Button variant="primary" disabled={contributionActionBusy || !contributionActionConfirmation} onClick={() => void confirmContributionAction()}>{settings.locale === "zh" ? "确认执行" : "Confirm"}</Button></>}>{contributionActionConfirmation ? <><h3>{contributionLabel(contributionActionConfirmation.command.label, settings.locale, contributionActionConfirmation.command.commandId)}</h3><WorkspaceReviewPreview value={{...contributionActionConfirmation.preview, ...contributionActionConfirmation.input}} zh={settings.locale === "zh"}/></> : null}</Modal></>,
     detailsRequestRevision,
     startSession: startNewChat,
     startSessionInProject: startNewChatInProject,

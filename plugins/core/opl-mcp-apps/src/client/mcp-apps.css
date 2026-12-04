@@ -56,3 +56,29 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.opl-mcp-app-expanded {
+  position: fixed;
+  inset: max(16px, var(--dsh-frame-top-clearance, 16px)) 16px 16px;
+  z-index: 90;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-base);
+  box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3));
+  box-sizing: border-box;
+}
+
+.opl-mcp-app-expanded > button {
+  align-self: flex-end;
+  flex: none;
+}
+
+.opl-mcp-app-expanded > iframe {
+  flex: 1 1 auto;
+  min-height: 0;
+}

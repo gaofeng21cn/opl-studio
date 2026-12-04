@@ -4,10 +4,8 @@ export const codexWorkbenchStyleFoundation = `
   /* OPL-only content tokens consume the pinned DSH theme; shell geometry,
      glyphs and palette remain owned by the imported upstream styles. */
   :root {
-    color-scheme: light;
     --opl-native-titlebar-inset: 0px;
     --opl-sidebar-width: 236px;
-
   }
 
   :root[data-opl-host="native"] {
@@ -72,7 +70,38 @@ export const codexWorkbenchStyleFoundation = `
     user-select: none !important;
   }
 
-  * {
+  :where(
+    .opl-studio,
+    .opl-dsh-context-panel,
+    .opl-dsh-thread,
+    .opl-dsh-session-header,
+    .settings-page,
+    .opl-app-management,
+    .opl-runtime-overview,
+    .opl-materials-space,
+    .opl-workspace-page,
+    .startup-readiness,
+    .thread-detail-popover,
+    .thread-confirmation-dialog,
+    .settings-action-dialog,
+    .composer-palette
+  ),
+  :where(
+    .opl-studio,
+    .opl-dsh-context-panel,
+    .opl-dsh-thread,
+    .opl-dsh-session-header,
+    .settings-page,
+    .opl-app-management,
+    .opl-runtime-overview,
+    .opl-materials-space,
+    .opl-workspace-page,
+    .startup-readiness,
+    .thread-detail-popover,
+    .thread-confirmation-dialog,
+    .settings-action-dialog,
+    .composer-palette
+  ) * {
     box-sizing: border-box;
   }
 
@@ -91,12 +120,38 @@ export const codexWorkbenchStyleFoundation = `
     cursor: pointer;
   }
 
-  :where(button, input, textarea, select, summary):focus-visible {
+  :where(
+    .opl-studio,
+    .opl-dsh-context-panel,
+    .opl-dsh-thread,
+    .settings-page,
+    .opl-app-management,
+    .opl-runtime-overview,
+    .opl-materials-space,
+    .opl-workspace-page,
+    .thread-detail-popover,
+    .thread-confirmation-dialog,
+    .settings-action-dialog,
+    .composer-palette
+  ) :where(button, input, textarea, select, summary):focus-visible {
     outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
     outline-offset: 2px;
   }
 
-  button:disabled {
+  :where(
+    .opl-studio,
+    .opl-dsh-context-panel,
+    .opl-dsh-thread,
+    .settings-page,
+    .opl-app-management,
+    .opl-runtime-overview,
+    .opl-materials-space,
+    .opl-workspace-page,
+    .thread-detail-popover,
+    .thread-confirmation-dialog,
+    .settings-action-dialog,
+    .composer-palette
+  ) button:disabled {
     cursor: default;
     opacity: 0.4;
   }

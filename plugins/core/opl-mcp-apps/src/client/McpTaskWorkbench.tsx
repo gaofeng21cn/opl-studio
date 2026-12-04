@@ -35,7 +35,17 @@ export function McpTaskWorkbench(props: TaskWorkbenchProps) {
     });
     return () => { active = false; if (opened) void bridge.closeMcpApp(opened).catch(() => {}); };
   }, [bridge, threadId, itemId, viewId, revision, retry]);
-  if (!threadId) return <p role="status">{locale === "zh" ? "先打开一个对话，任务工作台将使用该对话的连接和权限。" : "Open a conversation to use its connections and permissions."}</p>;
+  if (!threadId) return (
+    <div className="opl-mcp-app-empty" role="status">
+      <strong>{locale === "zh" ? "尚未关联活动对话" : "No active conversation linked"}</strong>
+      <p>{locale === "zh" ? "任务工作台会复用关联对话的工作目录与连接权限。请先打开该任务的关联对话，或前往对话页面开始会话。" : "Open the linked conversation or start one so the task workbench can use its workspace and permissions."}</p>
+      {props.onConversation ? (
+        <Button variant="primary" type="button" onClick={props.onConversation}>
+          {locale === "zh" ? "前往对话" : "Go to conversation"}
+        </Button>
+      ) : null}
+    </div>
+  );
   if (authRequired) {
     return (
       <section className="opl-mcp-auth-banner" data-testid="opl-mcp-auth-required" role="alert">

@@ -67,7 +67,7 @@ export type OplStudioSurface = {
   mcpApps?: {
     bridge: McpAppsBridge;
     launch?: McpAppOpen;
-    task?: { itemId: string; viewId?: string };
+    task?: { itemId: string; viewId?: string; threadId?: string };
     onManage?: () => void;
     onOpenResourceSettings?: (focus?: { packageId?: string; resourceId?: string; section?: "libraries" | "remote" }) => void;
     onConversation?: () => void;

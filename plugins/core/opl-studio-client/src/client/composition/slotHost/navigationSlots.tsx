@@ -100,10 +100,10 @@ export function StudioFrame({ surface, renderSlot }: { surface: OplStudioSurface
     ...surface,
     narrow: panels.narrow,
     detailsOpen: inspectorOpen,
-    openPrimaryView: (view: OplStudioSurface["primaryView"]) => {
+    openPrimaryView: (view: OplStudioSurface["primaryView"], focus?: import("@gaofeng21cn/opl-host-contracts").OplStudioShellPanelFocus) => {
       if (view !== "conversation") actions.closeDetails();
       setPanels(current => current.narrowExpanded ? {...current, narrowExpanded: false} : current);
-      surface.openPrimaryView(view);
+      surface.openPrimaryView(view, focus);
     },
     toggleSidebar: actions.toggleSidebar,
     closeDetails: actions.closeDetails
@@ -279,7 +279,7 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
   const actions = workspaceStore.actions as Record<string, (...args: any[]) => void>;
   const dshLocale = (key: string, params?: Record<string, unknown>) => translate(studio.locale, key, params);
   if (studio.threadDirectoryStatus === "loading") {
-    return <div className="opl-thread-directory-status" role="status">{studio.locale === "zh" ? "正在读取 Codex 会话..." : "Loading Codex conversations..."}</div>;
+    return <div className="opl-thread-directory-status" role="status">{studio.locale === "zh" ? "正在加载历史对话…" : "Loading conversation history…"}</div>;
   }
   return <div className="opl-workspace-browser-seat">
     {studio.threadDirectoryStatus === "error" ? <div className="opl-thread-directory-error" role="status">

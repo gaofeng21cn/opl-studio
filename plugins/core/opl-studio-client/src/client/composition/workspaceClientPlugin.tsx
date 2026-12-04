@@ -197,7 +197,7 @@ export function installWorkspaceClientPlugin(core: Pick<SlotCore, "register">, u
         <button type="button" aria-label={zh ? "返回运行状态" : "Back to runtime"} onClick={() => surface.openPrimaryView("runtime")}><ChevronLeft size={18} aria-hidden="true"/></button>
       </header> : null}
       {surface.mcpApps && mcpClient ? <div className="opl-workspace-app-content">{surface.mcpApps.task
-        ? <mcpClient.TaskWorkbench {...surface.mcpApps} {...surface.mcpApps.task} locale={surface.locale} threadId={surface.currentThreadId} revision={revision}/>
+        ? <mcpClient.TaskWorkbench {...surface.mcpApps} {...surface.mcpApps.task} locale={surface.locale} threadId={surface.mcpApps.task.threadId ?? surface.currentThreadId} revision={revision}/>
         : <mcpClient.Workspace {...surface.mcpApps} onConversation={() => surface.openPrimaryView("conversation")} locale={surface.locale} threadId={surface.currentThreadId}/>}</div>
         : <div className="opl-workspace-content"><h2>{zh ? "应用工作台" : "App workspace"}</h2>
           <p role="status">{zh ? "工作台连接当前不可用，请在软件中心检查应用与连接后重试。" : "The workspace connection is unavailable. Check apps and connections in Software Center, then try again."}</p>

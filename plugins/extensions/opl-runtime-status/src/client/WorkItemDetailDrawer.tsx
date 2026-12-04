@@ -21,6 +21,7 @@ import {
   isStageAttention,
   isStageCompleted,
   localizeActionTitle,
+  localizeExecutionState,
   localizeOwnerName,
   localizePrimaryState,
   localizeStageState,
@@ -105,6 +106,7 @@ export function WorkItemDetailDrawer({
         {TaskWorkbenchComponent && mcpApps ? (
           <TaskWorkbenchComponent
             {...mcpApps}
+            threadId={item.canonicalThreadIds?.[0] ?? mcpApps.threadId}
             locale={locale}
             itemId={item.id}
             viewId={activeView?.viewId}
@@ -200,10 +202,9 @@ export function WorkItemDetailDrawer({
       <div className="runtime-detail-grid">
         <article className="runtime-detail-card runtime-detail-card-wide">
           <header>
-            <h2>{zh ? "1. 阶段进度图 (Stage Map)" : "1. Stage Map"}</h2>
-            <span>
+            <h2>{zh ? "阶段进度" : "Stage progress"}</h2>
+            <span title={item.attemptId ? `${zh ? "执行批次" : "Attempt"}: ${item.attemptId}` : undefined}>
               {progress.completedCount}/{progress.totalCount} ({progress.percent}%)
-              {item.attemptId ? ` · ${zh ? "当前尝试" : "Attempt"}: ${item.attemptId}` : ""}
             </span>
           </header>
           {progress.displayStages.length ? (
@@ -244,7 +245,7 @@ export function WorkItemDetailDrawer({
         </article>
 
         <article className="runtime-detail-card">
-          <h2>{zh ? "2. 当前与下一阶段" : "2. Current & Next Stage"}</h2>
+          <h2>{zh ? "当前与下一阶段" : "Current & next stage"}</h2>
           <dl className="runtime-detail-kv">
             <div>
               <dt>{zh ? "当前阶段" : "Current stage"}</dt>
@@ -256,13 +257,13 @@ export function WorkItemDetailDrawer({
             </div>
             <div>
               <dt>{zh ? "执行状态" : "Execution state"}</dt>
-              <dd>{item.executionState}</dd>
+              <dd>{localizeExecutionState(item.executionState, locale)}</dd>
             </div>
           </dl>
         </article>
 
         <article className="runtime-detail-card">
-          <h2>{zh ? "3. 运行时长与心跳" : "3. Elapsed & Heartbeat"}</h2>
+          <h2>{zh ? "运行时长与心跳" : "Elapsed & heartbeat"}</h2>
           <dl className="runtime-detail-kv">
             <div>
               <dt>{zh ? "已用时" : "Elapsed"}</dt>
@@ -284,21 +285,21 @@ export function WorkItemDetailDrawer({
         </article>
 
         <article className="runtime-detail-card">
-          <h2>{zh ? "4. Token 用量" : "4. Token Telemetry"}</h2>
+          <h2>{zh ? "用量统计" : "Token usage"}</h2>
           <dl className="runtime-detail-kv">
             <div>
-              <dt>{zh ? "当前阶段 Token" : "Current stage"}</dt>
+              <dt>{zh ? "当前阶段用量" : "Current stage"}</dt>
               <dd>{formatTokens(item.stageTokens, item.stageTokensState, locale)}</dd>
             </div>
             <div>
-              <dt>{zh ? "任务累计 Token" : "Cumulative total"}</dt>
+              <dt>{zh ? "累计用量" : "Cumulative total"}</dt>
               <dd>{formatTokens(item.totalTokens, item.cumulativeTokensState ?? item.telemetryState, locale)}</dd>
             </div>
           </dl>
         </article>
 
         <article className="runtime-detail-card">
-          <h2>{zh ? "5. 下一步与责任说明" : "5. Next Action & Owner"}</h2>
+          <h2>{zh ? "下一步与负责人" : "Next action & owner"}</h2>
           {item.humanGate && onResolveHumanGate ? <RunwayDecisionControls key={item.humanGate.stageRunId} gate={item.humanGate} locale={locale} resolve={onResolveHumanGate} /> : null}
           <dl className="runtime-detail-kv">
             <div>

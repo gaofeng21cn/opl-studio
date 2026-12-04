@@ -253,6 +253,7 @@ export const codexWorkbenchStyleSettingsCore = `  .settings-detail {
     display: inline-grid;
     place-items: center;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-text);
     color: var(--opl-canvas);
     font-size: var(--opl-text-xs);
@@ -404,6 +405,7 @@ export const codexWorkbenchStyleSettingsCore = `  .settings-detail {
     width: 6px;
     height: 6px;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-faint);
   }
 

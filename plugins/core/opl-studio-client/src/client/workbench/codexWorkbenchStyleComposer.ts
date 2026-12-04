@@ -9,7 +9,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
   .composer-frame {
     position: relative;
     padding: 7px 9px 6px;
-    border: 1px solid var(--opl-border-heavy);
+    border: 0.5px solid var(--opl-border-heavy);
     border-radius: var(--dsw-radius-xl);
     background: var(--opl-canvas);
     box-shadow: 0 0 0 0.5px var(--opl-border-heavy), 0 3px 7.5px rgba(0, 0, 0, 0.04), 0 0 20px rgba(0, 0, 0, 0.05);
@@ -52,7 +52,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
     align-items: center;
     gap: 6px;
     padding: 0 4px 0 8px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-sidebar);
     color: var(--opl-text);
@@ -96,10 +96,10 @@ export const codexWorkbenchStyleComposer = `  .composer {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--opl-border-heavy);
+    border: 0.5px solid var(--opl-border-heavy);
     border-radius: var(--dsw-radius-md);
-    background: var(--opl-canvas);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.07);
+    background: var(--dsw-alias-bg-layer-2, var(--opl-canvas));
+    box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3));
   }
 
   .composer-palette > header {
@@ -123,7 +123,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
     gap: 7px;
     margin: 0 9px 7px;
     padding: 0 9px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     color: var(--opl-muted);
   }
@@ -153,7 +153,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
   .composer-palette-scroll section + section {
     margin-top: 7px;
     padding-top: 7px;
-    border-top: 1px solid var(--opl-border-light);
+    border-top: 0.5px solid var(--opl-border-light);
   }
 
   .composer-palette-group {
@@ -189,7 +189,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
     height: 28px;
     display: inline-grid;
     place-items: center;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     color: var(--opl-muted);
   }
@@ -249,11 +249,11 @@ export const codexWorkbenchStyleComposer = `  .composer {
     flex-direction: column;
     overflow: hidden;
     transform: translateX(-50%);
-    border: 1px solid var(--opl-border-heavy);
+    border: 0.5px solid var(--opl-border-heavy);
     border-radius: var(--dsw-radius-md);
     outline: 0;
-    background: var(--opl-canvas);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.17), 0 3px 10px rgba(0, 0, 0, 0.08);
+    background: var(--dsw-alias-bg-layer-2, var(--opl-canvas));
+    box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3));
   }
 
   .thread-search-input {
@@ -263,7 +263,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
     align-items: center;
     gap: 9px;
     padding: 0 10px 0 14px;
-    border-bottom: 1px solid var(--opl-border);
+    border-bottom: 0.5px solid var(--opl-border);
     color: var(--opl-muted);
   }
 
@@ -468,6 +468,7 @@ export const codexWorkbenchStyleComposer = `  .composer {
     width: 30px;
     padding: 0;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-text);
     color: var(--opl-canvas);
   }

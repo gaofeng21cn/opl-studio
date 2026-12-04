@@ -8,8 +8,8 @@ export const codexWorkbenchStyleStartup = `  .startup-readiness {
     min-height: 100dvh;
     padding: calc(40px + var(--opl-native-titlebar-inset)) 32px 40px;
     overflow: auto;
-    color: var(--opl-text, rgb(15, 17, 21));
-    background: var(--opl-canvas, rgb(250, 250, 249));
+    color: var(--opl-text, var(--dsw-alias-label-primary));
+    background: var(--opl-canvas, var(--dsw-alias-bg-base));
     font-family: var(--opl-font-sans);
   }
 
@@ -45,7 +45,7 @@ export const codexWorkbenchStyleStartup = `  .startup-readiness {
   .startup-readiness-stages {
     margin: 0;
     padding: 0;
-    border-bottom: 1px solid var(--opl-border, rgba(0, 0, 0, 0.1));
+    border-bottom: 0.5px solid var(--opl-border, var(--dsw-alias-border-l2));
     list-style: none;
   }
 
@@ -56,7 +56,7 @@ export const codexWorkbenchStyleStartup = `  .startup-readiness {
     align-items: center;
     min-height: 58px;
     padding: 10px 2px;
-    border-top: 1px solid var(--opl-border, rgba(0, 0, 0, 0.1));
+    border-top: 0.5px solid var(--opl-border, var(--dsw-alias-border-l2));
   }
 
   .startup-readiness-stage-icon {
@@ -130,7 +130,7 @@ export const codexWorkbenchStyleStartup = `  .startup-readiness {
     justify-content: center;
     min-height: 38px;
     padding: 8px 13px;
-    border: 1px solid var(--opl-border, rgba(0, 0, 0, 0.12));
+    border: 0.5px solid var(--opl-border, var(--dsw-alias-border-l2));
     border-radius: var(--dsw-radius-sm);
     background: transparent;
     color: inherit;

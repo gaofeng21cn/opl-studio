@@ -363,6 +363,45 @@ export function createMaterialsSpaceService({
       });
     }
 
+    if (projects.length === 0) {
+      const settingsReadModel = asRecord(asRecord(appState.settings_control_center)?.app_settings_read_model);
+      const workspaceSettings = asRecord(settingsReadModel?.workspace) ?? asRecord(appState.workspace);
+      const fallbackWorkspacePath =
+        asString(workspaceSettings?.selected_path)
+        ?? asString(workspaceSettings?.default_path)
+        ?? asString(workspaceSettings?.root_path);
+      if (fallbackWorkspacePath) {
+        let exists = false;
+        let workspaceKind;
+        try {
+          const resolvedRoot = await realpath(fallbackWorkspacePath);
+          const info = await stat(resolvedRoot);
+          exists = info.isDirectory();
+          if (exists) workspaceKind = await readWorkspaceKindSafe(resolvedRoot);
+        } catch {
+          exists = false;
+        }
+        const fallbackAgentId = "workspace";
+        const fallbackAgentName = "当前工作区";
+        agentMap.set(fallbackAgentId, {
+          id: fallbackAgentId,
+          displayName: fallbackAgentName,
+          projectCount: 1
+        });
+        projects.push({
+          projectId: "workspace:selected",
+          agentId: fallbackAgentId,
+          agentDisplayName: fallbackAgentName,
+          displayName: path.basename(fallbackWorkspacePath) || fallbackAgentName,
+          workspacePath: fallbackWorkspacePath,
+          bindingStatus: "active",
+          exists,
+          ...(workspaceKind ? { workspaceKind } : {}),
+          workItems: []
+        });
+      }
+    }
+
     const agents = Array.from(agentMap.values()).filter((a) => a.projectCount > 0);
     projects.sort((a, b) => {
       const aActive = a.bindingStatus === "active" ? 0 : 1;

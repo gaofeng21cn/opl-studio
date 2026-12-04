@@ -166,14 +166,14 @@ export function ComputerUseSettingsSection({
       {runtimeInitFailed ? (
         <p className="settings-inline-note" role="alert" data-testid="opl-cua-runtime-error">
           {zh
-            ? `Computer Use 初始化异常（${state!.unavailableReason}），当前未生效且功能不可用；普通 Codex 对话不受影响。`
-            : `Computer Use failed to initialize (${state!.unavailableReason}) and is currently unavailable; plain Codex chats are unaffected.`}
+            ? `Computer Use 初始化异常（${state!.unavailableReason}），当前未生效且功能不可用；普通对话不受影响。`
+            : `Computer Use failed to initialize (${state!.unavailableReason}) and is currently unavailable; regular chats are unaffected.`}
         </p>
       ) : enabledNotActive ? (
         <p className="settings-inline-note" role="status" data-testid="opl-cua-inactive-notice">
           {zh
-            ? "Computer Use 开关已打开，但当前未在 Codex 运行进程中生效。"
-            : "Computer Use is enabled, but not currently active in the running Codex process."}
+            ? "Computer Use 开关已打开，但尚未在当前对话服务中生效。"
+            : "Computer Use is enabled, but not currently active in the running assistant service."}
         </p>
       ) : null}
 
@@ -181,15 +181,15 @@ export function ComputerUseSettingsSection({
         <p className="settings-inline-note" role="status" data-testid="opl-cua-restart-pending">
           {state.active && !enabled
             ? (zh
-              ? `当前有对话轮次正在运行，旧授权模式（${state.activeConsentMode ?? "elicit"}）仅在本轮内保留；轮次结束后将自动重载 Codex 并关闭 Computer Use。`
-              : `A turn is currently running, so the previous mode (${state.activeConsentMode ?? "elicit"}) stays active only for this turn; Codex will reload automatically when idle to turn Computer Use off.`)
+              ? `当前有对话轮次正在运行，旧授权模式（${state.activeConsentMode ?? "elicit"}）仅在本轮内保留；轮次结束后将自动重载助手服务并关闭 Computer Use。`
+              : `A turn is currently running, so the previous mode (${state.activeConsentMode ?? "elicit"}) stays active only for this turn; the assistant service will reload automatically when idle to turn Computer Use off.`)
             : state.active && enabled && state.activeConsentMode && state.activeConsentMode !== consentMode
               ? (zh
                 ? `当前有对话轮次正在运行，当前生效模式仍为 ${state.activeConsentMode}，目标模式 ${consentMode} 将在轮次结束后自动重载生效。`
-                : `A turn is currently running, so ${state.activeConsentMode} remains active until the turn finishes and Codex reloads automatically to ${consentMode}.`)
+                : `A turn is currently running, so ${state.activeConsentMode} remains active until the turn finishes and reloads automatically to ${consentMode}.`)
               : (zh
-                ? "当前有对话轮次正在运行，设置已保存并在空闲重启 Codex 后生效。"
-                : "A turn is currently running. Changes are saved and apply after Codex restarts when idle.")}
+                ? "当前有对话轮次正在运行，设置已保存并在空闲自动重载助手服务后生效。"
+                : "A turn is currently running. Changes are saved and apply after the assistant service reloads when idle.")}
         </p>
       ) : null}
 
@@ -198,8 +198,8 @@ export function ComputerUseSettingsSection({
           <SettingRow
             label={zh ? "授权模式" : "Consent mode"}
             detail={zh
-              ? "默认按应用弹出确认（elicit）；无人值守允许跳过确认。"
-              : "Per-application prompt via MCP elicitation by default; unattended allow grants access automatically."}
+              ? "默认按应用弹出确认；无人值守模式可自动放行操作。"
+              : "Prompts per application by default; unattended mode grants access automatically."}
           >
             <select
               className="setting-select"
@@ -212,10 +212,10 @@ export function ComputerUseSettingsSection({
               })}
             >
               <option value="elicit">
-                {zh ? "逐应用确认（推荐）" : "Ask per app (elicit, recommended)"}
+                {zh ? "逐应用确认（推荐）" : "Ask per app (recommended)"}
               </option>
               <option value="allow">
-                {zh ? "无人值守自动允许（allow）" : "Unattended auto-allow (allow)"}
+                {zh ? "无人值守自动允许" : "Unattended auto-allow"}
               </option>
             </select>
           </SettingRow>
@@ -223,8 +223,8 @@ export function ComputerUseSettingsSection({
           {consentMode === "allow" ? (
             <p className="settings-inline-note" role="status" data-testid="opl-cua-unattended-warning">
               {zh
-                ? "警告：无人值守模式将在不经过人工确认的情况下自动授予桌面应用操控与输入权限，同时自动放行 cua_run_code 工具调用。"
-                : "Warning: Unattended mode grants application control and pointer access automatically without confirmation prompts, and auto-approves cua_run_code calls."}
+                ? "警告：无人值守模式将在不经过人工确认的情况下自动授予桌面应用操控与输入权限，并自动允许执行桌面操控脚本。"
+                : "Warning: Unattended mode grants application control and pointer access automatically without confirmation prompts, including automated desktop scripts."}
             </p>
           ) : null}
 

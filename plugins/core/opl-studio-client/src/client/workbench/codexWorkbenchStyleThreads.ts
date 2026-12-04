@@ -10,7 +10,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     gap: 2px;
     margin: 0 0 7px;
     padding: 2px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-surface-secondary);
   }
@@ -153,11 +153,11 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     z-index: 81;
     min-width: 0;
     overflow: auto;
-    border: 1px solid var(--opl-border);
-    border-radius: var(--dsw-radius-sm);
+    border: 0.5px solid var(--opl-border);
+    border-radius: var(--dsw-radius-panel, var(--dsw-radius-md));
     outline: 0;
-    background: var(--opl-canvas);
-    box-shadow: 0 18px 52px rgba(0, 0, 0, 0.18);
+    background: var(--dsw-alias-bg-layer-2, var(--opl-canvas));
+    box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3));
   }
 
   .thread-detail-popover {
@@ -211,7 +211,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     display: grid;
     gap: 0;
     margin: 0;
-    border-top: 1px solid var(--opl-border);
+    border-top: 0.5px solid var(--opl-border);
   }
 
   .thread-detail-popover dl > div,
@@ -221,7 +221,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     grid-template-columns: 94px minmax(0, 1fr);
     gap: 10px;
     padding: 8px 0;
-    border-bottom: 1px solid var(--opl-border);
+    border-bottom: 0.5px solid var(--opl-border);
   }
 
   .thread-detail-popover dt,
@@ -260,7 +260,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     justify-content: center;
     gap: 6px;
     padding: 0 10px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-text);
@@ -277,7 +277,8 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     gap: 10px;
     margin: 0 0 14px;
     padding: 12px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
+    border-radius: var(--dsw-radius-md);
     border-left: 3px solid var(--opl-text);
     background: var(--opl-canvas);
   }
@@ -300,7 +301,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     display: grid;
     gap: 8px;
     padding-top: 9px;
-    border-top: 1px solid var(--opl-border);
+    border-top: 0.5px solid var(--opl-border);
   }
 
   .codex-server-request-heading code {
@@ -332,7 +333,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     min-height: 31px;
     width: 100%;
     box-sizing: border-box;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-text);
@@ -351,7 +352,7 @@ export const codexWorkbenchStyleThreads = `  .project-directory {
     align-items: center;
     gap: 6px;
     padding: 0 10px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-text);

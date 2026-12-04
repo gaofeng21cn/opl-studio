@@ -529,13 +529,13 @@ export async function executeOplFlowHostNavigation(
     const targetThread = intent.thread_id || intent.session_id;
     if (!targetThread) return false;
     await shell.openThread(targetThread);
-    shell.openPrimaryView("chat");
+    shell.openPrimaryView("conversation");
     return true;
   }
   if (intent.jump_mode === "launch_new") {
     if (!intent.workspace_path) return false;
     await shell.startConversationInWorkspace(intent.workspace_path);
-    shell.openPrimaryView("chat");
+    shell.openPrimaryView("conversation");
     return true;
   }
   return false;

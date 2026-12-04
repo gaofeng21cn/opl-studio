@@ -3,7 +3,7 @@
   min-width: 0;
   min-height: 100%;
   overflow: auto;
-  padding: var(--opl-space-6) clamp(20px, 3.2vw, 44px) 32px;
+  padding: max(var(--opl-space-6), var(--dsh-frame-top-clearance, 24px)) max(clamp(20px, 3.2vw, 44px), calc((100% - 960px) / 2)) 32px;
   background: var(--opl-canvas);
   color: var(--opl-text);
   font-size: var(--opl-text-md);
@@ -36,9 +36,9 @@
 
 .runtime-overview-header h1 {
   margin: 0;
-  font-size: var(--opl-text-xl);
-  line-height: var(--opl-leading-tight);
-  font-weight: var(--opl-weight-semibold);
+  font-size: var(--dsw-font-l-20-font-size, 20px);
+  line-height: var(--dsw-font-l-20-line-height, 28px);
+  font-weight: 500;
 }
 
 .runtime-live-pill {
@@ -47,6 +47,7 @@
   gap: 6px;
   padding: 2px 9px;
   border-radius: 999px;
+  corner-shape: round;
   border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, var(--opl-border));
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, var(--opl-canvas));
   font-size: var(--opl-text-xs);
@@ -57,6 +58,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dsw-alias-state-success-primary);
   display: inline-block;
   flex: none;
@@ -248,6 +250,7 @@
   height: 4px;
   width: 100%;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--opl-border);
   overflow: hidden;
 }
@@ -256,6 +259,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-state-success-primary);
 }
 
@@ -512,6 +516,7 @@
   gap: 6px;
   padding: 3px 9px;
   border-radius: 999px;
+  corner-shape: round;
   border: 0.5px solid var(--opl-border);
   background: var(--opl-surface-secondary);
   font-size: var(--opl-text-xs);
@@ -522,6 +527,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--opl-muted);
   flex: none;
 }
@@ -667,6 +673,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
+  corner-shape: round;
   border: 0.5px solid var(--opl-border);
   background: var(--opl-surface-secondary);
   color: var(--opl-muted);
@@ -786,6 +793,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--opl-muted);
   opacity: 0.45;
 }

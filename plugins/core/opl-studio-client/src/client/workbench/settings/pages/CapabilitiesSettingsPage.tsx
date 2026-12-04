@@ -20,7 +20,7 @@ export function CapabilitiesSettingsPage({ model, capabilityCatalog, capabilityS
     <SoftwareCenterSettingsLink locale={settings.locale} onOpen={onOpenSoftwareCenter} />
     <details className="settings-secondary-details">
       <summary>{settings.locale === "zh" ? "查看提供的技能与连接能力" : "Explore skills and connected capabilities"}</summary>
-      <CapabilityDirectory packageLifecycle={model.packageLifecycle} catalog={capabilityCatalog} status={capabilityStatus} error={capabilityError} locale={settings.locale} showTechnicalDetails={settings.developerDetails} onRefresh={onRefreshCapabilities} onNavigate={navigate} onOpenSchedules={onOpenSchedules} />
+      <CapabilityDirectory packageLifecycle={model.packageLifecycle} catalog={capabilityCatalog} status={capabilityStatus} error={capabilityError} locale={settings.locale} showTechnicalDetails={settings.developerDetails} onRefresh={onRefreshCapabilities} onNavigate={navigate} onOpenSchedules={onOpenSchedules} onOpenSoftwareCenter={onOpenSoftwareCenter} />
     </details>
   </>;
 }

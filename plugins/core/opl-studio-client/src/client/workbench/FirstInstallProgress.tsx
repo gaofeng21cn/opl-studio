@@ -75,7 +75,7 @@ export function FirstInstallProgress({ snapshot, locale, operations, readError, 
     {!finished && !failed ? <p>{snapshot.source === 'bundled'
       ? (zh ? 'Full 已包含本机所需组件，正在本地安装。云端模型和账户登录仍需联网。' : 'Full includes the local components and installs them from this package. Cloud models and account sign-in need internet.')
       : (zh ? '首次使用会联网补齐本机环境和官方智能体；完成后与 Full 具有相同能力。请保持应用开启。' : 'First launch downloads the local runtime and official agents. Once ready, capabilities match Full. Keep the app open.')}</p> : null}
-    {!packages && !finished ? <DisclosureRow icon={<IconDownloadOutlineRegular size={14} />} title={zh ? '准备哪些内容' : 'What is being prepared'} open={expanded} expandable expandOnRowClick onToggle={() => setExpanded(value => !value)}><p>{zh ? '基础运行环境、本机助手 Codex、后台任务服务，以及官方智能体的必需组件。已有可用内容会由安装器检查复用。' : 'The base runtime, local Codex assistant, background task service, and required agent components. The installer reuses usable components already on this computer.'}</p></DisclosureRow> : null}
+    {!packages && !finished ? <DisclosureRow icon={<IconDownloadOutlineRegular size={14} />} title={zh ? '准备哪些内容' : 'What is being prepared'} open={expanded} expandable expandOnRowClick onToggle={() => setExpanded(value => !value)}><p>{zh ? '基础运行环境、本机智能助手、后台任务服务，以及官方智能体的必需组件。已有可用内容会由安装器检查复用。' : 'The base runtime, local assistant, background task service, and required agent components. The installer reuses usable components already on this computer.'}</p></DisclosureRow> : null}
     {packages && !finished && !failed ? <p>{zh ? '你可以继续使用应用；各智能体准备好后即可使用。' : 'You can continue using the app. Each agent becomes available when ready.'}</p> : null}
     {!finished && !failed && elapsed !== null && Number.isFinite(elapsed) ? <small>{zh ? `已用时 ${elapsed} 秒` : `Elapsed ${elapsed}s`}</small> : null}
     {packages && roots.length ? <DisclosureRow
@@ -90,7 +90,7 @@ export function FirstInstallProgress({ snapshot, locale, operations, readError, 
           : (zh ? '等待准备' : 'Waiting');
         return <li key={id}><span>{labels[id] ?? id}</span><span>{status}</span></li>;
       })}</ul>
-      <p>{zh ? '包括智能体的必需依赖和 MAC 轻量素材目录；完整大素材可在软件中心按需安装。' : 'Includes required dependencies and the lightweight MAC media catalog. Install full media from Software Center when needed.'}</p>
+      <p>{zh ? '包括智能体的必需依赖和基础媒体素材目录；完整大素材可在软件中心按需安装。' : 'Includes required dependencies and the starter media catalog. Install full media from Software Center when needed.'}</p>
     </DisclosureRow> : null}
     {active && !finished && !failed ? <div>
       <p>{labels[active.active_package_id ?? active.package_id] ?? active.active_package_id ?? active.package_id} · {readError ? (zh ? '进度待确认' : 'Progress unavailable') : packageStagePresentation(active, locale).label}</p>

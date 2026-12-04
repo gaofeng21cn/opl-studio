@@ -295,7 +295,7 @@ export function DshPreviewAdapter(props: PreviewProps): ReactNode {
         </div>
         {viewMode === "source"
           ? <pre className="opl-preview-code">{text}</pre>
-          : <iframe title={props.relativePath} sandbox="" srcDoc={text} style={{ border: 0, width: "100%", flex: 1, minHeight: 360, background: "#fff", borderRadius: 6 }} />}
+          : <iframe title={props.relativePath} sandbox="" srcDoc={text} style={{ border: 0, width: "100%", flex: 1, minHeight: 360, background: "var(--dsw-alias-bg-layer-1, transparent)", borderRadius: 6 }} />}
       </div>
     );
   }
@@ -308,5 +308,5 @@ export function DshPreviewAdapter(props: PreviewProps): ReactNode {
   if (isText) {
     return <pre className="opl-preview-code" style={{ margin: 0, overflow: "auto", flex: 1, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{text}</pre>;
   }
-  return <p role="status">{zh ? "官方 DSH 文档预览运行时尚未在当前文件面板启用；请使用系统应用打开。" : "The official DSH document preview runtime is not enabled in this file panel yet; use the system app to open this file."}</p>;
+  return <p role="status">{zh ? "当前文件暂不支持面板内预览，请使用系统应用打开。" : "Inline preview is not available for this file yet; open it in the system app."}</p>;
 }

@@ -97,15 +97,22 @@ export function DeclarativeSettingsForm({ entry, result, owner, onSaved }: {
   const formRef = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<DraftValues>(() => initialDraft(result));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [dirty, setDirty] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const lastEntryKeyRef = useRef(`${entry.contributionKey}:${entry.view?.dataRef ?? ""}`);
 
   useEffect(() => {
-    setDraft(initialDraft(result));
-    setTouched({});
-    setSubmitted(false);
-  }, [result]);
+    const currentKey = `${entry.contributionKey}:${entry.view?.dataRef ?? ""}`;
+    if (lastEntryKeyRef.current !== currentKey || !dirty) {
+      lastEntryKeyRef.current = currentKey;
+      setDraft(initialDraft(result));
+      setTouched({});
+      setDirty(false);
+      setSubmitted(false);
+    }
+  }, [dirty, entry.contributionKey, entry.view?.dataRef, result]);
 
   const submitCommand = useMemo(() => {
     if (result.submitCommandId) {
@@ -127,6 +134,7 @@ export function DeclarativeSettingsForm({ entry, result, owner, onSaved }: {
   };
 
   const updateValue = (fieldId: string, value: OplSettingsFormScalar) => {
+    setDirty(true);
     setDraft(current => ({ ...current, [fieldId]: value }));
   };
 
@@ -177,6 +185,7 @@ export function DeclarativeSettingsForm({ entry, result, owner, onSaved }: {
     try {
       const outcome = await owner.onAction(entry, submitCommand, { values: payloadValues });
       if (outcome && outcome.status === "succeeded") {
+        setDirty(false);
         setStatusMessage(
           needsRestart
             ? (zh ? "已保存，重启应用后生效。" : "Saved. Applies after restart.")

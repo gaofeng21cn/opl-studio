@@ -144,6 +144,7 @@ export const codexWorkbenchStyleSettingsActions = `  .settings-action-button {
     display: grid;
     place-items: center;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-hover);
     color: var(--opl-muted);
   }

@@ -6,7 +6,7 @@ import { SettingRow, SettingsGroup, StatusValue } from "../primitives";
 import { RuntimeActionButton } from "../actions";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
-export function StorageSettingsPage({ projection, workbenchServices, settings, onAction, actionBusyKey, serviceRevision, zh, locale, onNavigate, setSubDestination }: Pick<SettingsPageContext, "projection" | "workbenchServices" | "settings" | "onAction" | "actionBusyKey" | "serviceRevision" | "zh" | "locale" | "onNavigate" | "setSubDestination">) {
+export function StorageSettingsPage({ projection, workbenchServices, settings, onAction, actionBusyKey, serviceRevision, zh, locale, onNavigate, setSubDestination, onOpenSoftwareCenter }: Pick<SettingsPageContext, "projection" | "workbenchServices" | "settings" | "onAction" | "actionBusyKey" | "serviceRevision" | "zh" | "locale" | "onNavigate" | "setSubDestination" | "onOpenSoftwareCenter">) {
 
       const agentStore = projection?.storage.agentPackageStore;
       const webuiStore = projection?.storage.webuiDataVolume;
@@ -23,7 +23,7 @@ export function StorageSettingsPage({ projection, workbenchServices, settings, o
               </span>
             </SettingRow>
             <SettingRow label={settings.locale === "zh" ? "已用空间" : "Used space"}><span>{storageAmount(agentStore?.bytes, agentStore, locale)}</span></SettingRow>
-            {agentStore?.projectedAction?.kind === "navigate" ? <SettingRow label={settings.locale === "zh" ? "管理位置" : "Manage in"}><button type="button" onClick={() => onNavigate ? onNavigate("agents") : setSubDestination("agents")}>{settings.locale === "zh" ? "管理智能体与能力数据" : "Manage Agent and capability data"}</button></SettingRow> : null}
+            {agentStore?.projectedAction?.kind === "navigate" ? <SettingRow label={settings.locale === "zh" ? "管理位置" : "Manage in"}><button className="settings-inline-command" type="button" onClick={() => onOpenSoftwareCenter ? onOpenSoftwareCenter("applications") : onNavigate ? onNavigate("agents") : setSubDestination("agents")}>{settings.locale === "zh" ? "打开软件中心管理智能体数据" : "Manage Agent data in Software Center"}</button></SettingRow> : null}
             {agentStore?.reclaimableBytes !== undefined ? <SettingRow label={settings.locale === "zh" ? "可清理" : "Reclaimable"}><span>{storageAmount(agentStore.reclaimableBytes, agentStore, locale)}</span></SettingRow> : null}
           </SettingsGroup>
           <SettingsGroup title={settings.locale === "zh" ? "网页端数据" : "Web app data"}>

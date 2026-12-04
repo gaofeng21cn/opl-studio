@@ -92,6 +92,29 @@ export function localizePrimaryState(status: string, locale: RuntimeLocale): str
   return locale === "zh" ? "未知状态" : status.replaceAll("_", " ");
 }
 
+export function localizeExecutionState(state: string | undefined, locale: RuntimeLocale): string {
+  const key = normalizeStageStateKey(state);
+  const map: Record<string, [string, string]> = {
+    running: ["运行中", "Running"],
+    active: ["运行中", "Active"],
+    executing: ["执行中", "Executing"],
+    in_progress: ["进行中", "In progress"],
+    idle: ["空闲", "Idle"],
+    paused: ["已暂停", "Paused"],
+    stopped: ["已停止", "Stopped"],
+    completed: ["已完成", "Completed"],
+    delivered: ["已交付", "Delivered"],
+    failed: ["执行异常", "Failed"],
+    error: ["执行异常", "Error"],
+    blocked: ["受阻", "Blocked"],
+    awaiting_user_decision: ["等待你决定", "Waiting for your decision"],
+    unknown: ["待确认", "Unknown"]
+  };
+  const pair = map[key];
+  if (pair) return locale === "zh" ? pair[0] : pair[1];
+  return state ? state.replaceAll("_", " ") : "-";
+}
+
 export function localizeStageState(state: string, locale: RuntimeLocale): string {
   const key = normalizeStageStateKey(state);
   const map: Record<string, [string, string]> = {

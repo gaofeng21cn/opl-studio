@@ -198,7 +198,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     return () => { mounted = false; };
   }, [dshBridge, kind, props.selectedTab, props.dshCatalogRevision]);
 
-  async function runDshPluginAction(pluginId: string, operation: DshPluginManageRequest["operation"], packageName?: string) {
+  async function runDshPluginAction(pluginId: string, operation: DshPluginManageRequest["operation"], packageName?: string): Promise<boolean> {
     setDshBusyId(pluginId);
     setDshError("");
     try {
@@ -219,8 +219,10 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         props.onDshPluginActivityChange?.(nextCatalog);
         if (nextCatalog.restartRequired) props.onDshRestartRequired?.();
       }
+      return true;
     } catch (error) {
       setDshError(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       setDshBusyId(null);
     }
@@ -533,12 +535,21 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       {scope !== "components" ? <select aria-label={isZh ? "按类型筛选" : "Filter by type"} value={typeFilter} onChange={event => setTypeFilter(event.currentTarget.value)}><option value="all">{isZh ? "全部类型" : "All types"}</option>{visibleSoftwareTypes.map(category => <option key={category} value={category}>{intentCategoryLabel(category, locale)}</option>)}{scope === "external" ? <option value="skill">{isZh ? "独立技能" : "Independent Skills"}</option> : null}</select> : null}
       <select aria-label={isZh ? "按状态筛选" : "Filter by status"} value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value)}><option value="all">{isZh ? "全部状态" : "All statuses"}</option>{(["installed", "update_available", "not_installed", "attention", "unknown"] as const).map(state => <option key={state} value={state}>{catalogStateLabel(state, locale)}</option>)}</select>
     </div>
-    {scope === "external" ? <div className="opl-catalog-external-status"><span>{props.capabilityStatus === "loading" ? (isZh ? "正在读取独立技能…" : "Reading independent Skills…") : props.capabilityStatus === "error" ? (props.capabilityError || (isZh ? "读取失败，请重试。" : "Could not load external extensions. Try again.")) : props.capabilityStatus === "ready" ? (isZh ? `已读取 ${softwareItems.length} 项第三方扩展与软件 · ${looseSkills.length} 项独立技能` : `${softwareItems.length} third-party items · ${looseSkills.length} independent Skills`) : (isZh ? "按需安装或检查第三方扩展。" : "Install or inspect third-party extensions on demand.")}</span>{props.onRefreshCapabilities ? <Button size="sm" variant="outline" disabled={props.capabilityStatus === "loading"} onClick={props.onRefreshCapabilities}>{isZh ? "刷新列表" : "Refresh"}</Button> : null}{openNpmPluginSupported ? <Button size="sm" variant="outline" data-testid="opl-open-dsh-install-trigger" disabled={busy || dshBusyId !== null} onClick={() => setOpenPluginModalOpen(true)}>{isZh ? "按包名安装插件…" : "Install plugin by name…"}</Button> : null}<Button size="sm" variant="outline" disabled={busy} onClick={() => setInstallOpen(true)}>{isZh ? "从清单导入" : "Import manifest"}</Button></div> : null}
+    {scope === "external" ? <div className="opl-catalog-external-status"><span>{props.capabilityStatus === "loading" ? (isZh ? "正在读取独立技能…" : "Reading independent Skills…") : props.capabilityStatus === "error" ? (props.capabilityError || (isZh ? "读取失败，请重试。" : "Could not load external extensions. Try again.")) : props.capabilityStatus === "ready" ? (isZh ? `已读取 ${softwareItems.length} 项第三方扩展与软件 · ${looseSkills.length} 项独立技能` : `${softwareItems.length} third-party items · ${looseSkills.length} independent Skills`) : (isZh ? "按需安装或检查第三方扩展。" : "Install or inspect third-party extensions on demand.")}</span>{props.onRefreshCapabilities ? <Button size="sm" variant="outline" disabled={props.capabilityStatus === "loading"} onClick={props.onRefreshCapabilities}>{isZh ? "刷新列表" : "Refresh"}</Button> : null}{openNpmPluginSupported ? <Button size="sm" variant="outline" data-testid="opl-open-dsh-install-trigger" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension by name…"}</Button> : null}<Button size="sm" variant="outline" disabled={busy} onClick={() => setInstallOpen(true)}>{isZh ? "从清单导入" : "Import manifest"}</Button></div> : null}
   </search>;
+  const submitOpenNpmInstall = async () => {
+    const pkg = openPluginPackageName.trim();
+    if (!pkg || !openNpmPluginSupported || busy || dshBusyId !== null) return;
+    const ok = await runDshPluginAction(pkg, "install", pkg);
+    if (ok) {
+      setOpenPluginModalOpen(false);
+      setOpenPluginPackageName("");
+    }
+  };
   return <div className="opl-dsh-plugin-manager opl-software-center" data-testid="opl-settings-agent-catalog" data-catalog-scope={scope}>
     <PluginManagerOwnerPage t={translate} title={props.pageTitle ?? (isZh ? "软件目录" : "Software catalog")} intro={props.pageIntro ?? (isZh ? "按需安装、组合与更新软件和插件" : "Install, compose, and update software and plugins")} installedLabel={isZh ? "软件" : "Software"} groups={visibleGroups} tabs={props.contributedTabs} selectedTab={props.selectedTab} onTabChange={props.onTabChange} onRefresh={props.onRefresh}
       useStore={useStore} actions={navigation.actions} createHeaderRef={typeof ResizeObserver === "undefined" ? () => noop : createPluginHeaderRef} headerStatus={<>{props.headerStatus}{(props.selectedTab ?? "installed") === "installed" ? filters : null}</>}
-      toolbar={<>{openNpmPluginSupported ? <Button variant="outline" size="sm" data-testid="opl-toolbar-open-dsh-install" disabled={busy || dshBusyId !== null} onClick={() => setOpenPluginModalOpen(true)}>{isZh ? "安装扩展包…" : "Install extension…"}</Button> : null}{props.onTabChange ? <Button variant="outline" size="sm" onClick={() => props.onTabChange?.("sources")}>{isZh ? "管理软件源" : "Manage sources"}</Button> : null}{model.officialProfileRestore ? <details className="opl-catalog-more"><summary>{isZh ? "更多" : "More"}</summary><div className="opl-catalog-more-menu"><Button variant="outline" size="sm" data-testid="settings-agents-restore-official-profile" disabled={busy} onClick={() => onAction({ key: "official-profile:restore", actionId: model.officialProfileRestore!.id, label: isZh ? "恢复官方组合" : "Restore official combination", payload: { intent: "explicit_restore" }, confirmationRequired: true, dryRunSupported: model.officialProfileRestore!.dryRunSupported })}>{isZh ? "恢复官方组合" : "Restore official combination"}</Button></div></details> : null}</>} empty={<p>{props.stateStatus === "loading" ? (isZh ? "正在读取软件目录…" : "Reading the software catalog…") : (isZh ? scope === "components" ? "当前没有单独列出的运行组件。" : "没有符合条件的软件。请调整筛选或刷新目录。" : scope === "components" ? "No runtime components are listed separately." : "No matching software. Adjust filters or refresh the catalog.")}</p>} />
+      toolbar={<>{openNpmPluginSupported && scope !== "external" ? <Button variant="outline" size="sm" data-testid="opl-toolbar-open-dsh-install" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension…"}</Button> : null}{props.onTabChange ? <Button variant="outline" size="sm" onClick={() => props.onTabChange?.("sources")}>{isZh ? "管理软件源" : "Manage sources"}</Button> : null}{model.officialProfileRestore ? <details className="opl-catalog-more"><summary>{isZh ? "更多" : "More"}</summary><div className="opl-catalog-more-menu"><Button variant="outline" size="sm" data-testid="settings-agents-restore-official-profile" disabled={busy} onClick={() => onAction({ key: "official-profile:restore", actionId: model.officialProfileRestore!.id, label: isZh ? "恢复官方组合" : "Restore official combination", payload: { intent: "explicit_restore" }, confirmationRequired: true, dryRunSupported: model.officialProfileRestore!.dryRunSupported })}>{isZh ? "恢复官方组合" : "Restore official combination"}</Button></div></details> : null}</>} empty={<p>{props.stateStatus === "loading" ? (isZh ? "正在读取软件目录…" : "Reading the software catalog…") : (isZh ? scope === "components" ? "当前没有单独列出的运行组件。" : "没有符合条件的软件。请调整筛选或刷新目录。" : scope === "components" ? "No runtime components are listed separately." : "No matching software. Adjust filters or refresh the catalog.")}</p>} />
     {dshPendingConfirm ? <Modal open onClose={() => setDshPendingConfirm(null)} closeLabel={isZh ? "关闭" : "Close"} title={
       dshPendingConfirm.operation === "install"
         ? (isZh ? `确认安装 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm install ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)
@@ -547,8 +558,8 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           : (isZh ? `确认卸载 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm uninstall ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)
     } description={
       dshPendingConfirm.entry.requiresRestartOnMutate
-        ? (isZh ? "操作完成后需要重启 OPL App 生效，期间禁用第三方安装生命周期脚本（--ignore-scripts）。" : "Takes effect after restarting OPL App; package lifecycle scripts are disabled (--ignore-scripts).")
-        : (isZh ? "操作由 OPL App 校验并写入插件配置目录，失败时可回退。" : "Verified and staged by OPL App with automatic boot fallback on startup issues.")
+        ? (isZh ? "操作完成后需要重启 OPL App 生效，安装期间不执行第三方脚本。" : "Takes effect after restarting OPL App; package lifecycle scripts are disabled.")
+        : (isZh ? "操作由 OPL App 校验并写入插件配置目录，失败时自动回退。" : "Verified and staged by OPL App with automatic boot fallback on startup issues.")
     } footer={<><Button variant="outline" onClick={() => setDshPendingConfirm(null)}>{isZh ? "取消" : "Cancel"}</Button><Button variant="primary" data-testid="opl-dsh-confirm-submit" disabled={dshBusyId !== null} onClick={() => {
       const pending = dshPendingConfirm;
       setDshPendingConfirm(null);
@@ -563,16 +574,11 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         {dshPendingConfirm.entry.permissionsI18n[locale].length ? <><h4>{isZh ? "所需权限与运行说明" : "Permissions & runtime notes"}</h4><ul>{dshPendingConfirm.entry.permissionsI18n[locale].map(line => <li key={line}>{line}</li>)}</ul></> : null}
       </div>
     </Modal> : null}
-    {openPluginModalOpen ? <Modal open onClose={() => setOpenPluginModalOpen(false)} closeLabel={isZh ? "关闭" : "Close"} title={isZh ? "安装 npm DSH 扩展包" : "Install npm DSH plugin"} description={isZh ? "输入公开 npm 包名（例如 @scope/dsh-plugin 或 community-dsh-plugin）。安装过程将校验 DSH 兼容声明与 Node 版本，并禁用脚本执行（--ignore-scripts）。" : "Enter a public npm package name. OPL validates its DSH manifest and engine compatibility and installs with --ignore-scripts."} footer={<><Button variant="outline" onClick={() => setOpenPluginModalOpen(false)}>{isZh ? "取消" : "Cancel"}</Button><Button variant="primary" data-testid="opl-open-dsh-install-submit" disabled={!openPluginPackageName.trim() || !openNpmPluginSupported || busy || dshBusyId !== null} onClick={() => {
-      const pkg = openPluginPackageName.trim();
-      setOpenPluginModalOpen(false);
-      setOpenPluginPackageName("");
-      void runDshPluginAction(pkg, "install", pkg);
-    }}>{isZh ? "校验并安装" : "Verify & install"}</Button></>}>
-      <div data-testid="opl-open-dsh-install-modal">
-        <Input aria-label={isZh ? "npm 包名" : "npm package name"} placeholder="@scope/dsh-plugin" value={openPluginPackageName} onChange={event => setOpenPluginPackageName(event.target.value)} />
+    {openPluginModalOpen ? <Modal open onClose={() => { if (!dshBusyId) { setOpenPluginModalOpen(false); setDshError(""); } }} closeLabel={isZh ? "关闭" : "Close"} title={isZh ? "按包名安装 npm 扩展" : "Install npm extension"} description={isZh ? "输入公开 npm 包名（例如 @scope/extension-pkg）。安装过程会自动校验兼容性与运行环境，并禁用第三方安装脚本。" : "Enter a public npm package name. OPL validates compatibility and installs safely with lifecycle scripts disabled."} footer={<><Button variant="outline" disabled={dshBusyId !== null} onClick={() => { setOpenPluginModalOpen(false); setDshError(""); }}>{isZh ? "取消" : "Cancel"}</Button><Button variant="primary" data-testid="opl-open-dsh-install-submit" disabled={!openPluginPackageName.trim() || !openNpmPluginSupported || busy || dshBusyId !== null} onClick={() => { void submitOpenNpmInstall(); }}>{dshBusyId !== null ? (isZh ? "正在校验并安装…" : "Verifying & installing…") : (isZh ? "校验并安装" : "Verify & install")}</Button></>}>
+      <form data-testid="opl-open-dsh-install-modal" onSubmit={event => { event.preventDefault(); void submitOpenNpmInstall(); }}>
+        <Input aria-label={isZh ? "npm 包名" : "npm package name"} disabled={dshBusyId !== null} placeholder="@scope/extension-pkg" value={openPluginPackageName} onChange={event => { setOpenPluginPackageName(event.target.value); if (dshError) setDshError(""); }} />
         {dshError ? <p role="alert">{dshError}</p> : null}
-      </div>
+      </form>
     </Modal> : null}
     {installOpen ? <Modal open onClose={() => setInstallOpen(false)} title={isZh ? "添加软件" : "Add software"} closeLabel={isZh ? "关闭" : "Close"} description={isZh ? "提供软件清单，由软件包负责人检查后安装。" : "Provide a software manifest for its Package owner to verify and install."} footer={<><Button variant="outline" onClick={() => setInstallOpen(false)}>{isZh ? "取消" : "Cancel"}</Button><Button variant="primary" disabled={!manifestEnabled || !manifestUrl.trim() || busy} onClick={() => { if (props.manifestInstallAction) onAction({ key: "package:manifest-install", actionId: props.manifestInstallAction.actionId, label: isZh ? "从清单添加软件" : "Add software from manifest", payload: { manifest_url: manifestUrl.trim(), trust_tier: trustTier }, confirmationRequired: true, dryRunSupported: props.manifestInstallAction.dryRunSupported }); setInstallOpen(false); }}>{isZh ? "检查并安装" : "Check and install"}</Button></>}><Input aria-label={isZh ? "清单地址" : "Manifest URL"} value={manifestUrl} onChange={event => setManifestUrl(event.target.value)} /><SegmentedTabs size="sm" label={isZh ? "清单信任级别" : "Manifest trust"} value={trustTier} onChange={setTrustTier} items={[{ value: "third_party_unverified", label: isZh ? "尚未验证" : "Unverified", id: "opl-manifest-unverified", panelId: "opl-manifest-trust" }, { value: "third_party_verified", label: isZh ? "已验证" : "Verified", id: "opl-manifest-verified", panelId: "opl-manifest-trust" }]} />{!manifestEnabled ? <p>{isZh ? "当前 App 尚未提供清单安装通道。" : "Manifest installation is unavailable."}</p> : null}</Modal> : null}
   </div>;

@@ -83,7 +83,7 @@ export const codexWorkbenchStyleConversation = `  .conversation {
   .empty-starters button {
     min-height: 32px;
     padding: 0 11px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-muted);
@@ -260,7 +260,7 @@ export const codexWorkbenchStyleConversation = `  .conversation {
     gap: 0;
     overflow: hidden;
     margin: 14px 0;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
   }
@@ -270,7 +270,7 @@ export const codexWorkbenchStyleConversation = `  .conversation {
     display: flex;
     align-items: center;
     padding: 0 10px;
-    border-bottom: 1px solid var(--opl-border-light);
+    border-bottom: 0.5px solid var(--opl-border-light);
     background: color-mix(in srgb, var(--opl-sidebar) 72%, var(--opl-canvas));
     color: var(--opl-muted);
     font-size: var(--opl-text-xs);
@@ -333,7 +333,7 @@ export const codexWorkbenchStyleConversation = `  .conversation {
 
   .message.assistant .message-frame :where(th, td) {
     padding: 7px 8px;
-    border-bottom: 1px solid var(--opl-border);
+    border-bottom: 0.5px solid var(--opl-border);
     text-align: left;
     vertical-align: top;
   }
@@ -361,6 +361,7 @@ export const codexWorkbenchStyleConversation = `  .conversation {
     width: 5px;
     height: 5px;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--opl-faint);
   }
 

@@ -13,10 +13,10 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     display: none;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--dsw-alias-border-l2);
     border-radius: var(--dsw-radius-md);
-    background: rgba(255, 255, 255, 0.98);
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.10);
+    background: var(--dsw-alias-bg-layer-2);
+    box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3));
   }
 
   .context-inspector.open {
@@ -237,7 +237,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
   .action-receipt-summary {
     min-width: 0;
     padding: 10px;
-    border: 1px solid var(--opl-border) !important;
+    border: 0.5px solid var(--opl-border) !important;
     border-radius: var(--dsw-radius-md) !important;
     background: var(--opl-canvas) !important;
   }
@@ -269,7 +269,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
   .package-action-row button {
     min-height: 29px;
     padding: 0 8px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-text);
@@ -289,7 +289,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     display: flex;
     gap: 14px;
     margin-bottom: 12px;
-    border-bottom: 1px solid var(--opl-border);
+    border-bottom: 0.5px solid var(--opl-border);
   }
 
   .artifact-preview-tabs [role="tab"] {
@@ -401,7 +401,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
   .starter-field select {
     width: 100%;
     padding: 7px 8px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
   }
@@ -422,6 +422,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     padding: 0 8px;
     border: 0;
     border-radius: 999px;
+    corner-shape: round;
     background: var(--dsw-alias-bg-layer-2);
     color: var(--dsw-alias-label-secondary);
     font-size: var(--dsw-font-xxs-12-font-size);
@@ -432,7 +433,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
   .runtime-domain-view-entries {
     grid-column: 1 / -1;
     padding-top: 12px;
-    border-top: 1px solid var(--opl-border);
+    border-top: 0.5px solid var(--opl-border);
   }
 
   .runtime-domain-view-entries > h4 {
@@ -455,7 +456,7 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     align-items: center;
     gap: 7px;
     padding: 0 10px;
-    border: 1px solid var(--opl-border);
+    border: 0.5px solid var(--opl-border);
     border-radius: var(--dsw-radius-sm);
     background: var(--opl-canvas);
     color: var(--opl-text);
