@@ -15,10 +15,13 @@ intersected with module permission, device capability, live lease, trusted
 source and canonical owner admission, may expose selected tools. The next
 request does not inherit them.
 
-The current implementation keeps these connectors disabled because Codex's
-public turn start/steer contract has no verified request-scoped dynamic tool
-input. A global DSH registration or prompt keyword would pollute unrelated
-conversations and is not an acceptable fallback.
+The current implementation never registers global mobile tools on desktop turns
+(Codex's public turn start/steer contract has no verified request-scoped dynamic
+tool input, and global registration or prompt keywords would pollute unrelated
+conversations). Instead, optional phone capabilities use the explicit one-shot
+foreground context path on iOS: when the user explicitly selects a capability
+for a message, OPL Link gathers a bounded result on the phone, attaches it to
+that single outgoing message, and clears the selection immediately after send.
 
 App owns the [companion wire contract](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/contracts/app-remote-companion-wire.json)
 and [internet connection contract](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/contracts/app-remote-companion-internet.json).
