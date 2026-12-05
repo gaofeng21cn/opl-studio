@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-agy-native",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Native Antigravity (AGY) CLI integration and Gemini model runtime for the OPL DSH application host.",
   "type": "module",
   "main": "./lib/index.mjs",

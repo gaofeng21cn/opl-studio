@@ -37,12 +37,41 @@ function readJsonSafe(filePath) {
   }
 }
 
+export function resolveOplCoreStateDir(stateDir, env = process.env) {
+  const explicit = stateDir?.trim() || env.OPL_STATE_DIR?.trim();
+  if (explicit) return path.resolve(explicit);
+  if (env.OPL_DATA_DIR?.trim()) {
+    return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
+  }
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "OPL", "state");
+  }
+  if (process.platform === "win32") {
+    const appData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return path.join(appData, "OPL", "state");
+  }
+  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return path.join(xdgState, "opl");
+}
+
 export function resolveEffectiveStateDir(stateDir, env = process.env) {
   const explicit = stateDir?.trim() || env.OPL_STATE_DIR?.trim();
   if (explicit) return path.resolve(explicit);
-  if (env.OPL_DATA_DIR?.trim()) return path.resolve(env.OPL_DATA_DIR.trim());
+  if (env.OPL_DATA_DIR?.trim()) {
+    const dataRoot = path.resolve(env.OPL_DATA_DIR.trim());
+    const nestedState = path.join(dataRoot, "opl", "state");
+    return fs.existsSync(nestedState) || !fs.existsSync(path.join(dataRoot, "carriers"))
+      ? nestedState
+      : dataRoot;
+  }
   const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
-  return path.join(home, ".opl");
+  const coreState = resolveOplCoreStateDir(undefined, env);
+  const legacyOpl = path.join(home, ".opl");
+  if (fs.existsSync(path.join(coreState, "carriers")) || (!fs.existsSync(path.join(legacyOpl, "carriers")) && fs.existsSync(coreState))) {
+    return coreState;
+  }
+  return legacyOpl;
 }
 
 function collectCarrierMarketplaceOverlay(carrierRoot) {
@@ -103,33 +132,42 @@ function collectCarrierMarketplaceOverlay(carrierRoot) {
 
 export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.env } = {}) {
   const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
-  const agyCarrierRoot = env.OPL_AGY_MARKETPLACE_DIR?.trim()
-    ? path.resolve(env.OPL_AGY_MARKETPLACE_DIR.trim())
-    : path.join(effectiveStateDir, "carriers", "agy-plugins");
-  const codexMarketplaceRoot = env.OPL_CODEX_MARKETPLACE_DIR?.trim()
-    ? path.resolve(env.OPL_CODEX_MARKETPLACE_DIR.trim())
-    : path.join(effectiveStateDir, "carriers", "codex-marketplace");
+  const coreStateDir = resolveOplCoreStateDir(stateDir, env);
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  const legacyOplDir = path.join(home, ".opl");
+  const candidateStateDirs = [...new Set([
+    effectiveStateDir,
+    ...(stateDir?.trim() || env.OPL_STATE_DIR?.trim() ? [] : [coreStateDir, legacyOplDir])
+  ])];
 
-  const agyOverlay = collectCarrierMarketplaceOverlay(agyCarrierRoot);
-  const codexOverlay = collectCarrierMarketplaceOverlay(codexMarketplaceRoot);
+  const agyRoots = env.OPL_AGY_MARKETPLACE_DIR?.trim()
+    ? [path.resolve(env.OPL_AGY_MARKETPLACE_DIR.trim())]
+    : candidateStateDirs.map((dir) => path.join(dir, "carriers", "agy-plugins"));
+  const codexRoots = env.OPL_CODEX_MARKETPLACE_DIR?.trim()
+    ? [path.resolve(env.OPL_CODEX_MARKETPLACE_DIR.trim())]
+    : candidateStateDirs.map((dir) => path.join(dir, "carriers", "codex-marketplace"));
+
+  const agyOverlays = agyRoots.map((root) => collectCarrierMarketplaceOverlay(root));
+  const codexOverlays = codexRoots.map((root) => collectCarrierMarketplaceOverlay(root));
 
   const seenSkillDirs = new Set();
   const skillDirs = [];
-  for (const dir of [...agyOverlay.skillDirs, ...codexOverlay.skillDirs]) {
+  for (const dir of [...agyOverlays.flatMap((o) => o.skillDirs), ...codexOverlays.flatMap((o) => o.skillDirs)]) {
     if (!seenSkillDirs.has(dir)) {
       seenSkillDirs.add(dir);
       skillDirs.push(dir);
     }
   }
 
-  const mcpServers = {
-    ...codexOverlay.mcpServers,
-    ...agyOverlay.mcpServers
-  };
+  const mcpServers = Object.assign(
+    {},
+    ...codexOverlays.map((o) => o.mcpServers),
+    ...agyOverlays.map((o) => o.mcpServers)
+  );
 
   const seenPlugins = new Set();
   const plugins = [];
-  for (const p of [...agyOverlay.plugins, ...codexOverlay.plugins]) {
+  for (const p of [...agyOverlays.flatMap((o) => o.plugins), ...codexOverlays.flatMap((o) => o.plugins)]) {
     if (!seenPlugins.has(p.name)) {
       seenPlugins.add(p.name);
       plugins.push(p);
@@ -138,7 +176,7 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
 
   const seenSkills = new Set();
   const skills = [];
-  for (const s of [...agyOverlay.skills, ...codexOverlay.skills]) {
+  for (const s of [...agyOverlays.flatMap((o) => o.skills), ...codexOverlays.flatMap((o) => o.skills)]) {
     const key = `${s.pluginName}:${s.name}`;
     if (!seenSkills.has(key)) {
       seenSkills.add(key);
