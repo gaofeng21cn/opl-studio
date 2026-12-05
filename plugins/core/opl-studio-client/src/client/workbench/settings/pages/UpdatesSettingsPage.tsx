@@ -10,7 +10,8 @@ import { formatUpdateChannel, ManagedUpdateGroup } from "../maintenance";
 import type { SettingsActionRequest, SettingsHostActionIntent } from "../../settingsActions";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
-export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, catalogOrigin, onManageSources, onInspectSoftware, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
+export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, onSettingChange, catalogOrigin, onManageSources, onInspectSoftware, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
+  onSettingChange?: SettingsPageContext["onSettingChange"];
   catalogOrigin?: "opl" | "all";
   onManageSources?: () => void;
   onInspectSoftware?: (packageId: string) => void;
@@ -46,7 +47,8 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
       const component = (componentId: "opl_app" | "opl_base" | "opl_packages") => (
         actionViewModel.managedUpdates.find((item) => item.componentId === componentId)
       );
-      const updateChannel = managedUpdate?.channel ?? projection?.localEnvironment.releaseChannel ?? projection?.statusSummary.releaseChannel;
+      const selectedTrack = settings.updateChannel ?? "stable";
+      const updateChannel = selectedTrack === "canary" ? "canary" : (managedUpdate?.channel ?? projection?.localEnvironment.releaseChannel ?? projection?.statusSummary.releaseChannel ?? "stable");
       const packageComponent = component("opl_packages")?.component;
       const packageStates = packageComponent?.packageStates ?? [];
       const packageAttentionCount = packageStates.filter((item) => ["update_available", "staged", "needs_restart", "needs_reload", "failed_with_repair", "skipped_manual_required"].includes(item.state.toLowerCase())).length;
@@ -202,6 +204,25 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
             <span>{softwareCenterMode ? (zh ? "四轨独立在线更新：智能体能力包、界面与宿主插件、OPL 底座按需热更新，桌面壳层仅在内核变更时差分升级。" : "Four-lane online updates: capability packages, UI & host plugins, and OPL Base update in place; the desktop shell upgrades differentially only when core inputs change.") : (zh ? "检查应用、后台服务与智能体能力的更新状态" : "Check update status for the app, background services, and agent capabilities")}</span>
             {!softwareCenterMode ? <span>{zh ? nativeAppUpdate?.buildKind === "local-development" ? "本地开发版：应用本身不接收公开更新，软件包与扩展按各自策略维护。" : `更新通道：${formatUpdateChannel(updateChannel, settings.locale)}。软件包与扩展按各自策略更新。` : nativeAppUpdate?.buildKind === "local-development" ? "Local development build: public app updates are disabled; packages and extensions follow their own policies." : `Channel: ${formatUpdateChannel(updateChannel, settings.locale)}. Packages and extensions follow their own update policies.`}</span> : null}
             <span>{zh ? `状态刷新于 ${formatDate(model.stateGeneratedAt, settings.locale)}` : `Status refreshed ${formatDate(model.stateGeneratedAt, settings.locale)}`}</span>
+            {onSettingChange ? (
+              <div className="opl-update-channel-switcher" data-testid="opl-update-channel-switcher" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span>{zh ? "更新流通道：" : "Update track:"}</span>
+                {(["stable", "canary"] as const).map((track) => (
+                  <button
+                    key={track}
+                    type="button"
+                    className={selectedTrack === track ? "settings-action-button primary" : "settings-action-button"}
+                    aria-pressed={selectedTrack === track}
+                    onClick={() => {
+                      onSettingChange("updateChannel", track);
+                      onRefresh?.();
+                    }}
+                  >
+                    {track === "stable" ? (zh ? "稳定版 Stable" : "Stable") : (zh ? "先行版 Canary" : "Canary")}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {softwareCenterMode && totalAutoUpdatable > 0 ? <button type="button" className="settings-action-button primary" data-testid="opl-update-all" disabled={updatingAll || checkingAll || actionBusyKey !== null} onClick={() => void updateAll()}>{updatingAll ? (zh ? "正在更新…" : "Updating…") : (zh ? "更新全部" : "Update all")}</button> : null}
             {softwareCenterMode ? <button type="button" className="settings-action-button" data-testid="opl-check-all-updates" disabled={checkingAll || updatingAll || actionBusyKey !== null} onClick={() => void checkAllUpdates()}><RefreshCw size={13} aria-hidden="true" />{checkingAll ? (zh ? "检查中…" : "Checking…") : (zh ? "检查全部更新" : "Check all updates")}</button> : null}
             {softwareCenterMode && updateAllNotice ? <span className="settings-action-feedback" data-tone={updateAllNotice.tone} role="status">{updateAllNotice.message}</span> : null}

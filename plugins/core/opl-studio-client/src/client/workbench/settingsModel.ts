@@ -28,6 +28,7 @@ export type SettingKey =
   | "agentPermissions"
   | "defaultWorkspace"
   | "runtimeProfile"
+  | "updateChannel"
   | "confirmBeforeExecute"
   | "notificationEnabled"
   | "artifactPreviewMode"
@@ -47,6 +48,7 @@ export type WorkbenchSettings = {
   agentPermissions: ":danger-full-access" | ":workspace" | ":read-only";
   defaultWorkspace: "opl_app";
   runtimeProfile: "fast" | "full";
+  updateChannel: "stable" | "canary";
   confirmBeforeExecute: boolean;
   notificationEnabled: boolean;
   artifactPreviewMode: "rich_refs_only";
@@ -73,7 +75,7 @@ export const settingsSections: SettingsSection[] = [
   { id: "connections_deployment", title: "Libraries & Connections", keys: [] },
   { id: "workspace", title: "Workspace", keys: ["defaultWorkspace"] },
   { id: "agents_capabilities", title: "Capabilities & Instructions", keys: [] },
-  { id: "runtime_maintenance", title: "Runtime & Maintenance", keys: ["runtimeProfile", "developerDetails"] },
+  { id: "runtime_maintenance", title: "Runtime & Maintenance", keys: ["runtimeProfile", "updateChannel", "developerDetails"] },
   { id: "preferences", title: "Preferences", keys: ["locale", "theme", "fontSize", "notificationEnabled", "voiceInput"] }
 ];
 
@@ -85,6 +87,7 @@ export const settingsDefaults: WorkbenchSettings = {
   agentPermissions: ":danger-full-access",
   defaultWorkspace: "opl_app",
   runtimeProfile: "fast",
+  updateChannel: "stable",
   confirmBeforeExecute: true,
   notificationEnabled: true,
   artifactPreviewMode: "rich_refs_only",
@@ -105,6 +108,7 @@ const allowedSettingsValues = {
   agentPermissions: [":danger-full-access", ":workspace", ":read-only"],
   defaultWorkspace: ["opl_app"],
   runtimeProfile: ["fast", "full"],
+  updateChannel: ["stable", "canary"],
   confirmBeforeExecute: [true, false],
   notificationEnabled: [true, false],
   artifactPreviewMode: ["rich_refs_only"],
@@ -210,4 +214,28 @@ export function writeAdditionalConversationInstructions(
   }
   storage?.setItem(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY, normalized);
   return normalized;
+}
+
+export type UpdateChannelSetting = WorkbenchSettings["updateChannel"];
+
+export interface ChannelManifestCompatibilityResult {
+  compatible: boolean;
+  reason?: "invalid_schema" | "shell_upgrade_required";
+  requiredShellAbi?: number;
+}
+
+export function evaluateChannelManifestCompatibility(
+  manifest: { schema?: unknown; min_shell_abi?: unknown } | null | undefined,
+  localShellAbi: number
+): ChannelManifestCompatibilityResult {
+  if (!manifest || manifest.schema !== "opl_channel_manifest.v1") {
+    return { compatible: false, reason: "invalid_schema" };
+  }
+  const required = typeof manifest.min_shell_abi === "number" && Number.isFinite(manifest.min_shell_abi)
+    ? manifest.min_shell_abi
+    : 0;
+  if (localShellAbi < required) {
+    return { compatible: false, reason: "shell_upgrade_required", requiredShellAbi: required };
+  }
+  return { compatible: true };
 }
