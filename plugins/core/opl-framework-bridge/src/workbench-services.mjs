@@ -27,11 +27,33 @@ function resolveCodexHome(env) {
   return path.join(resolveHomeDir(env), ".codex");
 }
 
+function resolveDefaultOplStateDir(env) {
+  if (env.OPL_DATA_DIR?.trim()) {
+    return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
+  }
+  const home = resolveHomeDir(env);
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "OPL", "state");
+  }
+  if (process.platform === "win32") {
+    const appData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return path.join(appData, "OPL", "state");
+  }
+  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return path.join(xdgState, "opl");
+}
+
 function resolveWorkbenchStateFile(env) {
-  const root = env.OPL_STUDIO_DATA_ROOT
-    || env.OPL_STATE_DIR
-    || path.join(resolveHomeDir(env), ".opl", "state");
-  return path.join(path.resolve(root), "workbench-schedule-history.json");
+  const explicit = env.OPL_STUDIO_DATA_ROOT || env.OPL_STATE_DIR;
+  if (explicit) {
+    return path.join(path.resolve(explicit), "workbench-schedule-history.json");
+  }
+  const canonical = path.join(resolveDefaultOplStateDir(env), "workbench-schedule-history.json");
+  const legacy = path.join(resolveHomeDir(env), ".opl", "state", "workbench-schedule-history.json");
+  if (!fs.existsSync(canonical) && fs.existsSync(legacy)) {
+    return legacy;
+  }
+  return canonical;
 }
 
 function readJsonSafe(filePath, fallback) {
@@ -296,13 +318,34 @@ function isSafeRelativePath(rel) {
   return !normalized.startsWith("../") && normalized !== ".." && normalized !== ".";
 }
 
+function canonicalizeWithNearestAncestor(targetPath) {
+  const absolute = path.resolve(targetPath);
+  const missing = [];
+  let cursor = absolute;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) return null;
+    missing.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  try {
+    const real = fs.realpathSync(cursor);
+    return path.join(real, ...missing);
+  } catch {
+    return null;
+  }
+}
+
 function resolveInsideRoot(rootDir, rel) {
   if (!isSafeRelativePath(rel)) return null;
-  const root = path.resolve(rootDir);
-  const resolved = path.resolve(root, ...rel.split("/"));
-  const relative = path.relative(root, resolved);
+  const realRoot = canonicalizeWithNearestAncestor(rootDir);
+  if (!realRoot) return null;
+  const candidate = path.resolve(realRoot, ...rel.split("/"));
+  const canonical = canonicalizeWithNearestAncestor(candidate);
+  if (!canonical) return null;
+  const relative = path.relative(realRoot, canonical);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return null;
-  return resolved;
+  return canonical;
 }
 
 export function createWorkbenchServicesAdapter({ client, env = process.env, defaultCwd } = {}) {
@@ -327,9 +370,13 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
   }
 
   async function ensureWorkspaceForCwd(rawCwd) {
-    const cwd = typeof rawCwd === "string" && rawCwd.trim()
+    const hasExplicitCwd = typeof rawCwd === "string" && Boolean(rawCwd.trim());
+    const cwd = hasExplicitCwd
       ? path.resolve(rawCwd.trim())
       : path.resolve(defaultCwd || resolveHomeDir(env));
+    if (hasExplicitCwd && (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) {
+      throw errReq(`Selected working directory does not exist: ${cwd}`, "invalid_cwd");
+    }
     const listed = await client.call("workspace.list", {});
     const workspaces = Array.isArray(listed?.workspaces) ? listed.workspaces : [];
     const matched = workspaces.find((ws) => typeof ws?.root_path === "string" && path.resolve(ws.root_path) === cwd);
@@ -379,8 +426,7 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
       const enabled = row.enabled === 1 || row.enabled === true;
       const explicitPaused = payload.paused === true;
       const onceCompleted = schedule.kind === "once" && Boolean(
-        (row.last_run_at && Date.parse(row.last_run_at) >= Date.parse(schedule.at))
-        || Date.parse(schedule.at) <= nowMs
+        row.last_run_at && Date.parse(row.last_run_at) >= Date.parse(schedule.at)
       );
       if (schedule.kind === "once" && onceCompleted && enabled && !explicitPaused) {
         void client.call("runway.schedule.toggle", { schedule_id: row.schedule_id, enabled: false }).catch(() => {});
@@ -807,11 +853,18 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
         const prompt = typeof payload.prompt === "string" && payload.prompt.trim()
           ? payload.prompt.trim()
           : String(payload.goal_prompt ?? existing.cron_expr);
+        const permissions = payload.permissions === ":workspace" ? ":workspace" : ":read-only";
+        const timeoutMinutes = Number.isSafeInteger(payload.timeoutMinutes) && payload.timeoutMinutes >= 1 ? payload.timeoutMinutes : 30;
         const created = await client.call("runway.task.create", {
           workspace_id: existing.workspace_id,
           agent_id: existing.agent_id ?? undefined,
           title,
           goal_prompt: prompt,
+          permissions,
+          timeout_minutes: timeoutMinutes,
+          ...(typeof payload.cwd === "string" && payload.cwd.trim() ? { cwd: payload.cwd.trim() } : {}),
+          ...(typeof payload.model === "string" && payload.model.trim() ? { model: payload.model.trim() } : {}),
+          ...(typeof payload.reasoningEffort === "string" && payload.reasoningEffort.trim() ? { reasoning_effort: payload.reasoningEffort.trim() } : {}),
           auto_start: true
         });
         const runTaskId = created?.task_id;
@@ -881,8 +934,11 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
         const fileName = `correction-${stamp}-${randomUUID().slice(0, 8)}.md`;
         const filePath = path.join(notesRoot, fileName);
-        const header = typeof input.source_id === "string" && input.source_id.trim()
-          ? `<!-- source: ${input.source_id.trim()} -->\n\n`
+        const sanitizedSourceId = typeof input.source_id === "string"
+          ? input.source_id.replace(/-->|[\r\n]/g, "").trim()
+          : "";
+        const header = sanitizedSourceId
+          ? `<!-- source: ${sanitizedSourceId} -->\n\n`
           : "";
         fs.writeFileSync(filePath, `${header}${content}\n`, { encoding: "utf8", mode: 0o600 });
         return { status: "executed", receipt_id: receiptId, result: { id: `note:${fileName}` } };

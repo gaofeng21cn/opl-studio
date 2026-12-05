@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveEffectiveStateDir } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { resolveEffectiveStateDir, resolveOplCoreStateDir } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 
 export const OPL_GATEWAY_GEMINI_BASE_URL = "https://gateway.medopl.com";
 
@@ -93,18 +93,23 @@ export function normalizeGeminiGatewayBaseUrl(rawUrl) {
 }
 
 function readManagedGeminiCredentials(stateDir, env = process.env) {
-  const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
-  const credentialPath = path.join(effectiveStateDir, "gateway", "gemini-credentials.json");
-  try {
-    const stat = fs.lstatSync(credentialPath);
-    if (stat.isSymbolicLink() || !stat.isFile()) return null;
-    if (process.platform !== "win32" && (stat.mode & 0o177) !== 0) return null;
-    const parsed = JSON.parse(fs.readFileSync(credentialPath, "utf8"));
-    if (parsed?.surface_kind === "opl_gateway_gemini_credentials.v1" && typeof parsed.api_key === "string" && parsed.api_key.trim()) {
-      return parsed;
+  const candidates = [...new Set([
+    resolveOplCoreStateDir(stateDir, env),
+    resolveEffectiveStateDir(stateDir, env)
+  ])];
+  for (const dir of candidates) {
+    const credentialPath = path.join(dir, "gateway", "gemini-credentials.json");
+    try {
+      const stat = fs.lstatSync(credentialPath);
+      if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      if (process.platform !== "win32" && (stat.mode & 0o177) !== 0) continue;
+      const parsed = JSON.parse(fs.readFileSync(credentialPath, "utf8"));
+      if (parsed?.surface_kind === "opl_gateway_gemini_credentials.v1" && typeof parsed.api_key === "string" && parsed.api_key.trim()) {
+        return parsed;
+      }
+    } catch {
+      // Try next candidate state directory.
     }
-  } catch {
-    // Missing or unreadable credentials default to unconfigured.
   }
   return null;
 }
