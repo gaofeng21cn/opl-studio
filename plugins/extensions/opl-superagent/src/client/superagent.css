@@ -15,6 +15,34 @@
 .opl-superagent header > button { flex: 0 0 auto; white-space: nowrap; }
 .opl-superagent h1 { margin: 0 0 6px; font-size: var(--dsw-font-l-20-font-size, 20px); line-height: var(--dsw-font-l-20-line-height, 28px); font-weight: 500; }
 .opl-superagent p { margin: 0; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
+.opl-superagent-empty-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 20px 24px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
+  border-radius: var(--dsw-radius-xl, 16px);
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+}
+.opl-superagent-empty-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--dsw-radius-lg, 12px);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.opl-superagent-empty-copy {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.opl-superagent-empty-copy strong { font-size: var(--dsw-font-s-14-font-size, 14px); font-weight: 500; color: var(--dsw-alias-label-primary); }
+.opl-superagent-empty-card > button { flex: none; white-space: nowrap; }
 .opl-superagent-launch { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .opl-superagent-launch-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .opl-superagent-launch-bar a { flex: 0 0 auto; white-space: nowrap; color: var(--dsw-alias-label-primary); }

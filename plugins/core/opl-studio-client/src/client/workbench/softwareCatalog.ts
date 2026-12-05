@@ -51,7 +51,11 @@ export function packageCatalogStatusLabel(item: AgentPackageLifecycleRef, locale
   if (item.currentness === "staged") return zh ? "已暂存待生效" : "Staged";
   if (item.readiness.reason === "hosted_agent_source_unavailable") return zh ? "安装不完整" : "Incomplete installation";
   if (agentPackageNeedsAttention(item)) {
-    return zh ? "需恢复安装" : "Needs restore";
+    const canRepair = item.distributionChannel !== "development"
+      && item.actions.some(action => action.kind === "repair" && action.status === "available");
+    return canRepair
+      ? (zh ? "需恢复安装" : "Needs restore")
+      : (zh ? "需检查" : "Needs check");
   }
   return catalogStateLabel(state, locale);
 }

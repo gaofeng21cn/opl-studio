@@ -19,13 +19,13 @@ html[data-platform="darwin"] body {
   --dsw-specific-sidebar-wash-top-clear: transparent;
   --dsw-specific-sidebar-wash-bottom: transparent;
   --dsw-specific-sidebar-wash-bottom-clear: transparent;
-  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 32%, transparent);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 40%, transparent);
 }
 
 html[data-platform="darwin"] body[data-ds-dark-theme] {
   --dsw-specific-sidebar-wash-top: transparent;
   --dsw-specific-sidebar-wash-bottom: transparent;
-  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 38%, transparent);
+  --dsw-specific-sidebar-tint: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 80%, transparent);
 }
 
 html[data-platform="darwin"] .opl-studio-dsh-root [class*="logoRow"]:not(:has(button[data-sidebar-toggle])) {
@@ -43,6 +43,10 @@ html[data-platform="darwin"] .opl-studio-dsh-root [class*="logoRow"]:not(:has(bu
 /* The official SidebarRoot owns column geometry and platform clearance. */
 .opl-dsh-sidebar-shell {
   display: contents;
+}
+
+html[data-platform="darwin"] .opl-dsh-sidebar-shell {
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Keep OPL's panel actions inside the official DSH More-menu row geometry. */
@@ -1142,4 +1146,77 @@ select {
 .opl-shell-package-activity .opl-package-activity-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 680px) {
   .opl-shell-status-actions[data-inspector-open] { display: none; }
+}
+
+/* Conversation pagination buttons */
+.opl-thread-history-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.opl-thread-history-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: var(--dsw-font-xs-13-font-size);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.opl-thread-history-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.opl-thread-history-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.opl-thread-history-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.opl-thread-history-status {
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsw-font-xxs-12-font-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sidebar new-task focus, bottom clipping mask, footer divider & timestamp contrast */
+.opl-studio-dsh-root [class*="newSession_"]:focus-visible,
+.opl-studio-dsh-root nav [data-testid*="new"]:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.opl-studio-dsh-root .opl-dsh-sidebar-shell [class*="root_"]:not([class*="collapsed_"]) [class*="scrollArea_"] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+  padding-bottom: 20px;
+}
+
+.opl-studio-dsh-root .opl-dsh-sidebar-shell [class*="root_"]:not([class*="collapsed_"]) [class*="footArea_"] {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-top: 8px;
+}
+
+.opl-studio-dsh-root [class*="sessionRow_"] [class*="time_"] {
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: 0;
+  -webkit-font-smoothing: antialiased;
 }

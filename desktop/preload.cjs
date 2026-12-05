@@ -35,8 +35,9 @@ function syncNativeThemeSource() {
 }
 
 if (typeof document !== "undefined") {
-  if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", syncNativeThemeSource, { once: true });
-  else syncNativeThemeSource();
+  if (document.documentElement) syncNativeThemeSource();
+  else window.addEventListener("DOMContentLoaded", syncNativeThemeSource, { once: true });
+  window.addEventListener("pageshow", syncNativeThemeSource);
 }
 
 if (typeof document !== "undefined") ipcRenderer.on("opl:window-fullscreen", (_event, fullscreen) => {

@@ -730,7 +730,7 @@ export function buildDshPluginCatalog({
       active,
       version: currentInstalledVersion,
       activeVersion: active ? (hasBootVersion ? (bootVersion ?? currentInstalledVersion) : version) : null,
-      availableVersion: updateInfo?.available ?? null,
+      availableVersion: updateInfo?.available ?? (updateInfo?.state === "current" ? currentInstalledVersion : null),
       updateAvailable,
       startupFailed: false,
       pendingRestart,

@@ -40,6 +40,7 @@ import {
   ArrowRight,
   Check,
   ChevronLeft,
+  ChevronRight,
   CircleEllipsis,
   Clock3,
   Download,
@@ -2585,11 +2586,11 @@ export function App({
   }
 
   const historyControls = messages.length > 40 ? (
-    <nav style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, flexWrap: "wrap", padding: "12px 0" }} aria-label={settings.locale === "zh" ? "会话历史分页" : "Conversation history pages"}>
-      <button type="button" disabled={historyStart === 0} onClick={() => setHistoryPage({ threadId: codexThreadId, end: historyStart })}><ChevronLeft size={16} />{settings.locale === "zh" ? "更早消息" : "Earlier"}</button>
-      <span>{historyStart + 1}-{historyEnd} / {messages.length}</span>
-      <button type="button" disabled={historyEnd === messages.length} onClick={() => setHistoryPage(historyEnd + 40 >= messages.length ? null : { threadId: codexThreadId, end: historyEnd + 40 })}>{settings.locale === "zh" ? "后续消息" : "Later"}<ArrowRight size={16} /></button>
-      <button type="button" disabled={historyEnd === messages.length} onClick={() => setHistoryPage(null)}>{settings.locale === "zh" ? "最新消息" : "Latest"}</button>
+    <nav className="opl-thread-history-nav" aria-label={settings.locale === "zh" ? "会话历史分页" : "Conversation history pages"}>
+      <button type="button" className="opl-thread-history-btn" disabled={historyStart === 0} onClick={() => setHistoryPage({ threadId: codexThreadId, end: historyStart })}><ChevronLeft size={16} aria-hidden="true" /><span>{settings.locale === "zh" ? "更早消息" : "Earlier"}</span></button>
+      <span className="opl-thread-history-status">{historyStart + 1}-{historyEnd} / {messages.length}</span>
+      <button type="button" className="opl-thread-history-btn" disabled={historyEnd === messages.length} onClick={() => setHistoryPage(historyEnd + 40 >= messages.length ? null : { threadId: codexThreadId, end: historyEnd + 40 })}><span>{settings.locale === "zh" ? "后续消息" : "Later"}</span><ChevronRight size={16} aria-hidden="true" /></button>
+      <button type="button" className="opl-thread-history-btn" disabled={historyEnd === messages.length} onClick={() => setHistoryPage(null)}><span>{settings.locale === "zh" ? "最新消息" : "Latest"}</span></button>
     </nav>
   ) : null;
 

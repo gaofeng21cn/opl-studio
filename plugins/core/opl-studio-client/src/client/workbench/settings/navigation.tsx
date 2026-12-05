@@ -172,8 +172,8 @@ export const settingsPagePresentation: Record<SettingsDestinationId, { zh: Setti
     en: { eyebrow: "Account & models", description: "Choose the model source and reasoning effort. Auto follows the OPL model policy and shows the effective result." }
   },
   resources: {
-    zh: { eyebrow: "资料与连接", description: "管理资料库和邮箱等外部服务连接；微信等远程接入和网页端访问切换上方分段即可。" },
-    en: { eyebrow: "Libraries & connections", description: "Manage libraries and connected mailboxes or external services; switch to remote & web access above." }
+    zh: { eyebrow: "资料与连接", description: "管理资料库和邮箱等外部服务连接；微信等远程接入和网页端访问切换下方分段即可。" },
+    en: { eyebrow: "Libraries & connections", description: "Manage libraries and connected mailboxes or external services; switch to remote & web access below." }
   },
   workspace: {
     zh: { eyebrow: "工作区", description: "选择工作目录，确定项目文件的保存位置。" },

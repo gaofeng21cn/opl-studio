@@ -224,13 +224,13 @@
     },
     {
       "path": "packages/dsh-adapters/patches/plugin-manager-owner.patch",
-      "sha256": "9625927804ebc1c8ede2af0fcd87a16c17fcc9148dc96568d0677b078567ce73",
+      "sha256": "e1fffe2efea71fde42586b379d86f26abddfbc19d0b0f08d639180cee8dac534",
       "upstream_ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "reason": "Render-only owner card/detail projection and contributed tabs reuse the official plugin management page while Framework retains Package lifecycle authority; the upstream default management behavior remains intact."
     },
     {
       "path": "packages/dsh-adapters/patches/sidebar-customization.patch",
-      "sha256": "e7531d81d6f3ffe79179185e4bb52ebbc29b98a37140b8a23c20c29318597407",
+      "sha256": "bfc178597c7657780afc26dcf751db947601f5591f3a494390e0304bb370ed4a",
       "upstream_ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "reason": "Keep official pin controls available while hiding an empty overflow, restore keyboard focus after the first unpin, and mark the active overflow page; upstream still does not provide these OPL-specific owner interactions."
     }
@@ -1318,7 +1318,7 @@
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
-      "sha256": "d56db993800ce28f1945cf354289bb051858b1191e45e81b60f52ea794080bcd",
+      "sha256": "88e7d69bb5dc46c6dd379ec1a6395b7936221d81493cd38018d0fc316abfe25e",
       "upstream_sha256": "79cf61386d936dd38079d8467d6b2decdc7f97ea2fb28fc3932db526a4532a17"
     },
     {
@@ -3311,7 +3311,8 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/Rows.tsx",
-      "sha256": "6891e48f79c332727924b93f1c62f8f585a546ac48a98faf13924851780558ef"
+      "sha256": "50fd24e90be3ec2d88ed98fc061f6cf6034eabac36145388e37ce573d720ac20",
+      "upstream_sha256": "6891e48f79c332727924b93f1c62f8f585a546ac48a98faf13924851780558ef"
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css",

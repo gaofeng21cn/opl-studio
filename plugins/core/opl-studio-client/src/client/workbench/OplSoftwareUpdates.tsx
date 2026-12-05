@@ -219,12 +219,13 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
 }
 
 /** Unified software & plugin updates view across all origins without carrier discrimination. */
-export function OplSoftwareUpdates({ model, locale, actionBusyKey, onAction, onManageSources, dshCatalog, dshRestartRequired = false, dshReloadReady = false, hideBulkDshUpdateButton = false, refreshRevision = 0, onPluginUpdateSummary, onDshRestartRequired, onDshReloadReady }: {
+export function OplSoftwareUpdates({ model, locale, actionBusyKey, onAction, onManageSources, onInspectSoftware, dshCatalog, dshRestartRequired = false, dshReloadReady = false, hideBulkDshUpdateButton = false, refreshRevision = 0, onPluginUpdateSummary, onDshRestartRequired, onDshReloadReady }: {
   model: WorkbenchModel;
   locale: "zh" | "en";
   actionBusyKey: string | null;
   onAction(request: SettingsActionRequest): void;
   onManageSources?: () => void;
+  onInspectSoftware?: (packageId: string) => void;
   dshCatalog?: DshPluginCatalogProjection | null;
   dshRestartRequired?: boolean;
   dshReloadReady?: boolean;
@@ -374,7 +375,7 @@ export function OplSoftwareUpdates({ model, locale, actionBusyKey, onAction, onM
       const state = packageCatalogState(item), name = catalogDisplayName(item.label, item.displayNameI18n, locale);
       const accessBlocked = packageAccessNeedsAttention(item);
       const request = resolvePackageLifecycleUpdateRequest(item, locale, true);
-      return <div className="opl-package-update-row" key={item.packageId}><div><strong>{name}</strong><span>{catalogInstalledVersion(item, locale)}{state === "update_available" && item.availableVersion ? ` → ${item.availableVersion}` : ""}</span></div><span>{packageCatalogStatusLabel(item, locale)}</span>{accessBlocked && onManageSources ? <button type="button" className="settings-action-button" onClick={onManageSources}>{zh ? "检查软件源" : "Check source"}</button> : request ? <button type="button" className="settings-action-button" disabled={actionBusyKey !== null} onClick={() => onAction(request)}>{request.label.replace(` ${name}`, "")}</button> : <span className="opl-update-owner-note">{zh ? "请在软件详情中检查来源或安装状态" : "Check the source or installation in software details"}</span>}</div>;
+      return <div className="opl-package-update-row" key={item.packageId}><div><strong>{name}</strong><span>{catalogInstalledVersion(item, locale)}{state === "update_available" && item.availableVersion ? ` → ${item.availableVersion}` : ""}</span></div><span>{packageCatalogStatusLabel(item, locale)}</span>{accessBlocked && onManageSources ? <button type="button" className="settings-action-button" onClick={onManageSources}>{zh ? "检查软件源" : "Check source"}</button> : request ? <button type="button" className="settings-action-button" disabled={actionBusyKey !== null} onClick={() => onAction(request)}>{request.label.replace(` ${name}`, "")}</button> : onInspectSoftware ? <button type="button" className="settings-action-button" onClick={() => onInspectSoftware(item.packageId)}>{zh ? "查看详情" : "Details"}</button> : <span className="opl-update-owner-note">{zh ? "请在软件详情中检查来源或安装状态" : "Check the source or installation in software details"}</span>}</div>;
     })}
     {externalActionable.map(entry => {
       const label = entry.labelI18n[locale] ?? entry.pluginId;

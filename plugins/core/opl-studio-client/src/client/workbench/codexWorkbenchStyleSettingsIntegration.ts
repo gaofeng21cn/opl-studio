@@ -1,6 +1,5 @@
 export const codexWorkbenchStyleSettingsIntegration = `  /* OPL navigation content inside the unchanged DSH settings shell. */
   [data-shortcut-modal="settings"][role="dialog"] > nav { padding-bottom: 12px; border-inline-end: 0.5px solid var(--dsw-alias-border-l2); box-sizing: border-box; }
-  [data-shortcut-modal="settings"][role="dialog"] > nav + div > div:last-child { padding: 0 24px 24px; box-sizing: border-box; }
   [data-shortcut-modal="settings"] .settings-detail { height: auto; overflow: visible; }
   [data-shortcut-modal="settings"][role="dialog"] > nav button { min-height: 40px; height: auto; }
   [data-shortcut-modal="settings"][role="dialog"] > nav > .nav-list,
@@ -16,8 +15,8 @@ export const codexWorkbenchStyleSettingsIntegration = `  /* OPL navigation conte
   .opl-settings-nav-label { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: normal; line-height: var(--dsw-font-s-14-line-height); }
   .opl-settings-nav-label > svg { flex: none; }
   .opl-settings-trigger-cue { flex: none; margin-inline-start: auto; color: var(--dsw-alias-label-secondary); }
-  .settings-font-size [class*="arrows_"] { opacity: 1; }
-  .settings-font-size [class*="stepper_"] { min-width: 88px; padding-right: 20px; }
+  .settings-font-size input[type="number"]::-webkit-inner-spin-button,
+  .settings-font-size input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   .settings-detail-header, .settings-content { padding-left: 24px; padding-right: 24px; }
   .settings-mobile-nav { display: none; }
   .settings-detail-title-row { flex-wrap: nowrap; align-items: center; }
@@ -135,23 +134,58 @@ export const codexWorkbenchStyleSettingsIntegration = `  /* OPL navigation conte
   .settings-page .settings-detail-header { display: grid; gap: 8px; padding: 12px 24px 16px; width: 100%; max-width: none; }
   .settings-page .settings-detail-title-row { flex-direction: row; align-items: center; gap: 12px; }
   .settings-page .settings-detail-header h1 { color: var(--dsw-alias-label-primary); font-size: 18px; line-height: 28px; font-weight: 500; }
-  .settings-page .settings-detail-description { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); }
+  .settings-page .settings-detail-description { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); text-wrap: pretty; }
   .settings-page .settings-capability-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; }
   .settings-page .settings-capability-filters button { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; height: var(--opl-control-sm); min-height: var(--opl-control-sm); border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: var(--dsw-font-xs-13-font-size); }
   .settings-page .settings-capability-filters button:hover { background: var(--dsw-alias-interactive-bg-hover); }
   .settings-page .settings-capability-filters button[aria-pressed="true"] { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); }
   .settings-page .settings-capability-filters button > span { color: var(--dsw-alias-label-tertiary); font-size: var(--dsw-font-xxs-12-font-size); }
   .settings-page .settings-upstream-details { margin-top: 24px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 12px; color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); }
-  .settings-page .settings-upstream-details > summary, .settings-page .settings-secondary-details > summary { cursor: pointer; color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xxs-12-font-size); line-height: var(--dsw-font-xxs-12-line-height); padding: 8px 0; }
+  .settings-page .settings-upstream-details > summary,
+  .settings-page .settings-secondary-details > summary,
+  .opl-plugin-updates-list > summary,
+  .opl-software-attention > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+    cursor: pointer;
+    color: var(--dsw-alias-label-secondary);
+    font-size: var(--dsw-font-xxs-12-font-size);
+    line-height: var(--dsw-font-xxs-12-line-height);
+    padding: 8px 0;
+  }
+  .settings-page .settings-upstream-details > summary::-webkit-details-marker,
+  .settings-page .settings-secondary-details > summary::-webkit-details-marker,
+  .opl-plugin-updates-list > summary::-webkit-details-marker,
+  .opl-software-attention > summary::-webkit-details-marker { display: none; }
+  .settings-page .settings-upstream-details > summary::before,
+  .settings-page .settings-secondary-details > summary::before,
+  .opl-plugin-updates-list > summary::before,
+  .opl-software-attention > summary::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 140ms ease;
+    margin-inline-start: 2px;
+  }
+  .settings-page .settings-upstream-details[open] > summary::before,
+  .settings-page .settings-secondary-details[open] > summary::before,
+  .opl-plugin-updates-list[open] > summary::before,
+  .opl-software-attention[open] > summary::before { transform: rotate(45deg); }
   .settings-page .settings-upstream-details .settings-capability-row > summary { display: flex; justify-content: space-between; gap: 12px; }
 
-  .settings-page .settings-content { display: flex; flex-direction: column; gap: 24px; padding: 0 24px 32px; width: 100%; max-width: none; }
+  .settings-page .settings-content { display: flex; flex-direction: column; gap: 20px; padding: 0 24px 32px; width: 100%; max-width: none; }
   [data-shortcut-modal="settings"] .settings-page :is(.settings-detail-header, .settings-content) { padding-left: 0; padding-right: 0; }
   .settings-page .settings-group + .settings-group,
   .settings-page .gateway-identity + .settings-group,
   .settings-page .about-mark + .settings-group { margin-top: 0; }
   .settings-page .settings-group h2 { margin: 0; font-size: var(--dsw-font-xs-13-font-size); line-height: 22px; font-weight: 500; }
-  .settings-page .settings-row { min-height: 52px; padding: 12px 0; gap: 20px; }
+  .settings-page .settings-row { min-height: 48px; padding: 12px 0; gap: 16px; }
   .settings-page .settings-page-summary { min-height: 32px; margin-bottom: 0; padding-bottom: 8px; }
   .settings-page .feature-status-panel { margin-top: 16px; }
   .settings-page .workbench-services { margin-top: 0; }
@@ -167,15 +201,19 @@ export const codexWorkbenchStyleSettingsIntegration = `  /* OPL navigation conte
   .settings-page .settings-issue > svg { flex-shrink: 0; margin-top: 3px; color: var(--opl-warning); }
   .settings-page .settings-issue > div { flex: 1; min-width: 0; }
   .settings-page .settings-issue strong { font-size: var(--dsw-font-s-14-font-size); font-weight: 500; }
-  .settings-page .settings-issue p, .settings-page .settings-inline-note { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); margin: 0; }
+  .settings-page .settings-issue p, .settings-page .settings-inline-note { color: var(--dsw-alias-label-secondary); font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); margin: 0; text-wrap: pretty; }
+  .settings-page .settings-row-label small { text-wrap: pretty; }
   .settings-page .settings-quick-links { display: flex; gap: 8px; flex-wrap: wrap; padding-block: 10px; }
-  .settings-page .settings-path { overflow-wrap: anywhere; text-align: right; }
+  .settings-page .settings-path { overflow-wrap: anywhere; }
+  .settings-page button.settings-path { text-align: right; }
+  .settings-page code.settings-path { display: inline-block; max-width: min(100%, 420px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-family: var(--ds-font-family-code); font-size: var(--dsw-font-xxs-12-font-size); color: var(--dsw-alias-label-secondary); vertical-align: bottom; }
   .settings-page .settings-support-link { display: flex; align-items: center; min-height: 44px; padding: 10px 0; color: var(--dsw-alias-label-primary); text-decoration: none; border-bottom: .5px solid var(--dsw-alias-border-l2); }
   .settings-page .settings-support-link:hover { text-decoration: underline; }
   .settings-page .settings-contribution-section { margin-top: 0; display: flex; flex-direction: column; gap: 10px; }
   .settings-page .settings-contribution-section > h2 { margin: 0; font-size: var(--dsw-font-xs-13-font-size); line-height: 22px; font-weight: 500; color: var(--dsw-alias-label-primary); }
   .settings-page .settings-contribution-package { border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); padding: 14px 16px; box-shadow: none; background: var(--dsw-alias-settings-card-fill); }
   .settings-page .opl-contribution { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
+  .settings-page .settings-rows .opl-contribution { padding: 12px 0; }
   .settings-page .opl-contribution-header { margin-bottom: 10px; }
   .settings-page .opl-contribution-title { font-size: var(--dsw-font-s-14-font-size); font-weight: 500; }
   .settings-page .opl-contribution-title > svg { display: none; }

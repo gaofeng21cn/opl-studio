@@ -248,14 +248,19 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
   }, [studio.currentThreadId, studio.threadDirectoryStatus, studio.threadProjects]);
   const workspaces: WorkspaceListState = useMemo(() => ({
     phase: studio.threadDirectoryStatus,
-    items: studio.threadProjects.filter(project => !project.projectless).map(project => ({
-      workspaceId: project.id,
-      path: project.workspace ?? project.label,
-      title: project.label,
-      sessionIds: project.threads.map(thread => thread.id),
-      createdAt: "1970-01-01T00:00:00.000Z",
-      updatedAt: new Date().toISOString()
-    })),
+    items: studio.threadProjects.filter(project => !project.projectless).map(project => {
+      const validTimestamps = project.threads
+        .map(thread => Date.parse(thread.updatedAt ?? ""))
+        .filter(value => Number.isFinite(value) && value > 0);
+      return {
+        workspaceId: project.id,
+        path: project.workspace ?? project.label,
+        title: project.label,
+        sessionIds: project.threads.map(thread => thread.id),
+        createdAt: validTimestamps.length > 0 ? new Date(Math.min(...validTimestamps)).toISOString() : "",
+        updatedAt: validTimestamps.length > 0 ? new Date(Math.max(...validTimestamps)).toISOString() : ""
+      };
+    }),
     archivedSessionIds: [],
     pinnedSessionIds: []
   }), [studio.threadDirectoryStatus, studio.threadProjects]);

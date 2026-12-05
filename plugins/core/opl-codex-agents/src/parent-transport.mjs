@@ -100,7 +100,8 @@ export function apply(ctx, config) {
       webCtx.effect(() => webCtx.connection.authentication.register({
         authenticate: (request) => isAuthorizedEmbed(request?.headers) ? embedPeer : undefined
       }), "opl-parent-transport: desktop embed authentication");
-      webCtx.on(webCtx.webServer, "webserver/authorize", (request) => {
+      webCtx.on("webserver/authorize", (request, policy) => {
+        if (policy === "deny") return undefined;
         if (isAuthorizedEmbed(request?.headers)) return { kind: "allow", peer: embedPeer };
         return undefined;
       }, { prepend: true });

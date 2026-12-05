@@ -4,8 +4,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-export async function startFakeOpld({ apiVersion = "2.0", onCall = async () => ({}), onHandshake } = {}) {
-  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rpc-"));
+export async function startFakeOpld({ apiVersion = "2.0", stateDir: explicitStateDir, onCall = async () => ({}), onHandshake } = {}) {
+  const stateDir = explicitStateDir ? path.resolve(explicitStateDir) : fs.mkdtempSync(path.join(os.tmpdir(), "opl-rpc-"));
   const runDir = path.join(stateDir, "run");
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const socketPath = process.platform === "win32"
@@ -95,7 +95,7 @@ export async function startFakeOpld({ apiVersion = "2.0", onCall = async () => (
     async close() {
       for (const s of sockets) s.destroy();
       await new Promise((resolve) => server.close(() => resolve()));
-      fs.rmSync(stateDir, { recursive: true, force: true });
+      fs.rmSync(explicitStateDir ? runDir : stateDir, { recursive: true, force: true });
     }
   };
 }

@@ -127,7 +127,13 @@ export function CodexInstructionsEditor({
                 ? (locale === "zh" ? "当前本机指令已使用此默认内容" : "The local file currently matches this default")
                 : defaultAgents?.status === "available"
                   ? (locale === "zh" ? `可恢复${defaultAgents.packageVersion ? ` · 版本 ${defaultAgents.packageVersion}` : ""}` : `Available to restore${defaultAgents.packageVersion ? ` · version ${defaultAgents.packageVersion}` : ""}`)
-                  : (defaultAgents?.reason ?? (locale === "zh" ? "默认内容当前不可用" : "The default is currently unavailable"))}
+                  : (defaultAgents?.reason === "opl_flow_package_not_installed_or_enabled"
+                    ? (locale === "zh" ? "请先在软件中心安装并启用 OPL Flow 总控" : "Install and enable OPL Flow in Software Center first")
+                    : defaultAgents?.reason === "installed_owner_profile_source_missing_or_invalid"
+                      ? (locale === "zh" ? "当前安装的 OPL Flow 默认模板文件不可用" : "The installed OPL Flow default template is unavailable")
+                      : defaultAgents?.reason && !/^[a-z0-9_]+$/.test(defaultAgents.reason)
+                        ? defaultAgents.reason
+                        : (locale === "zh" ? "默认内容当前不可用" : "The default is currently unavailable"))}
               </small>
             </span>
             <button

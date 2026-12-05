@@ -139,9 +139,18 @@ export function agentAvailabilityDetail(item: AgentPackageLifecycleRef, locale: 
   if (status === "disabled") return zh ? "此软件已停用。" : "This software is disabled.";
   const missing = (item.dependencies ?? []).filter(dep => dep.required !== false && (dep.present === false || dep.callable === false)).map(dep => dep.packageId);
   if (missing.length) return zh ? `必需能力不可用：${missing.join("、")}。选择“恢复安装”补齐后重新检查。` : `Required capabilities unavailable: ${missing.join(", ")}. Choose Restore installation and check again.`;
-  if (item.readiness.reason === "hosted_agent_source_unavailable") return zh ? "插件已登记，但运行所需文件缺失。可选择“恢复安装”重新准备文件，不影响个人数据。" : "The plugin is registered, but its runtime files are missing. Choose Restore installation to prepare files without affecting personal data.";
+  const hasRepairAction = item.actions.some(action => action.kind === "repair" && action.status === "available");
+  if (item.readiness.reason === "hosted_agent_source_unavailable") {
+    return hasRepairAction
+      ? (zh ? "插件已登记，但运行所需文件缺失。可选择“恢复安装”重新准备文件，不影响个人数据。" : "The plugin is registered, but its runtime files are missing. Choose Restore installation to prepare files without affecting personal data.")
+      : (zh ? "插件已登记，但运行所需文件缺失。请在软件中心查看来源或安装位置。" : "The plugin is registered, but its runtime files are missing. Check the source or installation location in Software Center.");
+  }
   if (item.readiness.statusReadError) return zh ? "无法读取软件状态。请重新检查；若仍失败，到诊断页查看原因。" : "Software status could not be read. Refresh, then open Diagnostics if it still fails.";
-  if (status === "unavailable") return zh ? "软件的调用或启动检查未通过。可选择“恢复安装”，并在详情中查看具体原因。" : "Calling or launch checks failed. Choose Restore installation and review details for the cause.";
+  if (status === "unavailable") {
+    return hasRepairAction
+      ? (zh ? "软件的调用或启动检查未通过。可选择“恢复安装”，并在详情中查看具体原因。" : "Calling or launch checks failed. Choose Restore installation and review details for the cause.")
+      : (zh ? "软件的调用或启动检查未通过，请在详情中查看来源、依赖与诊断原因。" : "Calling or launch checks failed. Review source, dependencies, and diagnostic details.");
+  }
   return zh ? "状态来自本机安装与运行检查。" : "Based on local installation and runtime checks.";
 }
 

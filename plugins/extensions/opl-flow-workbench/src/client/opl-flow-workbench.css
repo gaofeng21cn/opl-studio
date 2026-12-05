@@ -67,7 +67,7 @@ html[data-opl-host="desktop"] .opl-flow-host-shell {
 .opl-flow-host-details pre {
   margin: 6px 0 0;
   padding: 8px 10px;
-  max-height: 160px;
+  max-height: 240px;
   overflow: auto;
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-1);

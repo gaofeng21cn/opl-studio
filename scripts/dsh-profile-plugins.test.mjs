@@ -32,6 +32,7 @@ import {
   rewriteDshFeedUrlToMirror,
   updateRegistryPlugins as updatePluginsFromHostKit
 } from "../packages/host-kit/src/profile-plugin-updates.mjs";
+import { pruneSupersededProfileOverrides } from "../packages/host-kit/profile-boot-recovery.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dshCohortVersion = readDshBinding({ repositoryRoot: root }).version;
@@ -566,4 +567,90 @@ test("public DSH plugin feed and tarball download prefer mirror and Fail-Open on
     `${mirrorOrigin}/dsh-plugins/${assetName}`,
     githubTarballUrl
   ]);
+});
+
+test("bundled plugin versions ahead of the public feed report current instead of no_compatible_version", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-feed-ahead-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const home = path.join(temp, "dsh-home");
+  const carrierDir = path.join(temp, "carrier");
+  const name = "@gaofeng21cn/opl-studio-client";
+  const currentVersion = "0.1.28";
+  const olderFeedVersion = "0.1.27";
+  const bootManifest = JSON.parse(await fs.readFile(path.join(root, "node_modules/@deepseek-ai/dsh-app-boot/package.json"), "utf8"));
+  const studioClientManifest = JSON.parse(await fs.readFile(path.join(root, "plugins/core/opl-studio-client/package.json"), "utf8"));
+  await fs.mkdir(path.join(carrierDir, "node_modules", "@gaofeng21cn", "opl-studio-client"), { recursive: true });
+  await fs.writeFile(path.join(carrierDir, "node_modules", "@gaofeng21cn", "opl-studio-client", "package.json"), JSON.stringify({
+    ...studioClientManifest, name, version: currentVersion, engines: { dsh: dshCohortVersion }
+  }));
+  await fs.mkdir(path.join(carrierDir, "node_modules", "@deepseek-ai", "dsh-app-boot"), { recursive: true });
+  await fs.writeFile(path.join(carrierDir, "node_modules", "@deepseek-ai", "dsh-app-boot", "package.json"), JSON.stringify(bootManifest));
+  const installAnchor = path.join(carrierDir, "package.json");
+  await fs.writeFile(installAnchor, JSON.stringify({
+    name: "opl-studio-carrier-fixture", version: "1.0.0", dependencies: { [name]: currentVersion }
+  }));
+  const feedUrl = "http://127.0.0.1:49998/dsh-plugin-index.json";
+  const olderBytes = Buffer.from("older-plugin-tarball");
+  const olderIntegrity = "sha512-" + createHash("sha512").update(olderBytes).digest("base64");
+  const feed = mergePublicFeedIndex(null, [{
+    dirName: "opl-studio-client", name, version: olderFeedVersion,
+    engines: { dsh: dshCohortVersion }, peerDependencies: {},
+    assetName: `opl-studio-client-${olderFeedVersion}.tgz`, integrity: olderIntegrity
+  }]);
+  feed.plugins[name][0].tarballUrl = `http://127.0.0.1:49998/opl-studio-client-${olderFeedVersion}.tgz`;
+  const checked = await checkUpdatesFromHostKit({
+    installAnchor, home, names: [name], feedUrl,
+    fetchImpl: async (url) => String(url) === feedUrl ? new Response(JSON.stringify(feed), { status: 200 }) : new Response("not found", { status: 404 })
+  });
+  assert.equal(checked.plugins[name].state, "current");
+  assert.equal(checked.plugins[name].reason, undefined);
+  assert.equal(checked.plugins[name].available, currentVersion);
+});
+
+test("pruneSupersededProfileOverrides removes older OPL overrides while keeping equal/newer and third-party packages", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-prune-overrides-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const carrierDir = path.join(temp, "carrier");
+  const profileDir = path.join(temp, "profile");
+  const pkgs = {
+    "@gaofeng21cn/opl-codex-native": { bundled: "0.1.12", override: "0.1.11", keep: false },
+    "@gaofeng21cn/opl-studio-client": { bundled: "0.1.30", override: "0.1.29", keep: false },
+    "@gaofeng21cn/opl-runtime-status": { bundled: "0.1.8", override: "0.1.8", keep: true },
+    "@gaofeng21cn/opl-superagent": { bundled: "0.1.10", override: "0.1.12", keep: true },
+  };
+  await fs.mkdir(carrierDir, { recursive: true });
+  await fs.writeFile(path.join(carrierDir, "package.json"), JSON.stringify({ name: "carrier", version: "1.0.0" }));
+  const profileDeps = { "billion-context": "file:/tmp/billion-context.tgz" };
+  for (const [name, spec] of Object.entries(pkgs)) {
+    const bundledPkgDir = path.join(carrierDir, "node_modules", ...name.split("/"));
+    await fs.mkdir(bundledPkgDir, { recursive: true });
+    await fs.writeFile(path.join(bundledPkgDir, "package.json"), JSON.stringify({ name, version: spec.bundled }));
+
+    const profilePkgDir = path.join(profileDir, "node_modules", ...name.split("/"));
+    await fs.mkdir(profilePkgDir, { recursive: true });
+    await fs.writeFile(path.join(profilePkgDir, "package.json"), JSON.stringify({ name, version: spec.override }));
+    profileDeps[name] = `file:/tmp/${name.replace("/", "-")}-${spec.override}.tgz`;
+  }
+  await fs.mkdir(path.join(profileDir, "node_modules", "billion-context"), { recursive: true });
+  await fs.writeFile(path.join(profileDir, "node_modules", "billion-context", "package.json"), JSON.stringify({ name: "billion-context", version: "0.2.0" }));
+  await fs.writeFile(path.join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-opl-studio", private: true, dependencies: profileDeps }, null, 2));
+
+  const pruned = pruneSupersededProfileOverrides(profileDir, path.join(carrierDir, "package.json"));
+  assert.deepEqual(Object.keys(pruned).sort(), [
+    "@gaofeng21cn/opl-codex-native",
+    "@gaofeng21cn/opl-studio-client"
+  ]);
+
+  const updated = JSON.parse(await fs.readFile(path.join(profileDir, "package.json"), "utf8"));
+  assert.equal(updated.dependencies["@gaofeng21cn/opl-codex-native"], undefined);
+  assert.equal(updated.dependencies["@gaofeng21cn/opl-studio-client"], undefined);
+  assert.ok(updated.dependencies["@gaofeng21cn/opl-runtime-status"]);
+  assert.ok(updated.dependencies["@gaofeng21cn/opl-superagent"]);
+  assert.ok(updated.dependencies["billion-context"]);
+
+  await assert.rejects(() => fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-codex-native")));
+  await assert.rejects(() => fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-studio-client")));
+  assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-runtime-status"))).isDirectory());
+  assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-superagent"))).isDirectory());
+  assert.ok((await fs.stat(path.join(profileDir, "node_modules", "billion-context"))).isDirectory());
 });

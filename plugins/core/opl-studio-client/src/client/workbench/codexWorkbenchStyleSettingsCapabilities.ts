@@ -178,7 +178,7 @@ export const codexWorkbenchStyleSettingsCapabilities = `  .settings-capability-d
     gap: 14px;
   }
 
-  .settings-editor-heading > span,
+  .settings-editor-heading > span:not(.settings-status),
   .settings-default-row > span,
   .settings-editor-label {
     min-width: 0;

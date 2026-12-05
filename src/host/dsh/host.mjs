@@ -13,6 +13,7 @@ import {
 } from "@deepseek-ai/dsh-app-boot";
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths";
 import {
+  pruneSupersededProfileOverrides,
   quarantineProfileOverrides,
   readProfileBootRecovery,
   readProfileOplOverrides
@@ -55,6 +56,10 @@ export async function bootOplStudioHost(options = {}, { web = false } = {}) {
   async function attemptBoot() {
     await applyPendingExternalPluginRemovalsOnBoot({ dir: profileDir, installAnchor, home: dshHome });
     reconcileUserExternalPluginsOnBoot(profileDir);
+    const prunedOverrides = pruneSupersededProfileOverrides(profileDir, installAnchor);
+    if (Object.keys(prunedOverrides).length > 0) {
+      console.warn(`[OPL:profile-prune] ${JSON.stringify(prunedOverrides)}`);
+    }
     const dshProfile = loadProfile(profileName, profileName, installAnchor, dshHome);
     const resolution = await createRuntimeResolution({ installAnchor, profile: dshProfile, home: dshHome });
     const disabledAtBoot = readDisabledOptionalPluginIds(profileDir);

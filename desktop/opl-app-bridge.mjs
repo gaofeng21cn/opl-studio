@@ -71,7 +71,7 @@ async function removeStaleSocket(socketPath) {
 }
 
 export function createOplAppBridge({
-  dataDir, pid = process.pid, intervalMs = 3_000, invokeHost, getWindow, actions,
+  dataDir, pid = process.pid, intervalMs = 3_000, activityTtlMs = 30_000, invokeHost, getWindow, actions,
   onCooperationChanged, env = process.env
 }) {
   const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(homedir(), ".opl-link-host"));
@@ -86,6 +86,8 @@ export function createOplAppBridge({
   let yielded = false;
   let heartbeatSent = false;
   let activityRead;
+  let activityFetchedAt = 0;
+  let activityDirty = true;
   let activity = { recentThreads: [], runningCount: 0 };
 
   function setYielded(next) {
@@ -161,6 +163,8 @@ export function createOplAppBridge({
   function runActivityRead() {
     activityRead ??= readDesktopTrayActivity(invokeHost).then(value => {
       activity = value;
+      activityFetchedAt = Date.now();
+      activityDirty = false;
     }).catch(() => {}).finally(() => {
       activityRead = undefined;
     });
@@ -176,12 +180,15 @@ export function createOplAppBridge({
         mounting = mount();
         try { await mounting; } finally { mounting = undefined; }
       }
-      // Keep heartbeats responsive while a Host state read is in flight.
-      const reading = runActivityRead();
-      let timer;
-      try {
-        await Promise.race([reading, new Promise(resolve => { timer = setTimeout(resolve, 500); })]);
-      } finally { clearTimeout(timer); }
+      const needsActivityRefresh = activityDirty || !activityFetchedAt || (Date.now() - activityFetchedAt >= activityTtlMs);
+      if (needsActivityRefresh) {
+        // Keep heartbeats responsive while a Host state read is in flight.
+        const reading = runActivityRead();
+        let timer;
+        try {
+          await Promise.race([reading, new Promise(resolve => { timer = setTimeout(resolve, 500); })]);
+        } finally { clearTimeout(timer); }
+      }
       if (lifetime.signal.aborted) return;
       heartbeatSent = true;
       const reply = await control(controlPath, {
@@ -212,11 +219,14 @@ export function createOplAppBridge({
   schedulePoll();
 
   return {
+    invalidateActivity() {
+      activityDirty = true;
+    },
     close() {
       closePromise ??= (async () => {
         clearInterval(timer);
         lifetime.abort();
-        await mounting?.catch(() => {});
+        await Promise.all([mounting?.catch(() => {}), tick?.catch(() => {})]);
         await Promise.all([
           heartbeatSent
             ? control(controlPath, { command: "oplAppDisconnect", pid }, AbortSignal.timeout(500)).catch(() => {})

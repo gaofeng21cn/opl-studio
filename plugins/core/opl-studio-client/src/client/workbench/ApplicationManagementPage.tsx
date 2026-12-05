@@ -83,7 +83,7 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
   }, [actionBusyKey, model.softwareSources, onAction, settings.locale, stateStatus]);
   const [pendingPackageId, setPendingPackageId] = useState<string>();
   const [statusFilter, setStatusFilter] = useState("all");
-  const [focus, setFocus] = useState<{ packageId: string; revision: number }>();
+  const [focus, setFocus] = useState<{ packageId: string; revision: number; openDetail?: boolean }>();
   useEffect(() => { if (requestedFocus) setFocus(requestedFocus); }, [requestedFocus]);
   const pendingPackage = model.packageLifecycle.find(item => item.packageId === pendingPackageId);
   const pendingPackageReady = stateStatus === "ready" && pendingPackage && softwareCanStart(pendingPackage)
@@ -152,6 +152,10 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
     onActionBatch,
     onHostAction,
     onRefresh: refreshAll,
+    onInspectSoftware: (packageId: string) => {
+      setFocus({ packageId, revision: Date.now(), openDetail: true });
+      navigate("applications");
+    },
     dshCatalog,
     dshRestartRequired: dshPluginRestartRequired || dshCatalog?.restartRequired === true,
     dshReloadReady: dshPluginReloadReady,
@@ -194,7 +198,7 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
       {stateStatus === "error" && stateError ? <details className="opl-app-management-receipt" data-testid="opl-app-management-state">
         <summary>{zh ? "读取错误详情" : "Read error details"}</summary><p>{stateError}</p>
       </details> : null}
-      {issues.length ? <details className="opl-software-attention">
+      {issues.length ? <details className="opl-software-attention" open>
         <summary>{zh ? `软件与来源问题 · ${issues.length}` : `Software and source issues · ${issues.length}`}</summary>
         {issues.map(issue => <div className="opl-software-attention-row" key={issue.id}>
           <div><strong>{issue.title}</strong><p>{issue.detail}</p>

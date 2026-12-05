@@ -210,8 +210,8 @@ export function AccountSettingsPage({ gatewayAction, actionViewModel, onGatewayL
                 <span className="runtime-setting-control" data-testid="opl-settings-api-key-state">
                   <span className="settings-status" data-tone="ready"><span aria-hidden="true" />{accessModeLabel}</span>
                   <button className="settings-action-button" type="button" onClick={() => { setAccessSetupMode("api_key"); setEditingAccess(true); }}>
-                    <Save aria-hidden="true" size={13} />
-                    {settings.locale === "zh" ? "更换" : "Change"}
+                    <RotateCcw aria-hidden="true" size={13} />
+                    {settings.locale === "zh" ? "更换访问方式" : "Change access method"}
                   </button>
                 </span>
               </SettingRow>
@@ -224,14 +224,6 @@ export function AccountSettingsPage({ gatewayAction, actionViewModel, onGatewayL
               </div>
             ) : null
           )}
-          {showManualKeySummary ? (
-            <div className="settings-access-change" data-testid="opl-settings-access-change">
-              <button className="settings-action-button" type="button" onClick={() => { setAccessSetupMode("account"); setEditingAccess(true); }}>
-                <RotateCcw aria-hidden="true" size={13} />
-                {settings.locale === "zh" ? "更换访问方式" : "Change access method"}
-              </button>
-            </div>
-          ) : null}
         </>
       );
 

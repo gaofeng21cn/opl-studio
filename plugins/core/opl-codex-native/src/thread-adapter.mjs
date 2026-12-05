@@ -114,22 +114,44 @@ export class CodexThreadAdapter extends EventEmitter {
 
   async listThreads(request = {}) {
     const requestedWorkspace = typeof request.workspace === "string" ? request.workspace : undefined;
+    const requestedLimit = Number.isFinite(request.limit) && request.limit > 0 ? Math.floor(request.limit) : undefined;
+    const hasClientFilter = request.projectKey !== undefined || Array.isArray(request.workspace);
+    const pageLimit = requestedLimit
+      ? (hasClientFilter ? Math.max(requestedLimit, 50) : requestedLimit)
+      : undefined;
     const params = {
       sortKey: "updated_at",
       sortDirection: "desc",
       // Account/provider changes must not hide existing native conversations.
       modelProviders: [],
-      ...(Number.isFinite(request.limit) ? { limit: request.limit } : {}),
+      ...(pageLimit !== undefined ? { limit: pageLimit } : {}),
       ...(typeof request.archived === "boolean" ? { archived: request.archived } : {}),
       ...(requestedWorkspace ? { cwd: requestedWorkspace } : {}),
       ...(request.searchTerm ? { searchTerm: request.searchTerm } : {})
     };
-    const data = [];
+    const workspaceFilter = Array.isArray(request.workspace) ? request.workspace : request.workspace ? [request.workspace] : [];
+    const matchesFilter = (thread) => (
+      (request.projectKey === undefined || thread.projectKey === request.projectKey)
+      && (request.archived === undefined || thread.archived === request.archived)
+      && (!workspaceFilter.length || workspaceFilter.includes(thread.workspace))
+    );
+    const matched = [];
     const seenCursors = new Set();
     let cursor;
+    let pages = 0;
+    const maxFilteredPages = 20;
     do {
       const page = await this.transport.listThreads({ ...params, ...(cursor ? { cursor } : {}) });
-      data.push(...(page.data ?? []));
+      pages += 1;
+      const projectedPage = (page.data ?? []).map((thread) => projectCodexThread(thread, {
+        currentWorkspace: this.transport.cwd,
+        archived: request.archived
+      }));
+      for (const thread of projectedPage) {
+        if (matchesFilter(thread)) matched.push(thread);
+      }
+      if (requestedLimit !== undefined && matched.length >= requestedLimit) break;
+      if (hasClientFilter && requestedLimit !== undefined && pages >= maxFilteredPages) break;
       cursor = page.nextCursor ?? undefined;
       if (cursor && seenCursors.has(cursor)) {
         throw new ThreadAdapterError("invalid_app_server_response", "thread/list repeated its pagination cursor", { cursor }, 502);
@@ -137,17 +159,8 @@ export class CodexThreadAdapter extends EventEmitter {
       if (cursor) seenCursors.add(cursor);
     } while (cursor);
 
-    const workspaceFilter = Array.isArray(request.workspace) ? request.workspace : request.workspace ? [request.workspace] : [];
-    const projected = data.map((thread) => projectCodexThread(thread, {
-      currentWorkspace: this.transport.cwd,
-      archived: request.archived
-    }));
     return {
-      data: projected.filter((thread) => (
-        (request.projectKey === undefined || thread.projectKey === request.projectKey)
-        && (request.archived === undefined || thread.archived === request.archived)
-        && (!workspaceFilter.length || workspaceFilter.includes(thread.workspace))
-      )),
+      data: requestedLimit !== undefined ? matched.slice(0, requestedLimit) : matched,
       nextCursor: null
     };
   }

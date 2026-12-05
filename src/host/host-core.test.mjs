@@ -634,15 +634,12 @@ test("OpldClient binary and state path resolution honor explicit, env, and sibli
 test("an explicit data directory isolates the bridge from a running legacy home session", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "opl-data-session-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const legacy = await startFakeOpld({ onCall: () => ({ instance: "legacy" }) });
+  const legacy = await startFakeOpld({ stateDir: path.join(directory, ".opl"), onCall: () => ({ instance: "legacy" }) });
   t.after(() => legacy.close());
-  const homeRun = path.join(directory, ".opl", "run");
-  await mkdir(homeRun, { recursive: true });
-  await copyFile(legacy.sessionFile, path.join(homeRun, "opld.session.json"));
 
   const regular = new OpldClient({ env: { HOME: directory }, autoStart: false });
   t.after(() => regular.close());
-  assert.deepEqual(await regular.call("daemon.info"), { instance: "legacy" });
+  await assert.rejects(regular.call("daemon.info"), { code: "daemon_unavailable" });
 
   const isolated = new OpldClient({
     env: { HOME: directory, OPL_DATA_DIR: path.join(directory, "data") },
@@ -651,11 +648,10 @@ test("an explicit data directory isolates the bridge from a running legacy home 
   t.after(() => isolated.close());
   await assert.rejects(isolated.call("daemon.info"), { code: "daemon_unavailable" });
 
-  const selected = await startFakeOpld({ onCall: () => ({ instance: "selected" }) });
+  const selected = await startFakeOpld({ stateDir: isolated.paths.stateDir, onCall: () => ({ instance: "selected" }) });
   t.after(() => selected.close());
-  await mkdir(isolated.paths.runDir, { recursive: true });
-  await copyFile(selected.sessionFile, isolated.paths.sessionFile);
   assert.deepEqual(await isolated.call("daemon.info"), { instance: "selected" });
+  await assert.rejects(regular.call("daemon.info"), { code: "daemon_unavailable" });
 });
 
 test("OplFrameworkBridge connects studioWeixin, merges appStatePatch, routes opl-channel-weixin, and preserves disabled ownership", async (t) => {

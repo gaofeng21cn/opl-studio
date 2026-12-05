@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Hammer } from "lucide-react";
+import { Hammer, Play, Square } from "lucide-react";
 import type { Context } from "@deepseek-ai/cordis";
 import {
   Button,
@@ -43,10 +43,22 @@ export function SuperagentPanel() {
     <PluginErrorBoundary pluginId="@gaofeng21cn/opl-superagent" pluginLabel={zh ? "Superagent 工单台" : "Superagent"} locale={locale}>
       <section className="opl-superagent" data-testid="opl-superagent">
         <header><div><h1>{zh ? "Superagent 工单台" : "Superagent Tickets"}</h1><p>{zh ? "面向外部 GitHub / 飞书来单的无人值守工单台：按来源与授权策略建立工单并自动执行与恢复；个人跨工具长期任务请使用「OPL Flow 总控」，单会话组队请使用「智能体协作」。" : "Unattended ticket desk for external GitHub/Feishu intake. Use OPL Flow for personal cross-carrier goals and Agent collaboration for in-thread teams."}</p></div>
-          <Button disabled={busy || !state} onClick={() => void execute(state?.state === "running" ? "stop" : "start")}>{busy ? (zh ? "处理中…" : "Working…") : state?.state === "running" ? (zh ? "停止" : "Stop") : (zh ? "启动工作台" : "Start workbench")}</Button></header>
+          <Button variant="outline" size="sm" disabled={busy || !state} onClick={() => void execute(state?.state === "running" ? "stop" : "start")}>{state?.state === "running" ? <Square size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}{busy ? (zh ? "处理中…" : "Working…") : state?.state === "running" ? (zh ? "停止" : "Stop") : (zh ? "启动工作台" : "Start workbench")}</Button></header>
         {error && <p role="alert">{error}</p>}
         {state?.error && <p role="alert">{state.error}</p>}
-        {state?.state !== "running" && <p>{zh ? "复用应用的默认模型与登录状态。启动后配置仓库专用账号、来源、授权策略和执行目录；配置与工单会在停止后保留。" : "Uses the app's default models and sign-in. Start the workbench to configure its repository account, Sources, Policy and execution directory. Settings and Tickets persist after stopping."}</p>}
+        {state?.state !== "running" && (
+          <div className="opl-superagent-empty-card">
+            <div className="opl-superagent-empty-icon" aria-hidden="true"><Hammer size={22} /></div>
+            <div className="opl-superagent-empty-copy">
+              <strong>{zh ? "工作台尚未启动" : "Workbench is stopped"}</strong>
+              <p>{zh ? "复用应用的默认模型与登录状态。启动后配置仓库专用账号、来源、授权策略和执行目录；配置与工单会在停止后保留。" : "Uses the app's default models and sign-in. Start the workbench to configure its repository account, Sources, Policy and execution directory. Settings and Tickets persist after stopping."}</p>
+            </div>
+            <Button variant="primary" size="sm" disabled={busy || !state} onClick={() => void execute("start")}>
+              <Play size={14} aria-hidden="true" />
+              {busy ? (zh ? "处理中…" : "Working…") : (zh ? "启动工作台" : "Start workbench")}
+            </Button>
+          </div>
+        )}
         {state?.state === "running" && state.url && (local
           ? <div className="opl-superagent-launch"><div className="opl-superagent-launch-bar"><p>{zh ? "工单工作台已就绪，可直接在下方操作或在新窗口打开。" : "The ticket workbench is ready inline below or in a separate browser tab."}</p><a href={state.url} target="_blank" rel="noopener noreferrer">{zh ? "打开工作台" : "Open workbench"}</a></div><iframe title={zh ? "Superagent 工单工作台" : "Superagent Workbench"} src={state.url} referrerPolicy="no-referrer" /></div>
           : <p>{zh ? "工作台监听当前运行主机的本地回环地址。请在该主机打开，或通过 SSH 转发工作台端口后访问。" : "The workbench listens on the host machine's loopback address. Open it there or forward its port over SSH."}<br /><a href={state.url} target="_blank" rel="noreferrer">{zh ? "本机工作台地址" : "Local workbench address"}</a></p>)}

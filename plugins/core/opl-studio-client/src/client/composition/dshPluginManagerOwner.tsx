@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { settingsEntriesForNativeAppSurface } from "./contributionProjection";
 import { latestPackageOperations, packageStagePresentation, type PackageOperation } from "../workbench/packageOperations";
 import { restartOutcomeMessage } from "../workbench/OplSoftwareUpdates";
@@ -9,7 +9,6 @@ import type { ManagedUpdateProjection } from "../workbench/workbenchModel";
 import { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Switch, Tag } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { PluginManagerOwnerPage, type PluginManagerOwnerItem, type PluginManagerOwnerTab, type PluginManagerOwnerPageProps } from "@opl-vendor/dsh-plugin-manager-page";
 import {
-  bindSnapshotSelector,
   createNavigationStore,
   createPluginHeaderRef
 } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
@@ -61,7 +60,7 @@ export type DshPluginManagerOwnerProps = {
   onRefreshCapabilities?: () => void;
   onUseSoftware?: (packageId: string) => void;
   onConfigureSoftware?: (packageId: string) => void;
-  focus?: { packageId: string; revision: number };
+  focus?: { packageId: string; revision: number; openDetail?: boolean };
   onOpenSettings?: (destination: SettingsDestinationId, focus?: ResourceSettingsFocus) => void;
   statusFilter?: string;
   onStatusFilterChange?: (status: string) => void;
@@ -111,7 +110,10 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       operation: "install" | "update" | "remove";
     } | null>(null);
     const navigation = useMemo(() => createNavigationStore().create(), []);
-    const useStore = useMemo(() => bindSnapshotSelector(navigation), [navigation]);
+    const useStore = useMemo<PluginManagerOwnerPageProps["useStore"]>(
+      () => (selector) => selector(useSyncExternalStore(navigation.subscribe, navigation.getSnapshot, navigation.getSnapshot)),
+      [navigation]
+    );
   const modelRef = useRef(model);
   modelRef.current = model;
   useEffect(() => {
@@ -120,17 +122,20 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       const matchedDsh = dshEntriesRef.current.find(entry => entry.pluginId === focusId || entry.packageName === focusId);
       if (matchedDsh) {
         setScope((matchedDsh.tier === "core_runtime" || dshIntentCategory(matchedDsh.intentCategory) === "dependency") ? "components" : "all");
-        setQuery(focusId);
+        setQuery(props.focus.openDetail ? "" : focusId);
         setTypeFilter("all");
         setStatusFilter("all");
-        navigation.actions.setView({ kind: "list" });
+        navigation.actions.setView(props.focus.openDetail ? { kind: "item", id: matchedDsh.pluginId } : { kind: "list" });
         return;
       }
       const matched = modelRef.current.packageLifecycle.find(item => item.packageId === focusId);
       setScope(matched && packageCatalogScope(matched) === "components" ? "components" : "all");
-      setQuery(focusId);
+      setQuery(props.focus.openDetail ? "" : focusId);
       setTypeFilter("all");
       setStatusFilter("all");
+      if (props.focus.openDetail) {
+        navigation.actions.setView({ kind: "item", id: focusId });
+      }
     }
   }, [props.focus, navigation]);
   const dshBridge = typeof window !== "undefined" ? window.oplStudio : undefined;
@@ -262,7 +267,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const configureAction = (item: AgentPackageLifecycleRef) => {
     const destination = settingsDestinationsFor(item)[0];
     if (!destination || !props.onOpenSettings || operationFor(item)) return null;
-    return <Button size="sm" variant="primary" disabled={busy} onClick={() => props.onOpenSettings?.(destination, destination === "resources" ? { section: "remote", packageId: item.packageId } : undefined)}>{isZh ? "配置" : "Configure"}</Button>;
+    return <Button size="sm" variant="outline" disabled={busy} onClick={() => props.onOpenSettings?.(destination, destination === "resources" ? { section: "remote", packageId: item.packageId } : undefined)}>{isZh ? "配置" : "Configure"}</Button>;
   };
   const manageSourcesAction = (installed = false) => props.onTabChange
     ? <Button size="sm" variant="outline" onClick={() => props.onTabChange?.("sources")}>{installed ? (isZh ? "检查软件源" : "Check source") : (isZh ? "管理软件源" : "Manage sources")}</Button>
@@ -280,7 +285,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     if (!all && !primary && packagePresentLocally(item) && !(props.onUseSoftware && softwareCanStart(item))) {
       const quickConfigure = configureAction(item);
       if (quickConfigure) return quickConfigure;
-      return <Button size="sm" variant="outline" disabled={busy} onClick={() => navigation.actions.setView({ kind: "item", id: item.packageId })}>{isZh ? "查看详情" : "Details"}</Button>;
+      return <Button size="sm" variant="ghost" disabled={busy} onClick={() => navigation.actions.setView({ kind: "item", id: item.packageId })}>{isZh ? "查看详情" : "Details"}</Button>;
     }
     return (all ? actions : primary ? [primary] : []).map(action => <Button key={action.actionId} size="sm" variant={action.kind === "uninstall" || softwareCanStart(item) ? "outline" : "primary"} disabled={busy} onClick={() => run(item, action)}>{action.kind === "install" ? (isZh ? "安装" : "Install") : packageActionLabel(action, locale)}</Button>);
   };
@@ -424,7 +429,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     const rowAction = entry.tier === "core_runtime"
       ? (entry.updateAvailable && props.onTabChange
         ? <Button size="sm" variant="primary" onClick={() => props.onTabChange?.("updates")}>{isZh ? "去更新" : "Update"}</Button>
-        : <Button size="sm" variant="outline" onClick={() => navigation.actions.setView({ kind: "item", id: entry.pluginId })}>{isZh ? "查看详情" : "Details"}</Button>)
+        : <Button size="sm" variant="ghost" onClick={() => navigation.actions.setView({ kind: "item", id: entry.pluginId })}>{isZh ? "查看详情" : "Details"}</Button>)
       : !entry.installed && entry.canInstall && canManage
         ? <Button size="sm" variant="primary" disabled={entryBusy} onClick={() => setDshPendingConfirm({ entry, operation: "install" })}>{entryBusy ? (isZh ? "安装中…" : "Installing…") : (isZh ? "安装" : "Install")}</Button>
         : pendingRestart && dshBridge?.restartNativeApp
@@ -432,10 +437,10 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           : entry.updateAvailable && canManage
             ? <Button size="sm" variant="primary" disabled={entryBusy} onClick={() => setDshPendingConfirm({ entry, operation: "update" })}>{entryBusy ? (isZh ? "更新中…" : "Updating…") : (isZh ? "更新" : "Update")}</Button>
             : entry.enabled && entry.settingsDestination && props.onOpenSettings
-              ? <Button size="sm" variant="primary" disabled={entryBusy} onClick={() => props.onOpenSettings?.(entry.settingsDestination!, { packageId: entry.pluginId, ...(category === "channel" && entry.settingsDestination === "resources" ? { section: "remote" } : {}) })}>{isZh ? "配置" : "Configure"}</Button>
+              ? <Button size="sm" variant="outline" disabled={entryBusy} onClick={() => props.onOpenSettings?.(entry.settingsDestination!, { packageId: entry.pluginId, ...(category === "channel" && entry.settingsDestination === "resources" ? { section: "remote" } : {}) })}>{isZh ? "配置" : "Configure"}</Button>
               : !entry.enabled && canToggle
                 ? <Button size="sm" variant="outline" disabled={entryBusy} onClick={() => void runDshPluginAction(entry.pluginId, "enable", entry.packageName)}>{isZh ? "启用" : "Enable"}</Button>
-                : <Button size="sm" variant="outline" disabled={entryBusy} onClick={() => navigation.actions.setView({ kind: "item", id: entry.pluginId })}>{isZh ? "查看详情" : "Details"}</Button>;
+                : <Button size="sm" variant="ghost" disabled={entryBusy} onClick={() => navigation.actions.setView({ kind: "item", id: entry.pluginId })}>{isZh ? "查看详情" : "Details"}</Button>;
 
     const restartNoteForMutate = Boolean(entry.requiresRestartOnMutate ?? (entry.active && entry.tier === "external_plugin"));
     return {
@@ -443,7 +448,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       title,
       icon: <SoftwareArtwork identity={entry.pluginId} label={title} kind={category} />,
       description: <span className="opl-catalog-row-description">{description}</span>,
-      tags: <CatalogRowFacts type={typeLabel} installedVersion={entry.version ?? undefined} availableVersion={entry.pendingVersion ?? entry.availableVersion ?? undefined} state={state} locale={locale} />,
+      tags: <CatalogRowFacts type={typeLabel} installedVersion={entry.version ?? undefined} availableVersion={entry.pendingVersion ?? entry.availableVersion ?? (entry.installed ? entry.version ?? undefined : undefined)} state={state} locale={locale} />,
       status: <CatalogState state={state} locale={locale} label={statusLabel} />,
       actions: <span className="opl-catalog-row-actions">{rowAction}</span>,
       detailActions: entry.installed && canToggle
@@ -461,7 +466,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
             <div><dt>{isZh ? "安装方式" : "Installation method"}</dt><dd>{entry.tier === "external_plugin" ? "DSH / npm" : (isZh ? "内置 DSH 插件" : "Built-in DSH plugin")}</dd></div>
             <div><dt>{isZh ? "当前版本" : "Current version"}</dt><dd>{entry.version ?? "—"}</dd></div>
             {entry.activeVersion ? <div><dt>{isZh ? "运行版本" : "Running version"}</dt><dd>{entry.activeVersion}</dd></div> : null}
-            <div><dt>{isZh ? "可用版本" : "Available version"}</dt><dd>{entry.availableVersion ?? "—"}</dd></div>
+            <div><dt>{isZh ? "可用版本" : "Available version"}</dt><dd>{entry.availableVersion ?? (entry.installed ? (entry.version ?? "—") : "—")}</dd></div>
           </dl>
           {pendingRestart ? <div className="opl-software-continuation">
             <p role="status">{entry.pendingOperation === "update"
@@ -549,7 +554,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   return <div className="opl-dsh-plugin-manager opl-software-center" data-testid="opl-settings-agent-catalog" data-catalog-scope={scope}>
     <PluginManagerOwnerPage t={translate} title={props.pageTitle ?? (isZh ? "软件目录" : "Software catalog")} intro={props.pageIntro ?? (isZh ? "按需安装、组合与更新软件和插件" : "Install, compose, and update software and plugins")} installedLabel={isZh ? "软件" : "Software"} groups={visibleGroups} tabs={props.contributedTabs} selectedTab={props.selectedTab} onTabChange={props.onTabChange} onRefresh={props.onRefresh}
       useStore={useStore} actions={navigation.actions} createHeaderRef={typeof ResizeObserver === "undefined" ? () => noop : createPluginHeaderRef} headerStatus={<>{props.headerStatus}{(props.selectedTab ?? "installed") === "installed" ? filters : null}</>}
-      toolbar={<>{openNpmPluginSupported && scope !== "external" ? <Button variant="outline" size="sm" data-testid="opl-toolbar-open-dsh-install" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension…"}</Button> : null}{props.onTabChange ? <Button variant="outline" size="sm" onClick={() => props.onTabChange?.("sources")}>{isZh ? "管理软件源" : "Manage sources"}</Button> : null}{model.officialProfileRestore ? <Button variant="outline" size="sm" data-testid="settings-agents-restore-official-profile" disabled={busy} onClick={() => onAction({ key: "official-profile:restore", actionId: model.officialProfileRestore!.id, label: isZh ? "恢复官方组合" : "Restore official combination", payload: { intent: "explicit_restore" }, confirmationRequired: true, dryRunSupported: model.officialProfileRestore!.dryRunSupported })}>{isZh ? "恢复官方组合" : "Restore official combination"}</Button> : null}</>} empty={<p>{props.stateStatus === "loading" ? (isZh ? "正在读取软件目录…" : "Reading the software catalog…") : (isZh ? scope === "components" ? "当前没有单独列出的运行组件。" : "没有符合条件的软件。请调整筛选或刷新目录。" : scope === "components" ? "No runtime components are listed separately." : "No matching software. Adjust filters or refresh the catalog.")}</p>} />
+      toolbar={<>{openNpmPluginSupported && scope !== "external" ? <Button variant="primary" size="sm" data-testid="opl-toolbar-open-dsh-install" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension…"}</Button> : null}{props.onTabChange ? <Button variant="outline" size="sm" onClick={() => props.onTabChange?.("sources")}>{isZh ? "管理软件源" : "Manage sources"}</Button> : null}{model.officialProfileRestore ? <Button variant="outline" size="sm" data-testid="settings-agents-restore-official-profile" disabled={busy} onClick={() => onAction({ key: "official-profile:restore", actionId: model.officialProfileRestore!.id, label: isZh ? "恢复官方组合" : "Restore official combination", payload: { intent: "explicit_restore" }, confirmationRequired: true, dryRunSupported: model.officialProfileRestore!.dryRunSupported })}>{isZh ? "恢复官方组合" : "Restore official combination"}</Button> : null}</>} empty={<p>{props.stateStatus === "loading" ? (isZh ? "正在读取软件目录…" : "Reading the software catalog…") : (isZh ? scope === "components" ? "当前没有单独列出的运行组件。" : "没有符合条件的软件。请调整筛选或刷新目录。" : scope === "components" ? "No runtime components are listed separately." : "No matching software. Adjust filters or refresh the catalog.")}</p>} />
     {dshPendingConfirm ? <Modal open onClose={() => setDshPendingConfirm(null)} closeLabel={isZh ? "关闭" : "Close"} title={
       dshPendingConfirm.operation === "install"
         ? (isZh ? `确认安装 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm install ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)

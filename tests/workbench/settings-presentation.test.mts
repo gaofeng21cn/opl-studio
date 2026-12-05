@@ -1169,6 +1169,16 @@ test("nativeAppUpdateFeedback and formatStatus translate updater outcomes withou
   assert.equal(formatStatus("installing", "zh"), "正在安装更新");
   assert.equal(formatStatus("restart_scheduled", "zh"), "正在重启");
   assert.equal(formatStatus("idle", "zh"), "就绪");
+
+  const rawHttpError = [
+    "HttpError: 404 \"https://github.com/gaofeng21cn/one-person-lab-app/releases/download/dsh-plugins-latest/latest-mac.yml\"",
+    "Headers: {\"content-type\": \"text/plain\"}",
+    "    at createHttpError (/Users/gaofeng/workspace/.worktrees/fix-opl-studio-release/node_modules/electron-updater/out/util.js:12:3)"
+  ].join("\n");
+  const sanitized = nativeAppUpdateFeedback({ ...base, operation: "check", supported: true, state: "error", message: rawHttpError }, "check", "zh");
+  assert.equal(sanitized.tone, "attention");
+  assert.equal(sanitized.message, "当前通道暂未发布匹配的桌面更新清单，稍后将自动重试。");
+  assert.doesNotMatch(sanitized.message, /HttpError|Headers:|\/Users\//);
 });
 
 test("OplSoftwareUpdates manages external packages, Billion Context restarts, and DSH plugin retries uniformly", async () => {

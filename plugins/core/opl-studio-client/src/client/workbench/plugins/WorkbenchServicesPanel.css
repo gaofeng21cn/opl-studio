@@ -91,3 +91,37 @@
 .opl-dsh-schedule-history article strong { overflow-wrap: anywhere; font-weight: 500; }
 .opl-dsh-schedule-history article small, .opl-dsh-schedule-history article p { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .opl-dsh-schedule-history article p { margin: 0; }
+
+/* Fix schedule recommendation card height/layout inside DSH Task Manager */
+.opl-dsh-schedule-page [class*="recommendationGrid_"] {
+  gap: 12px 16px;
+  align-items: stretch;
+}
+.opl-dsh-schedule-page [data-testid="schedule-recommendations"] li {
+  display: flex;
+}
+.opl-dsh-schedule-page [data-testid="schedule-recommendations"] li > button,
+.opl-dsh-schedule-page [class*="recommendationGrid_"] [class*="recommendation_"] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100%;
+  height: auto;
+  min-height: 76px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-lg);
+  text-align: left;
+  white-space: normal;
+  box-sizing: border-box;
+}
+.opl-dsh-schedule-page [class*="recommendation_"] > :last-child,
+.opl-dsh-schedule-page [data-testid="schedule-recommendations"] li > button > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+.opl-dsh-schedule-page [class*="listRows_"] [class*="row_"] {
+  height: auto;
+  min-height: 56px;
+}

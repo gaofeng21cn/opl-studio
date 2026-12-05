@@ -403,8 +403,8 @@ function buildRuntimeEnvironment(runtime, env) {
     path.join(runtime, "node", "bin"),
     path.join(runtime, "uv", "bin"),
     pythonBin,
-    ...SYSTEM_PATH_ENTRIES,
-    env.PATH
+    env.PATH,
+    ...SYSTEM_PATH_ENTRIES
   ]).join(path.delimiter);
   const result = {
     ...env,

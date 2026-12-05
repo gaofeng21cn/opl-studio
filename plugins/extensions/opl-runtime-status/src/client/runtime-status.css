@@ -136,10 +136,16 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.runtime-archive-button[aria-pressed="true"],
-.runtime-view-switch button[aria-pressed="true"] {
+.runtime-archive-button[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-active);
   font-weight: 500;
+}
+
+.runtime-view-switch button[aria-pressed="true"] {
+  background: var(--opl-canvas);
+  color: var(--opl-text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .runtime-icon-button,
@@ -293,13 +299,22 @@
 
 .runtime-scope-band select,
 .runtime-list-controls select {
+  appearance: none;
+  -webkit-appearance: none;
   min-width: 0;
   height: var(--opl-control-md);
   padding: 0 28px 0 9px;
   border: 0.5px solid var(--opl-border);
   border-radius: var(--opl-radius-control);
-  background: var(--opl-canvas);
+  background-color: var(--opl-canvas);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%238c8c8c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
   color: var(--opl-text);
+  font: inherit;
+  font-size: var(--opl-text-xs);
+  cursor: pointer;
 }
 
 .runtime-list-heading {
@@ -332,26 +347,32 @@
 
 .runtime-view-switch {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border: 0.5px solid var(--opl-border);
   border-radius: var(--opl-radius-control);
-  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
 }
 
 .runtime-view-switch button {
-  height: calc(var(--opl-control-md) - 2px);
+  height: calc(var(--opl-control-md) - 6px);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0 9px;
   border: 0;
-  background: var(--opl-canvas);
-  color: var(--opl-text);
+  border-radius: calc(var(--opl-radius-control) - 2px);
+  background: transparent;
+  color: var(--opl-muted);
   font-size: var(--opl-text-xs);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
-.runtime-view-switch button + button {
-  border-inline-start: 0.5px solid var(--opl-border);
+.runtime-view-switch button:hover:not([aria-pressed="true"]) {
+  color: var(--opl-text);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .runtime-project-groups {

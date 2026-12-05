@@ -39,3 +39,16 @@
                  <PanelMoreMenu
                    wide={wide}
                    label={t('panels.more')}
+diff --git a/packages/client/ui-workspace/src/client/rows/Rows.tsx b/packages/client/ui-workspace/src/client/rows/Rows.tsx
+index 00d8862..09a08a7 100644
+--- a/packages/client/ui-workspace/src/client/rows/Rows.tsx
++++ b/packages/client/ui-workspace/src/client/rows/Rows.tsx
+@@ -93,7 +93,7 @@ function WorkspaceHoverContent({ label, cwd, createdAt, t }: {
+     <div className={css.hoverContent}>
+       <div className={css.hoverTitle}>{label}</div>
+       <div className={css.hoverPath}>{cwd}</div>
+-      <div className={css.hoverTime}>{createdLabel(createdAt, t)}</div>
++      {Number.isFinite(createdAt) && createdAt > 0 ? <div className={css.hoverTime}>{createdLabel(createdAt, t)}</div> : null}
+     </div>
+   )
+ }

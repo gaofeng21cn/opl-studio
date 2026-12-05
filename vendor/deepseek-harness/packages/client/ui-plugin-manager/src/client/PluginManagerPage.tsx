@@ -700,14 +700,14 @@ function OwnerDetail({ item, t, onBack }: { item: PluginManagerOwnerItem; t: Tra
 
 /** Owner branch shares the DSH page's layout, card, detail, tabs, and navigation primitives only. */
 export function PluginManagerOwnerPage(props: PluginManagerOwnerPageProps): ReactNode {
-  const [openId, setOpenId] = useState<string | null>(null)
+  const view = props.useStore(state => state.view)
+  const openId = view.kind === 'package' ? view.name : view.kind === 'item' ? view.id : null
   const selected = props.selectedTab ?? 'installed'
   const tabs = props.tabs ?? []
   const item = props.groups.flatMap(group => group.items).find(candidate => candidate.id === openId)
   const [headerRef] = useState(props.createHeaderRef)
   const { setView, setTab } = props.actions
-  useEffect(() => { if (openId === null) setView({ kind: 'list' }) }, [openId, setView])
-  const back = () => { setOpenId(null); setView({ kind: 'list' }) }
+  const back = () => { setView({ kind: 'list' }) }
   return <section className={css.page} data-plugin-panel data-plugin-owner-panel>
     <div className={css.pageBody} data-plugin-body>
       <div className={`${css.pageBar}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`} data-plugin-bar ref={headerRef}>
@@ -727,7 +727,7 @@ export function PluginManagerOwnerPage(props: PluginManagerOwnerPageProps): Reac
         : item ? <OwnerDetail item={item} t={props.t} onBack={back} /> : <div className={css.installedPanel} id="opl-plugin-owner-installed-panel" role="tabpanel" aria-labelledby="opl-plugin-owner-installed">
           {props.groups.map(group => <section key={group.id} className={css.group} data-plugin-owner-group={group.id}>
             <div className={css.groupHead}><h3 className={css.groupTitle}>{group.label}</h3></div>
-            <ul className={css.cards}>{group.items.map(entry => <OwnerCard key={entry.id} item={entry} t={props.t} onOpen={() => { setView({ kind: 'package', name: entry.id }); setOpenId(entry.id) }} />)}</ul>
+            <ul className={css.cards}>{group.items.map(entry => <OwnerCard key={entry.id} item={entry} t={props.t} onOpen={() => { setView({ kind: 'package', name: entry.id }) }} />)}</ul>
           </section>)}
           {props.groups.every(group => group.items.length === 0) ? props.empty ?? <p className={css.empty}>{props.t('empty')}</p> : null}
         </div>}
