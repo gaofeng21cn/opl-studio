@@ -13,6 +13,7 @@ import { captureDesktopAccessibility } from "./accessibility-qualification.mjs";
 import { createAppLogDirectoryController } from "./app-log-directory.mjs";
 import { resolveDesktopRuntimeEnvironment } from "./process-environment.mjs";
 import { prepareDesktopCodexRuntime } from "./codex-offline-seed.mjs";
+import { prepareDesktopAgyRuntime } from "./agy-offline-seed.mjs";
 import { activateInstalledStudioRuntime, ensureStudioDesktopRuntime, ensureDesktopHostNode, desktopBootstrapFailure } from "./runtime-bootstrap.mjs";
 import { captureOfficialProfileAdmission, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
 import { createShutdownController } from "./shutdown.mjs";
@@ -397,14 +398,27 @@ async function createDesktopHost(appLogDirectory) {
     && process.env.OPL_STUDIO_READ_ONLY !== "1" && process.env.OPL_NATIVE_WORKBENCH_READ_ONLY !== "1";
   let activationStatus = "disabled";
   let activatedCodexPath;
+  let activatedAgyPath;
+  let agyBackgroundPrewarmNeeded = false;
   if (app.isPackaged && !windowsRuntime && !updaterQualificationEnabled
     && process.env.OPL_STUDIO_READ_ONLY !== "1" && process.env.OPL_NATIVE_WORKBENCH_READ_ONLY !== "1") {
-    const startupOpl = createOplPassthrough({ env: activationEnvironment, cwd: homeDir, candidateActionAllowlist: ["codex_install"] });
+    const startupOpl = createOplPassthrough({ env: activationEnvironment, cwd: homeDir, candidateActionAllowlist: ["codex_install", "agy_install"] });
     try {
       ({ activationStatus, activatedCodexPath } = await prepareDesktopCodexRuntime({
         env: activationEnvironment, activatePending: managedUpdatesEnabled, refreshUpdates: managedUpdatesEnabled,
         firstInstall: officialProfileAdmission?.eligible === true && bootstrapStatus === "available",
         onProgress: reportDesktopSetup, opl: startupOpl
+      }));
+      ({
+        activatedAgyPath,
+        backgroundPrewarmNeeded: agyBackgroundPrewarmNeeded
+      } = await prepareDesktopAgyRuntime({
+        env: activationEnvironment,
+        onProgress: reportDesktopSetup,
+        opl: startupOpl
+      }).catch((error) => {
+        console.warn("[OPL:agy-seed] " + (error?.message ?? String(error)));
+        return { activatedAgyPath: undefined, backgroundPrewarmNeeded: false };
       }));
     } finally { await startupOpl.close(); }
     if (runtime?.env.OPL_FULL_RUNTIME_HOME) {
@@ -422,6 +436,7 @@ async function createDesktopHost(appLogDirectory) {
     },
     homeDir,
     activatedCodexPath,
+    activatedAgyPath,
     resourcesPath: process.resourcesPath
   });
   hostEnvironment.OPL_APP_VERSION ??= packageMetadata.oplReleaseVersion ?? app.getVersion();
@@ -436,7 +451,7 @@ async function createDesktopHost(appLogDirectory) {
     workspaceRoot: desktopCodexWorkspaceRoot(),
     env: hostEnvironment,
     candidateActionAllowlist: [
-      "workspace_root_set", "codex_install",
+      "workspace_root_set", "codex_install", "agy_install", "agy_import",
       "settings_apply_opl_packages", "agent_package_update", "agent_package_repair"
     ],
     channelBindingFile: path.join(app.getPath("userData"), "channel-transport-bindings.json"),
@@ -561,6 +576,9 @@ async function createDesktopHost(appLogDirectory) {
       })
     });
     await core.updateMaintenance.start();
+    if (agyBackgroundPrewarmNeeded) {
+      void core.opl?.executeAction?.({ actionId: "agy_install", dryRun: false, payload: { confirmed: true } }).catch(() => undefined);
+    }
   } else if (updater.snapshot().supported && !updaterQualificationEnabled) {
     void updater.perform("check").catch(() => undefined);
   }

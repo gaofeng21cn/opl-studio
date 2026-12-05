@@ -303,6 +303,8 @@ test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP 
     assert.ok(savedSettingsSnapshot.mcpServers.opl_studio_dsh, "opl_studio_dsh MCP must be injected into AGY");
     assert.ok(savedSettingsSnapshot.mcpServers["opl-apps"], "opl-apps MCP must be injected into AGY");
     assert.ok(savedSettingsSnapshot.mcpServers.mas_pubmed, "installed package MCP must be injected into AGY");
+    assert.deepEqual(savedSettingsSnapshot["agy-plugin-marketplaces"], []);
+    assert.equal(savedSettingsSnapshot["enable-marketplace-search-tool"], false);
     assert.equal(savedSettingsSnapshot.skillDirs.length, 1);
 
     // Workspace service works seamlessly on agy:* threads
@@ -368,4 +370,103 @@ test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP 
   } finally {
     await fs.rm(rootDir, { recursive: true, force: true });
   }
+});
+
+test("OplAgyNative falls back to L2 EmbeddedGeminiHarness when agy binary is absent, executes workspace tools, and triggers non-blocking prewarm", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-l2-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  const emptyBinDir = path.join(rootDir, "empty-bin");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(emptyBinDir, { recursive: true });
+  await fs.writeFile(path.join(workspaceDir, "NOTES.md"), "Alpha Biomarker Ready\n", "utf8");
+
+  let prewarmCalls = 0;
+  const fetchRequests = [];
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: {
+      HOME: rootDir,
+      PATH: emptyBinDir,
+      OPL_STATE_DIR: stateDir,
+      GEMINI_API_KEY: "opl-gemini-l2-test-key"
+    },
+    onMissingBinaryPrewarm: async () => {
+      prewarmCalls += 1;
+    },
+    agyFetch: async (url, init) => {
+      fetchRequests.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body) : null });
+      if (String(url).endsWith("/v1beta/models")) {
+        return { ok: true, json: async () => ({ models: [{ name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" }] }) };
+      }
+      const stepIndex = fetchRequests.filter((r) => r.method === "POST").length;
+      if (stepIndex === 1) {
+        const frame = {
+          candidates: [{
+            content: {
+              parts: [{ functionCall: { id: "fc-1", name: "read_file", args: { path: "NOTES.md" } } }]
+            }
+          }]
+        };
+        return {
+          ok: true,
+          headers: { get: () => "application/json" },
+          json: async () => [frame]
+        };
+      }
+      const lastContent = fetchRequests.at(-1).body.contents.at(-1);
+      assert.equal(lastContent.parts[0].functionResponse.name, "read_file");
+      assert.match(lastContent.parts[0].functionResponse.response.content, /Alpha Biomarker Ready/);
+      const ssePayload = [
+        `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: "internal reasoning" }, { text: "L2 Harness verified: " }] } }] })}`,
+        `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "Alpha Biomarker Ready" }] } }] })}`,
+        "data: [DONE]",
+        ""
+      ].join("\n");
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(ssePayload));
+          controller.close();
+        }
+      });
+      return {
+        ok: true,
+        headers: { get: () => "text/event-stream" },
+        body: stream
+      };
+    }
+  });
+
+  t.after(async () => {
+    await agy.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  const caps = await agy.start();
+  assert.equal(caps.available, true);
+  assert.equal(caps.executionTier, "embedded_gemini_l2");
+
+  const deltas = [];
+  agy.on("event", (ev) => {
+    if (ev.method === "item/agentMessage/delta") deltas.push(ev.params.delta);
+  });
+
+  const turn = await agy.transport.sendMessage({
+    prompt: "Inspect NOTES.md and confirm readiness.",
+    model: "gemini-4-neon",
+    cwd: workspaceDir
+  });
+
+  assert.equal(turn.executionTier, "embedded_gemini_l2");
+  assert.equal(turn.transport, "embedded_gemini_http");
+  assert.equal(turn.finalMessage, "L2 Harness verified: Alpha Biomarker Ready");
+  assert.equal(deltas.join(""), "L2 Harness verified: Alpha Biomarker Ready");
+  assert.equal(prewarmCalls, 1);
+  const postCalls = fetchRequests.filter((r) => r.method === "POST");
+  assert.equal(postCalls.length, 2);
+  assert.equal(postCalls[0].body.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
 });

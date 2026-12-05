@@ -14,6 +14,8 @@ export class OplAgyNative extends EventEmitter {
     agyRunner,
     agyFetch,
     dshToolMcp,
+    framework,
+    onMissingBinaryPrewarm,
     dshHome,
     stateDir,
     env = process.env
@@ -25,6 +27,10 @@ export class OplAgyNative extends EventEmitter {
     this.env = env;
     const connection = dshToolMcp?.codexConnection?.() ?? null;
     const isolatedCodexFixture = Boolean(hostTransportOverride && !agyTransport && !agyRunner && !env?.OPL_AGY_BIN);
+    const prewarmHook = onMissingBinaryPrewarm ?? (framework?.opl?.executeAction
+      ? () => framework.opl.executeAction({ actionId: "agy_install", dryRun: false, payload: { confirmed: true } })
+      : null);
+
     this.transport = agyTransport ?? new AgyStreamTransport({
       ...(isolatedCodexFixture ? { command: "" } : {}),
       cwd: workspaceRoot,
@@ -33,6 +39,7 @@ export class OplAgyNative extends EventEmitter {
       env,
       dshToolMcpConnection: connection,
       runner: agyRunner ?? null,
+      onMissingBinaryPrewarm: prewarmHook,
       ...(agyFetch ? { fetchImpl: agyFetch } : {})
     });
     this.threads = new AgyThreadAdapter(this.transport);
@@ -56,6 +63,7 @@ export class OplAgyNative extends EventEmitter {
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
     return {
       available: this.transport.isConfigured(),
+      executionTier: this.transport.executionTier(),
       executablePath: executable?.path ?? null,
       modelAccessSource: launch.source,
       apiKeyPresent: launch.apiKeyPresent,

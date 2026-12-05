@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
 import { resolveHostNode } from "./node-host-runtime.mjs";
+import { agyOfflineSeedEnvironment } from "./agy-offline-seed.mjs";
 import { codexOfflineSeedEnvironment } from "./codex-offline-seed.mjs";
 import { safeDesktopErrorMessage } from "../packages/host-kit/official-profile.mjs";
 
@@ -423,7 +424,7 @@ function buildRuntimeEnvironment(runtime, env) {
   };
   const hermes = path.join(runtime, "bin", "hermes");
   if (fs.existsSync(hermes)) result.OPL_HERMES_BIN = hermes;
-  return codexOfflineSeedEnvironment(runtime, result);
+  return agyOfflineSeedEnvironment(runtime, codexOfflineSeedEnvironment(runtime, result));
 }
 
 function installedFrameworkRoot(homeDir) {

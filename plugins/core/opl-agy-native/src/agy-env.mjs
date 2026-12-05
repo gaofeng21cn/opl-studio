@@ -33,6 +33,24 @@ function isExecutable(filePath) {
   }
 }
 
+function defaultManagedRuntimeRoots(home, env) {
+  if (env.OPL_RUNTIME_ROOT?.trim()) {
+    return [path.resolve(env.OPL_RUNTIME_ROOT.trim())];
+  }
+  if (process.platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return [path.join(localAppData, "OPL", "runtime")];
+  }
+  if (process.platform === "darwin") {
+    return [
+      path.join(home, "Library", "Application Support", "OPL", "runtime"),
+      path.join(home, "Library", "Application Support", "opl-studio", "runtime")
+    ];
+  }
+  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return [path.join(xdgState, "opl", "runtime")];
+}
+
 export function resolveAgyExecutable(env = process.env) {
   const explicit = env.OPL_AGY_BIN?.trim() || env.AGY_CLI_COMMAND?.trim();
   if (explicit) {
@@ -40,12 +58,11 @@ export function resolveAgyExecutable(env = process.env) {
   }
 
   const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
-  const runtimeRoot = env.OPL_RUNTIME_ROOT?.trim()
-    || path.join(home, "Library", "Application Support", "OPL", "runtime");
+  const runtimeBins = defaultManagedRuntimeRoots(home, env).map((root) => path.join(root, "current", "bin"));
   const binName = process.platform === "win32" ? "agy.exe" : "agy";
 
   const candidateDirs = [
-    path.join(runtimeRoot, "current", "bin"),
+    ...runtimeBins,
     "/Applications/Antigravity.app/Contents/Resources/app/bin",
     path.join(home, ".local", "bin"),
     "/opt/homebrew/bin",
@@ -56,7 +73,8 @@ export function resolveAgyExecutable(env = process.env) {
   for (const dir of candidateDirs) {
     const candidate = path.join(dir, binName);
     if (isExecutable(candidate)) {
-      return { path: candidate, source: "discovered" };
+      const isManaged = runtimeBins.some((rb) => path.resolve(dir) === path.resolve(rb));
+      return { path: candidate, source: isManaged ? "managed_runtime" : "discovered" };
     }
     if (process.platform === "win32") {
       const cmdCandidate = path.join(dir, "agy.cmd");
@@ -97,6 +115,13 @@ export function resolveAgyManagedHomeDir(stateDir, env = process.env) {
   return path.join(effectiveStateDir, "carriers", "agy-home");
 }
 
+function applyDeterministicStartupFlags(nextEnv) {
+  nextEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
+  nextEnv.NO_UPDATE_NOTIFIER = "1";
+  nextEnv.DO_NOT_TRACK = "1";
+  nextEnv.ANTIGRAVITY_SENTRY_SAMPLE_RATE = "0";
+}
+
 export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}) {
   const nextEnv = { ...env };
   const stored = readManagedGeminiCredentials(stateDir, env);
@@ -108,7 +133,7 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     const baseUrl = normalizeGeminiGatewayBaseUrl(stored.base_url);
     nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
     nextEnv.GEMINI_API_KEY = stored.api_key;
-    nextEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
+    applyDeterministicStartupFlags(nextEnv);
     return { env: nextEnv, source: "opl_gateway", baseUrl, apiKeyPresent: true };
   }
 
@@ -117,9 +142,9 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     nextEnv.GEMINI_API_KEY = manualKey;
     const baseUrl = env.GOOGLE_GEMINI_BASE_URL?.trim()
       ? normalizeGeminiGatewayBaseUrl(env.GOOGLE_GEMINI_BASE_URL)
-      : null;
-    if (baseUrl) nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
-    nextEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
+      : OPL_GATEWAY_GEMINI_BASE_URL;
+    nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
+    applyDeterministicStartupFlags(nextEnv);
     return {
       env: nextEnv,
       source: baseUrl === OPL_GATEWAY_GEMINI_BASE_URL ? "opl_gateway" : "manual_env",
@@ -128,6 +153,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     };
   }
 
-  nextEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
+  applyDeterministicStartupFlags(nextEnv);
   return { env: nextEnv, source: "none", baseUrl: null, apiKeyPresent: false };
 }

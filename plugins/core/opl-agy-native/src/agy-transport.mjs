@@ -18,6 +18,7 @@ import {
   resolveAgyLaunchEnvironment,
   resolveAgyManagedHomeDir
 } from "./agy-env.mjs";
+import { runEmbeddedGeminiTurn } from "./embedded-gemini-harness.mjs";
 
 export const DEFAULT_GEMINI_MODELS = Object.freeze([
   Object.freeze({
@@ -216,6 +217,7 @@ export class AgyThreadIndexStore {
 
 export class AgyStreamTransport extends EventEmitter {
   constructor({
+    command,
     cwd = process.cwd(),
     stateDir,
     dshHome,
@@ -223,9 +225,11 @@ export class AgyStreamTransport extends EventEmitter {
     dshToolMcpConnection = null,
     computerUseConfigResolver = null,
     runner = null,
-    fetchImpl = globalThis.fetch
+    fetchImpl = globalThis.fetch,
+    onMissingBinaryPrewarm = null
   } = {}) {
     super();
+    this.explicitCommand = command;
     this.cwd = cwd;
     this.stateDir = stateDir;
     this.dshHome = dshHome;
@@ -234,6 +238,8 @@ export class AgyStreamTransport extends EventEmitter {
     this.computerUseConfigResolver = computerUseConfigResolver;
     this.runner = runner;
     this.fetchImpl = fetchImpl;
+    this.onMissingBinaryPrewarm = onMissingBinaryPrewarm;
+    this.prewarmTriggered = false;
     this.initialized = false;
     this.disposed = false;
     this.activeTurns = new Map();
@@ -246,17 +252,33 @@ export class AgyStreamTransport extends EventEmitter {
     this.ephemeralSettingsDir = path.join(indexRoot, "agy-run-settings");
   }
 
+  #resolveExecutable() {
+    if (this.explicitCommand === "") return null;
+    if (typeof this.explicitCommand === "string" && this.explicitCommand.trim()) {
+      return resolveAgyExecutable({ ...this.env, OPL_AGY_BIN: this.explicitCommand.trim() });
+    }
+    return resolveAgyExecutable(this.env);
+  }
+
   isConfigured() {
+    if (this.explicitCommand === "") return false;
     if (this.runner) return true;
-    const executable = resolveAgyExecutable(this.env);
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    return Boolean(executable && launch.apiKeyPresent);
+    // Even if native `agy` binary is not yet installed, L2 EmbeddedGeminiHarness
+    // can serve Gemini turns immediately whenever model access credentials exist.
+    return Boolean(launch.apiKeyPresent);
+  }
+
+  executionTier() {
+    if (this.explicitCommand === "") return "disabled";
+    if (this.runner) return "custom_runner";
+    return this.#resolveExecutable() ? "agy_cli_l1" : "embedded_gemini_l2";
   }
 
   async start() {
     this.disposed = false;
     this.initialized = true;
-    return { available: this.isConfigured() };
+    return { available: this.isConfigured(), executionTier: this.executionTier() };
   }
 
   async stop() {
@@ -273,9 +295,11 @@ export class AgyStreamTransport extends EventEmitter {
   }
 
   async listModels() {
+    if (this.explicitCommand === "") {
+      return { data: [], nextCursor: null };
+    }
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    const executable = resolveAgyExecutable(this.env);
-    if (!this.runner && (!executable || !launch.apiKeyPresent)) {
+    if (!this.runner && !launch.apiKeyPresent) {
       return { data: [], nextCursor: null };
     }
 
@@ -381,6 +405,16 @@ export class AgyStreamTransport extends EventEmitter {
     };
   }
 
+  #triggerBackgroundAgyPrewarm() {
+    if (this.prewarmTriggered || typeof this.onMissingBinaryPrewarm !== "function") return;
+    this.prewarmTriggered = true;
+    Promise.resolve()
+      .then(() => this.onMissingBinaryPrewarm())
+      .catch(() => {
+        this.prewarmTriggered = false;
+      });
+  }
+
   async #executeTurn({
     autoReview = false,
     timeContext = false,
@@ -400,18 +434,16 @@ export class AgyStreamTransport extends EventEmitter {
       throw new AppServerTransportError("invalid_request", "Execution preferences must be booleans");
     }
 
-    const executable = this.runner ? { path: "agy-runner", source: "runner" } : resolveAgyExecutable(this.env);
+    const executable = this.runner ? { path: "agy-runner", source: "runner" } : this.#resolveExecutable();
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    if (!this.runner) {
-      if (!executable) {
-        throw new AppServerTransportError("agy_cli_missing", "AGY CLI executable (agy) was not found on this machine");
-      }
-      if (!launch.apiKeyPresent) {
-        throw new AppServerTransportError(
-          "agy_model_access_unconfigured",
-          "Gemini API key is not configured. Connect OPL Gateway or configure GEMINI_API_KEY first."
-        );
-      }
+    if (!this.runner && !launch.apiKeyPresent) {
+      throw new AppServerTransportError(
+        "agy_model_access_unconfigured",
+        "Gemini API key is not configured. Connect OPL Gateway or configure GEMINI_API_KEY first."
+      );
+    }
+    if (!this.runner && !executable) {
+      this.#triggerBackgroundAgyPrewarm();
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
@@ -449,6 +481,7 @@ export class AgyStreamTransport extends EventEmitter {
       });
     }
 
+    const priorTurns = Array.isArray(existingRecord.turns) ? [...existingRecord.turns] : [];
     const resolvedModel = typeof model === "string" && model.trim() ? model.trim() : "gemini-4-neon";
     const resolvedEffort = normalizeEffortForAgy(resolvedModel, reasoningEffort);
     const turnId = `agy-turn-${crypto.randomUUID()}`;
@@ -473,6 +506,8 @@ export class AgyStreamTransport extends EventEmitter {
     fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
     const settingsFilePath = path.join(this.ephemeralSettingsDir, `settings-${turnId}.json`);
     writeJsonAtomic(settingsFilePath, {
+      "agy-plugin-marketplaces": [],
+      "enable-marketplace-search-tool": false,
       mcpServers: topology.mcpServers,
       skillDirs: topology.skillDirs,
       skills: { directories: topology.skillDirs }
@@ -491,11 +526,13 @@ export class AgyStreamTransport extends EventEmitter {
       ...(existingRecord.nativeConversationId ? ["--conversation", existingRecord.nativeConversationId] : [])
     ];
 
+    const activeTier = this.runner ? "custom_runner" : executable ? "agy_cli_l1" : "embedded_gemini_l2";
     const inProgressTurn = {
       id: turnId,
       status: "inProgress",
       model: resolvedModel,
       effort: resolvedEffort,
+      executionTier: activeTier,
       items: [
         {
           id: `${turnId}:user`,
@@ -508,7 +545,7 @@ export class AgyStreamTransport extends EventEmitter {
     const updatedWithInProgress = this.indexStore.upsert({
       ...existingRecord,
       updatedAt: Math.floor(Date.now() / 1000),
-      turns: [...(existingRecord.turns ?? []), inProgressTurn]
+      turns: [...priorTurns, inProgressTurn]
     });
 
     if (isNewThread) {
@@ -519,9 +556,11 @@ export class AgyStreamTransport extends EventEmitter {
     }
 
     const runPromise = this.#runTurnProcess({
-      executablePath: executable.path,
+      executablePath: executable?.path ?? null,
       cliArgs,
       launchEnv: launch.env,
+      agyHomeDir,
+      priorTurns,
       workingDirectory,
       canonicalThreadId,
       turnId,
@@ -536,7 +575,8 @@ export class AgyStreamTransport extends EventEmitter {
 
     const acceptance = {
       executor: "agy_cli",
-      transport: "stream_json_stdio",
+      executionTier: activeTier,
+      transport: executable || this.runner ? "stream_json_stdio" : "embedded_gemini_http",
       threadId: canonicalThreadId,
       turnId
     };
@@ -553,6 +593,8 @@ export class AgyStreamTransport extends EventEmitter {
     executablePath,
     cliArgs,
     launchEnv,
+    agyHomeDir,
+    priorTurns,
     workingDirectory,
     canonicalThreadId,
     turnId,
@@ -586,6 +628,7 @@ export class AgyStreamTransport extends EventEmitter {
     let nativeConversationId = null;
     let turnStatus = "completed";
     let turnError = null;
+    let usedTier = this.runner ? "custom_runner" : executablePath ? "agy_cli_l1" : "embedded_gemini_l2";
 
     const handleDelta = (delta) => {
       if (!delta) return;
@@ -604,7 +647,7 @@ export class AgyStreamTransport extends EventEmitter {
     try {
       if (this.runner) {
         const result = await this.runner({
-          command: executablePath,
+          command: executablePath ?? "agy-runner",
           args: cliArgs,
           cwd: workingDirectory,
           env: launchEnv,
@@ -635,7 +678,7 @@ export class AgyStreamTransport extends EventEmitter {
         if (typeof result?.nativeConversationId === "string" && result.nativeConversationId.trim()) {
           nativeConversationId = result.nativeConversationId.trim();
         }
-      } else {
+      } else if (executablePath) {
         await new Promise((resolve, reject) => {
           const child = spawn(executablePath, cliArgs, {
             cwd: workingDirectory,
@@ -712,6 +755,27 @@ export class AgyStreamTransport extends EventEmitter {
           child.stdin.write(`${inputPayload}\n`);
           child.stdin.end();
         });
+      } else {
+        usedTier = "embedded_gemini_l2";
+        const embeddedResult = await runEmbeddedGeminiTurn({
+          launchEnv,
+          workingDirectory,
+          agyHomeDir,
+          priorTurns,
+          contextualPrompt,
+          model: resolvedModel,
+          effort: resolvedEffort,
+          permissions,
+          topology,
+          emitDelta: handleDelta,
+          registerAbort: (fn) => { activeState.abort = fn; },
+          fetchImpl: this.fetchImpl
+        });
+        if (activeState.interrupted || embeddedResult?.interrupted) {
+          turnStatus = "interrupted";
+        } else if (typeof embeddedResult?.finalMessage === "string") {
+          explicitResultText = embeddedResult.finalMessage;
+        }
       }
     } catch (error) {
       turnStatus = activeState.interrupted ? "interrupted" : "failed";
@@ -723,6 +787,7 @@ export class AgyStreamTransport extends EventEmitter {
           status: turnStatus,
           model: resolvedModel,
           effort: resolvedEffort,
+          executionTier: usedTier,
           error: turnError,
           items: [
             { id: `${turnId}:user`, type: "userMessage", content: [{ type: "text", text: rawPrompt }] }
@@ -770,6 +835,7 @@ export class AgyStreamTransport extends EventEmitter {
       status: turnStatus,
       model: resolvedModel,
       effort: resolvedEffort,
+      executionTier: usedTier,
       items: [
         {
           id: `${turnId}:user`,
@@ -817,7 +883,8 @@ export class AgyStreamTransport extends EventEmitter {
     const canonicalThread = projectAgyThread(savedRecord, { currentWorkspace: this.cwd });
     return {
       executor: "agy_cli",
-      transport: "stream_json_stdio",
+      executionTier: usedTier,
+      transport: usedTier === "embedded_gemini_l2" ? "embedded_gemini_http" : "stream_json_stdio",
       threadId: canonicalThreadId,
       turnId,
       finalMessage,
@@ -841,7 +908,8 @@ export class AgyThreadAdapter extends EventEmitter {
   capabilities() {
     return {
       available: this.transport.isConfigured(),
-      transport: "agy_stream_json_stdio",
+      executionTier: this.transport.executionTier(),
+      transport: this.transport.executionTier() === "embedded_gemini_l2" ? "embedded_gemini_http" : "agy_stream_json_stdio",
       threadStoreOwner: "agy_cli_conversations"
     };
   }

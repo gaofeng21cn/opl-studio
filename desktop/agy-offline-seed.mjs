@@ -1,0 +1,122 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+export function agyOfflineSeedEnvironment(runtimeRoot, env) {
+  const manifestPath = path.join(runtimeRoot, "manifest", "full-package-manifest.json");
+  if (!fs.existsSync(manifestPath)) return env;
+  const seed = JSON.parse(fs.readFileSync(manifestPath, "utf8")).agy_offline_seed;
+  if (!seed) return env;
+  if (
+    seed.schema !== "opl_full_agy_offline_seed.v1"
+    || !/^\d+\.\d+\.\d+/.test(seed.version ?? "")
+    || seed.installation_owner !== "one-person-lab"
+  ) {
+    throw new Error("Invalid Full Antigravity offline seed identity");
+  }
+  const archive = seed.archive;
+  if (
+    typeof archive?.path !== "string"
+    || !archive.path.startsWith(`runtime-payloads/agy-cli/${seed.version}/`)
+    || !/^[a-f0-9]{64}$/i.test(archive.sha256 ?? "")
+    || !Number.isSafeInteger(archive.size_bytes)
+    || archive.size_bytes <= 0
+  ) {
+    throw new Error("Invalid Full Antigravity seed archive identity");
+  }
+  const file = path.join(runtimeRoot, archive.path);
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (
+    !stat?.isFile()
+    || stat.size !== archive.size_bytes
+    || !fs.realpathSync(file).startsWith(fs.realpathSync(runtimeRoot) + path.sep)
+    || crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") !== archive.sha256.toLowerCase()
+  ) {
+    throw new Error("Full Antigravity offline seed archive does not match its manifest");
+  }
+  return {
+    ...env,
+    OPL_FIRST_RUN_AGY_ARCHIVE: file,
+    OPL_FIRST_RUN_AGY_SHA256: archive.sha256.toLowerCase(),
+    OPL_FIRST_RUN_AGY_VERSION: seed.version
+  };
+}
+
+function executableFile(file) {
+  try {
+    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function hasAgySeed(env) {
+  return Boolean(env?.OPL_FIRST_RUN_AGY_ARCHIVE && env?.OPL_FIRST_RUN_AGY_SHA256);
+}
+
+function hasConfiguredExternalAgy(env, managedBinary, executable) {
+  const selected = env?.OPL_AGY_BIN || env?.AGY_CLI_COMMAND;
+  return Boolean(selected && (!managedBinary || path.resolve(selected) !== path.resolve(managedBinary)) && executable(selected));
+}
+
+export async function prepareDesktopAgyRuntime({
+  env,
+  opl,
+  onProgress = () => {},
+  executable = executableFile
+} = {}) {
+  let activatedAgyPath;
+  let managedBinary;
+  let previewSupported = false;
+
+  if (opl?.executeAction) {
+    try {
+      const preview = await opl.executeAction({ actionId: "agy_install", dryRun: true, payload: {} });
+      const agyInfo = preview?.app_action_execution?.result?.agy ?? preview?.result?.agy;
+      if (agyInfo) {
+        previewSupported = true;
+        managedBinary = agyInfo.managed_binary_path;
+        if (typeof agyInfo.runtime_binary_path === "string" && path.isAbsolute(agyInfo.runtime_binary_path) && executable(agyInfo.runtime_binary_path)) {
+          activatedAgyPath = agyInfo.runtime_binary_path;
+        }
+      }
+    } catch {
+      // Older Framework generations without agy_install fall back cleanly to L2 or PATH discovery.
+    }
+  }
+
+  const bundled = hasAgySeed(env);
+  if (activatedAgyPath || hasConfiguredExternalAgy(env, managedBinary, executable)) {
+    return {
+      activationStatus: "active",
+      activatedAgyPath,
+      backgroundPrewarmNeeded: false
+    };
+  }
+
+  if (bundled && opl?.executeAction) {
+    onProgress({ stage: "preparing_agy", source: "bundled" });
+    const res = await opl.executeAction({
+      actionId: "agy_install",
+      dryRun: false,
+      payload: { confirmed: true }
+    });
+    const installedPath = res?.app_action_execution?.result?.runtime_binary_path ?? res?.result?.runtime_binary_path;
+    if (typeof installedPath === "string" && path.isAbsolute(installedPath) && executable(installedPath)) {
+      activatedAgyPath = installedPath;
+      return {
+        activationStatus: "active",
+        activatedAgyPath,
+        backgroundPrewarmNeeded: false
+      };
+    }
+    throw new Error("Framework could not materialize the bundled Antigravity seed");
+  }
+
+  return {
+    activationStatus: "deferred_background_or_l2",
+    activatedAgyPath: undefined,
+    backgroundPrewarmNeeded: previewSupported && !bundled
+  };
+}

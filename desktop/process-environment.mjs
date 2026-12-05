@@ -72,15 +72,13 @@ export function resolveDesktopRuntimeEnvironment({
   homeDir = os.homedir(),
   resourcesPath = process.resourcesPath,
   activatedCodexPath,
+  activatedAgyPath,
   readDirectory = fs.readdirSync,
   executable = defaultExecutable
 } = {}) {
   const searchDirectories = uniqueDirectories([
     ...String(env.PATH ?? "").split(path.delimiter),
     path.join(homeDir, ".local", "bin"),
-    // `npm install -g` with a custom prefix installs here; a Finder-launched
-    // App inherits only the system PATH, so the prefix has to be searched
-    // explicitly or an existing Codex CLI stays invisible.
     path.join(homeDir, ".npm-global", "bin"),
     path.join(homeDir, ".volta", "bin"),
     path.join(homeDir, ".asdf", "shims"),
@@ -92,14 +90,17 @@ export function resolveDesktopRuntimeEnvironment({
     ...managedRuntimeBins(homeDir, readDirectory),
     "/Applications/ChatGPT.app/Contents/Resources"
   ]);
+  const agySearchDirectories = uniqueDirectories([
+    ...managedRuntimeBins(homeDir, readDirectory),
+    "/Applications/Antigravity.app/Contents/Resources/app/bin",
+    ...searchDirectories
+  ]);
   const oplSearchDirectories = uniqueDirectories([
     ...packagedFullRuntimeBins(resourcesPath),
     ...searchDirectories
   ]);
   const resolved = { ...env, PATH: searchDirectories.join(path.delimiter) };
 
-  // App-owned resources seed first launch; they must not turn into a permanent
-  // external override that prevents Framework's verified current activation.
   const bundledCodex = Boolean(env.OPL_CODEX_BIN && (env.OPL_CODEX_RUNTIME_SOURCE === "opl_bundle_seed"
     || resourcesPath && path.resolve(env.OPL_CODEX_BIN).startsWith(path.resolve(resourcesPath) + path.sep)));
   const explicitCodex = env.CODEX_APP_SERVER_COMMAND
@@ -119,12 +120,21 @@ export function resolveDesktopRuntimeEnvironment({
       ?? findExecutable("codex", [path.join(env.CODEX_HOME || homeDir, ...(env.CODEX_HOME ? [] : [".codex"]), "packages", "standalone", "current"), ...searchDirectories], executable);
     if (codex) resolved.OPL_CODEX_BIN = codex;
   }
+
+  const explicitAgy = env.OPL_AGY_BIN || env.AGY_CLI_COMMAND;
+  if (!explicitAgy && activatedAgyPath && path.isAbsolute(activatedAgyPath) && executable(activatedAgyPath)) {
+    resolved.OPL_AGY_BIN = activatedAgyPath;
+    resolved.OPL_AGY_RUNTIME_SOURCE = "opl_managed_current";
+  }
+  if (!resolved.OPL_AGY_BIN && !resolved.AGY_CLI_COMMAND) {
+    const agy = findExecutable("agy", agySearchDirectories, executable);
+    if (agy) resolved.OPL_AGY_BIN = agy;
+  }
+
   if (!resolved.OPL_APP_OPL_BIN && !resolved.OPL_COMMAND) {
     const opl = findExecutable("opl", oplSearchDirectories, executable);
     if (opl) resolved.OPL_APP_OPL_BIN = opl;
   }
-  // Framework Package actions must use the same selected Codex executable
-  // even when it is outside PATH (for example a migrated standalone carrier).
   if (!resolved.OPL_CODEX_PLUGIN_BIN && resolved.OPL_CODEX_BIN) {
     resolved.OPL_CODEX_PLUGIN_BIN = resolved.OPL_CODEX_BIN;
   }
