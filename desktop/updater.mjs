@@ -117,6 +117,40 @@ function normalizeShellFingerprint(value) {
   return SHELL_FINGERPRINT_PATTERN.test(trimmed) ? trimmed : undefined;
 }
 
+const PRE_V1_CALENDAR_MACHINE_RE = /^26\.(?:[1-9]|1[0-2])\.\d+(?:-(?:nightly|preview)\.\d+)?$/;
+const SIMPLE_SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+export function isPreV1CalendarEpochVersion(version) {
+  if (typeof version !== "string") return false;
+  return PRE_V1_CALENDAR_MACHINE_RE.test(version.trim());
+}
+
+export function compareOplUpdaterVersions(candidateVersion, installedVersion) {
+  const leftRaw = typeof candidateVersion === "string" ? candidateVersion.trim() : "";
+  const rightRaw = typeof installedVersion === "string" ? installedVersion.trim() : "";
+  const leftMatch = SIMPLE_SEMVER_RE.exec(leftRaw);
+  const rightMatch = SIMPLE_SEMVER_RE.exec(rightRaw);
+  if (!leftMatch || !rightMatch) return 0;
+
+  const leftPreV1 = isPreV1CalendarEpochVersion(leftRaw);
+  const rightPreV1 = isPreV1CalendarEpochVersion(rightRaw);
+  // Standard SemVer v1.0.0+ (major 1..19) belongs to the post-calendar GA epoch and strictly supersedes 26.M.D pre-1.0 builds.
+  if (leftPreV1 !== rightPreV1) {
+    return leftPreV1 ? -1 : 1;
+  }
+
+  for (let i = 1; i <= 3; i += 1) {
+    const diff = Number(leftMatch[i]) - Number(rightMatch[i]);
+    if (diff !== 0) return diff;
+  }
+  const leftPre = leftMatch[4] ?? "";
+  const rightPre = rightMatch[4] ?? "";
+  if (!leftPre && !rightPre) return 0;
+  if (!leftPre) return 1;
+  if (!rightPre) return -1;
+  return leftPre.localeCompare(rightPre);
+}
+
 export function decodeDisplayVersionFromMachineVersion(machineVersion) {
   if (typeof machineVersion !== "string" || !machineVersion.trim()) return undefined;
   const raw = machineVersion.trim();
@@ -127,7 +161,7 @@ export function decodeDisplayVersionFromMachineVersion(machineVersion) {
   const encodedPatch = Number(match[3]);
   const preKind = match[4] ?? null;
   const preNum = match[5] !== undefined ? Number(match[5]) : null;
-  if (encodedPatch < 100) return raw;
+  if (year < 20 || encodedPatch < 100) return raw;
 
   const day = Math.floor(encodedPatch / 100);
   const slot = encodedPatch % 100;
@@ -164,22 +198,18 @@ export function resolveOplBlockMapUrls(
     return [new URL(oldPathname, oldBase), newBlockMapUrl];
   }
 
-  const escapedNew = typeof newVersion === "string" && newVersion
-    ? newVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    : "";
-  const replacedPath = escapedNew && typeof oldVersion === "string" && oldVersion
-    ? targetUrl.pathname.replace(new RegExp(escapedNew, "g"), oldVersion)
-    : targetUrl.pathname;
-  if (replacedPath !== targetUrl.pathname) {
-    return [new URL(`${replacedPath}.blockmap`, oldBase), newBlockMapUrl];
-  }
-
   const genericAsset = /^(.*\/One-Person-Lab-)(.+?)(-(?:mac|win|linux)-[^/]+)$/.exec(targetUrl.pathname);
   if (genericAsset && effectiveOldDisplay) {
     const [, prefix, , suffix] = genericAsset;
     return [new URL(`${prefix}${effectiveOldDisplay}${suffix}.blockmap`, oldBase), newBlockMapUrl];
   }
 
+  const escapedNew = typeof newVersion === "string" && newVersion
+    ? newVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    : "";
+  const replacedPath = escapedNew && typeof oldVersion === "string" && oldVersion
+    ? targetUrl.pathname.replace(new RegExp(escapedNew, "g"), oldVersion)
+    : targetUrl.pathname;
   return [new URL(`${replacedPath}.blockmap`, oldBase), newBlockMapUrl];
 }
 
@@ -373,14 +403,26 @@ export function createDesktopUpdater({
     const baseIsUpdateSupported = typeof autoUpdater.isUpdateSupported === "function"
       ? autoUpdater.isUpdateSupported.bind(autoUpdater)
       : null;
-    if (installedShellFingerprint) {
+    const preV1EpochInstalled = isPreV1CalendarEpochVersion(installedVersion);
+    if (preV1EpochInstalled && autoUpdater.allowDowngrade !== true) {
+      // Allow electron-updater's SemVer check to pass when upgrading from 26.M.D pre-1.0 builds to 1.0.0+,
+      // while enforcing strict monotonic progression via compareOplUpdaterVersions inside isUpdateSupported.
+      autoUpdater.allowDowngrade = true;
+    }
+    if (installedShellFingerprint || preV1EpochInstalled) {
       autoUpdater.isUpdateSupported = async (updateInfo) => {
         if (baseIsUpdateSupported && !(await Promise.resolve(baseIsUpdateSupported(updateInfo)))) {
           lastSkippedShellEquivalentVersion = null;
           return false;
         }
+        if (installedVersion && typeof updateInfo?.version === "string") {
+          if (compareOplUpdaterVersions(updateInfo.version, installedVersion) <= 0) {
+            lastSkippedShellEquivalentVersion = null;
+            return false;
+          }
+        }
         const remoteShellFp = normalizeShellFingerprint(updateInfo?.oplShellFingerprint);
-        if (remoteShellFp && remoteShellFp === installedShellFingerprint) {
+        if (installedShellFingerprint && remoteShellFp && remoteShellFp === installedShellFingerprint) {
           lastSkippedShellEquivalentVersion = typeof updateInfo?.version === "string" ? updateInfo.version : null;
           return false;
         }

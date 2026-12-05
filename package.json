@@ -333,6 +333,7 @@
     "qualify:desktop:mac:release": "node scripts/desktop/macos-distribution.mjs --require-release-trust --require-public-feed",
     "qualify:desktop:updater:local": "node scripts/desktop/qualify-local-updater.mjs",
     "qualify:desktop:clean-vm": "node scripts/desktop/qualify-clean-vm.mjs",
+    "qualify:ui-walkthrough": "node scripts/desktop/ui-all-pages-walkthrough.mjs",
     "qualify:desktop:fixture-vm": "node scripts/desktop/qualify-fixture-vm.mjs",
     "diagnose:gateway:persistence": "node scripts/desktop/diagnose-gateway-credential-persistence.mjs",
     "smoke:webui": "node scripts/smoke-webui.mjs",
