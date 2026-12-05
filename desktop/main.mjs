@@ -15,7 +15,7 @@ import { resolveDesktopRuntimeEnvironment } from "./process-environment.mjs";
 import { prepareDesktopCodexRuntime } from "./codex-offline-seed.mjs";
 import { prepareDesktopAgyRuntime } from "./agy-offline-seed.mjs";
 import { activateInstalledStudioRuntime, ensureStudioDesktopRuntime, ensureDesktopHostNode, desktopBootstrapFailure } from "./runtime-bootstrap.mjs";
-import { captureOfficialProfileAdmission, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
+import { captureOfficialProfileAdmission, officialProfileStateDirectory, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
 import { createShutdownController } from "./shutdown.mjs";
 import { createDesktopTray } from "./tray.mjs";
 import { createOplAppBridge } from "./opl-app-bridge.mjs";
@@ -160,6 +160,31 @@ function chromeFallbackFill() {
   return nativeTheme.shouldUseDarkColors ? "#1b1b1c" : "#f9fafb";
 }
 
+function themeSourceFilePath() {
+  return path.join(app.getPath("userData"), "theme-source.json");
+}
+
+function readPersistedThemeSource() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(themeSourceFilePath(), "utf8"));
+    return raw?.themeSource === "light" || raw?.themeSource === "dark" || raw?.themeSource === "system"
+      ? raw.themeSource
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistThemeSource(source) {
+  try {
+    atomicJson(themeSourceFilePath(), { themeSource: source });
+  } catch {
+    // Best-effort theme preference persistence.
+  }
+}
+
+const windowBackdropRefreshers = new WeakMap();
+
 function createWindow() {
   deepLinks.deactivate();
   const window = new BrowserWindow({
@@ -219,7 +244,9 @@ function createWindow() {
       { urls: ["http://127.0.0.1:*/*", "ws://127.0.0.1:*/*"] },
       (details, callback) => {
         const requestHeaders = { ...details.requestHeaders };
-        delete requestHeaders["x-opl-workbench-embed"];
+        for (const key of Object.keys(requestHeaders)) {
+          if (key.toLowerCase() === "x-opl-workbench-embed") delete requestHeaders[key];
+        }
         if (
           mainWindow
           && !mainWindow.isDestroyed()
@@ -227,7 +254,13 @@ function createWindow() {
           && trustedRendererUrl(mainWindow.webContents.mainFrame.url)
         ) {
           try {
-            const secret = workbenchEmbedTargets.get(new URL(details.url).origin);
+            const reqUrl = new URL(details.url);
+            const normalizedOrigin = reqUrl.protocol === "ws:"
+              ? `http://${reqUrl.host}`
+              : reqUrl.protocol === "wss:"
+                ? `https://${reqUrl.host}`
+                : reqUrl.origin;
+            const secret = workbenchEmbedTargets.get(reqUrl.origin) ?? workbenchEmbedTargets.get(normalizedOrigin);
             if (secret) requestHeaders["x-opl-workbench-embed"] = secret;
           } catch {}
         }
@@ -258,22 +291,30 @@ function createWindow() {
   window.on("leave-full-screen", sendFullscreen);
   window.webContents.on("did-finish-load", sendFullscreen);
   if (process.platform === "darwin") {
-    // Reattach native material after hide/minimize so restoration never
-    // exposes the desktop through a temporarily missing vibrancy backing.
-    const applyBackdrop = () => {
+    // Reattach native material after hide/minimize or theme change so restoration
+    // and theme changes rebuild NSVisualEffectView for the active appearance.
+    const applyBackdrop = (options) => {
       if (window.isDestroyed()) return;
       if (window.isMinimized() || !window.isVisible()) {
         window.setVibrancy(null);
         window.setBackgroundColor(chromeFallbackFill());
       } else {
+        if (options?.refreshVibrancy === true) window.setVibrancy(null);
         window.setVibrancy("sidebar");
         window.setBackgroundColor("#00000000");
       }
     };
+    const refreshBackdrop = () => applyBackdrop({ refreshVibrancy: true });
+    windowBackdropRefreshers.set(window, refreshBackdrop);
     window.on("minimize", applyBackdrop);
     window.on("hide", applyBackdrop);
     window.on("restore", applyBackdrop);
     window.on("show", applyBackdrop);
+    nativeTheme.on("updated", refreshBackdrop);
+    window.once("closed", () => {
+      nativeTheme.off("updated", refreshBackdrop);
+      windowBackdropRefreshers.delete(window);
+    });
   }
   window.webContents.once("did-finish-load", () => {
     // GPU initialization can suppress ready-to-show even after the renderer loaded.
@@ -364,6 +405,7 @@ async function createDesktopHost(appLogDirectory) {
       onProgress: reportWindowsSetup
     }) : null;
   if (windowsRuntime) await windowsRuntime.ensureReady();
+  const canonicalStateDir = officialProfileStateDirectory({ homeDir, env: process.env });
   const officialProfileAdmission = app.isPackaged && stableIdentity && !windowsRuntime && !updaterQualificationEnabled
     ? captureOfficialProfileAdmission({ homeDir, env: process.env }) : null;
   let bootstrapStatus = "available";
@@ -386,7 +428,10 @@ async function createDesktopHost(appLogDirectory) {
     PATH: [path.dirname(nodeHost.command), (runtime?.env ?? process.env).PATH].filter(Boolean).join(path.delimiter)
   } : process.env;
   const activationEnvironment = resolveDesktopRuntimeEnvironment({
-    env: runtimeEnvironment,
+    env: {
+      ...runtimeEnvironment,
+      OPL_STATE_DIR: runtimeEnvironment.OPL_STATE_DIR?.trim() || canonicalStateDir
+    },
     homeDir,
     resourcesPath: process.resourcesPath
   });
@@ -432,7 +477,9 @@ async function createDesktopHost(appLogDirectory) {
   if (desktopSetupSnapshot?.status === 'running') reportDesktopSetup({ stage: 'checking_components' });
   const hostEnvironment = resolveDesktopRuntimeEnvironment({
     env: {
-      ...runtimeEnvironment, OPL_APP_PROCESS_INSTANCE_ID: appProcessInstanceId
+      ...runtimeEnvironment,
+      OPL_STATE_DIR: runtimeEnvironment.OPL_STATE_DIR?.trim() || canonicalStateDir,
+      OPL_APP_PROCESS_INSTANCE_ID: appProcessInstanceId
     },
     homeDir,
     activatedCodexPath,
@@ -531,6 +578,15 @@ async function createDesktopHost(appLogDirectory) {
   }) : await createLocalNodeHost({ ...hostOptions, nodeExecutable: nodeHost.command, hostLogPath: path.join(app.getPath("logs"), "host-failure.json") });
 
   core.on("event", (event) => {
+    if (event?.method && (
+      event.method === "thread/started"
+      || event.method === "turn/started"
+      || event.method === "turn/completed"
+      || event.method === "host/app-state-changed"
+      || event.method === "host/availability"
+    )) {
+      oplAppBridge?.invalidateActivity?.();
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send("opl:event", event);
     }
@@ -699,6 +755,10 @@ app.whenReady().then(async () => {
     if (owner === null || owner === undefined || event.sender !== owner.webContents
       || event.senderFrame !== owner.webContents.mainFrame || !trustedRendererUrl(event.senderFrame.url)) return;
     if (source === "light" || source === "dark" || source === "system") nativeTheme.themeSource = source;
+    if (source === "light" || source === "dark" || source === "system") {
+      persistThemeSource(source);
+      windowBackdropRefreshers.get(owner)?.();
+    }
   });
   ipcMain.handle("opl:invoke", async (event, request) => {
     if (quittingApplication) throw new Error("Application is closing");
@@ -744,6 +804,8 @@ app.whenReady().then(async () => {
     if (request?.method === "readInitialize") void activeHost.core.applyOfficialProfileWhenReady?.(result);
     return result;
   });
+  const persistedThemeSource = readPersistedThemeSource();
+  if (persistedThemeSource) nativeTheme.themeSource = persistedThemeSource;
   createWindow();
   void desktopHost(appLogDirectory).then(async (activeHost) => {
     if (importedHandoff) {

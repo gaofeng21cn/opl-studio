@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pill, StateDot, type StateDotState } from "@deepseek-ai/dsh-client-ui-primitives/client";
 
-export function SettingRow({ label, detail, children }: { label: string; detail?: string; children: ReactNode }) {
+export function SettingRow({ label, detail, children }: { label: string; detail?: ReactNode; children: ReactNode }) {
   return (
     <div className="settings-row" data-slot="settings.general.item">
       <div className="settings-row-label">

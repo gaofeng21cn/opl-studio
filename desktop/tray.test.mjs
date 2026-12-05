@@ -364,3 +364,50 @@ test("tray checkForUpdates reports combined plugin updates, catches errors clean
   assert.match(dialogs.at(-1).message, /检查更新失败：offline/);
   controller.destroy();
 });
+
+test("OPL App bridge caches tray activity between idle 3s heartbeats until TTL or dirty event", { skip: process.platform === "win32" }, async t => {
+  const dataDir = await mkdtemp("/tmp/opl-app-cache-");
+  const controlPath = join(dataDir, "control.sock");
+  let listCalls = 0;
+  let stateCalls = 0;
+  const control = createServer(socket => {
+    let buffer = "";
+    socket.on("error", () => {});
+    socket.on("data", chunk => {
+      buffer += chunk;
+      if (!buffer.includes("\n")) return;
+      const request = JSON.parse(buffer);
+      socket.end(JSON.stringify({ ok: true, value: request.command === "status" ? { running: true } : { menuBar: { active: false } } }));
+    });
+  });
+  control.listen(controlPath);
+  await once(control, "listening");
+  await chmod(controlPath, 0o600);
+  const bridge = createOplAppBridge({
+    dataDir,
+    pid: 2345,
+    intervalMs: 15,
+    activityTtlMs: 60_000,
+    invokeHost: async (method) => {
+      if (method === "listThreads") {
+        listCalls += 1;
+        return { data: [] };
+      }
+      stateCalls += 1;
+      return {};
+    },
+    getWindow: () => ({ isVisible: () => true })
+  });
+  t.after(async () => {
+    await bridge.close();
+    control.closeAllConnections?.();
+    if (control.listening) await new Promise(resolve => control.close(resolve));
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  await waitForBridge(() => listCalls === 1 && stateCalls === 1);
+  await delay(60);
+  assert.equal(listCalls, 1);
+  assert.equal(stateCalls, 1);
+  bridge.invalidateActivity();
+  await waitForBridge(() => listCalls === 2 && stateCalls === 2);
+});

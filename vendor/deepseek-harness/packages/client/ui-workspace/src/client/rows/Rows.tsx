@@ -93,7 +93,7 @@ function WorkspaceHoverContent({ label, cwd, createdAt, t }: {
     <div className={css.hoverContent}>
       <div className={css.hoverTitle}>{label}</div>
       <div className={css.hoverPath}>{cwd}</div>
-      <div className={css.hoverTime}>{createdLabel(createdAt, t)}</div>
+      {Number.isFinite(createdAt) && createdAt > 0 ? <div className={css.hoverTime}>{createdLabel(createdAt, t)}</div> : null}
     </div>
   )
 }

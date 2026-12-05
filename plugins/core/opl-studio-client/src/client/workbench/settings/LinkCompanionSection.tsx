@@ -232,7 +232,12 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         })}><Smartphone size={14} aria-hidden="true" />{zh ? "开启手机访问" : "Enable phone access"}</button>}
     </SettingRow>
     <SettingRow label={zh ? "连接状态" : "Connection status"} detail={standaloneActive && state?.account?.signedIn && state.account.email ? (zh ? `已绑定账号：${state.account.email}` : `Account: ${state.account.email}`) : undefined}>
-      <span role="status" aria-live="polite">{statusText}</span>
+      <span
+        className="settings-status"
+        data-tone={connectionReplaced || connection === "account_required" || connection === "error" ? "attention" : connection === "ready" ? "ready" : "neutral"}
+        role="status"
+        aria-live="polite"
+      ><span aria-hidden="true" />{statusText}</span>
       {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL 账号" : "Open OPL account"}</button> : null}
       {(connectionReplaced || needsRecovery(state?.internet)) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { recoveryAttempt.current = 0; updateStatus(await bridge.reconnectInternet()); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "立即重连" : "Reconnect now"}</button> : null}
     </SettingRow>

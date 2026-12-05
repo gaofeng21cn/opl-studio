@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises";
 import os from "node:os";
@@ -204,4 +205,42 @@ test("unconfirmed native dispatch fails closed and official Stop interrupts the 
     assert.equal(transport.calls.filter(call => call.method === "turn/start").length, before);
     assert.equal(ctx.oplCodexAgents.state.bindings[root.id].attempt.status, "dispatching");
   } finally { await host?.core.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Team Bots workbench iframe allows trusted desktop embed headers across cross-site fetch while rejecting unauthenticated cross-site probes", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "opl-team-bots-embed-"));
+  const transport = new CodexFixture();
+  let host;
+  try {
+    host = await boot(home, transport);
+    const started = await host.context.oplTeamBots.start();
+    assert.equal(started.state, "running");
+    const target = host.context.oplTeamBots.embedTarget();
+    assert.ok(target?.origin && target?.embedSecret);
+    const requestUrl = new URL(started.url);
+    const probe = (reqPath, headers) => new Promise((resolve, reject) => {
+      const req = http.get({
+        hostname: requestUrl.hostname,
+        port: Number(requestUrl.port),
+        path: reqPath,
+        headers
+      }, (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => { body += chunk; });
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+      });
+      req.on("error", reject);
+    });
+    const denied = await probe("/", { "Sec-Fetch-Site": "cross-site" });
+    assert.equal(denied.status, 403);
+    const allowed = await probe(`${requestUrl.pathname}${requestUrl.search}`, {
+      "Sec-Fetch-Site": "cross-site",
+      "x-opl-workbench-embed": target.embedSecret
+    });
+    assert.equal(allowed.status, 200);
+  } finally {
+    await host?.core.close();
+    await rm(home, { recursive: true, force: true });
+  }
 });

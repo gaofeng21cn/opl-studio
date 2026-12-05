@@ -99,7 +99,8 @@ export const codexWorkbenchStyleSettingsCore = `  .settings-detail {
     padding-bottom: 40px;
   }
 
-  .settings-content > [role="radiogroup"] {
+  .settings-content > [role="radiogroup"],
+  .settings-content > [role="tablist"] {
     align-self: flex-start;
   }
 
@@ -515,7 +516,16 @@ export const codexWorkbenchStyleSettingsCore = `  .settings-detail {
   }
 
   .setting-select {
-    min-width: 108px;
+    appearance: none;
+    -webkit-appearance: none;
+    width: 220px;
+    max-width: 100%;
+    padding: 0 30px 0 10px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%238c8c8c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 12px 12px;
+    cursor: pointer;
   }
 
   .settings-page-summary {

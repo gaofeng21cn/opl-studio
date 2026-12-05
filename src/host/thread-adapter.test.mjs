@@ -265,3 +265,26 @@ test("projectCodexThread rolls subdirectories up to project roots and marks scra
     fs.rmSync(codexHome, { recursive: true, force: true });
   }
 });
+
+test("adapter stops pagination immediately once scalar limit is satisfied", async () => {
+  const calls = [];
+  const transport = {
+    initialized: true,
+    cwd: "/workspace/current",
+    on() {},
+    off() {},
+    async listThreads(params) {
+      calls.push(params);
+      if (params.cursor) throw new Error("should not fetch additional pages once limit is reached");
+      return {
+        data: Array.from({ length: 8 }, (_, index) => thread(`t-${index + 1}`)),
+        nextCursor: "page-2"
+      };
+    }
+  };
+  const adapter = new CodexThreadAdapter(transport);
+  const result = await adapter.listThreads({ archived: false, limit: 8 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].limit, 8);
+  assert.equal(result.data.length, 8);
+});

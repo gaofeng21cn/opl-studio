@@ -276,6 +276,12 @@ function readPackageMetadataResolvers(dir, installAnchor) {
   return { readManifest, runtimeVersion: readManifest("@deepseek-ai/dsh-app-boot").version };
 }
 
+function sameCompatTrackRange(baseline) {
+  const parsed = semver.parse(baseline);
+  if (!parsed) return `^${baseline}`;
+  return parsed.major === 0 ? `^0.${parsed.minor}.0` : `^${parsed.major}.0.0`;
+}
+
 /** Resolve published versions from the anonymous public release feed with DSH metadata admission. */
 export async function resolvePublicFeedVersions(names, dir, installAnchor, { feedUrl = process.env.OPL_DSH_PLUGIN_FEED_URL || PUBLIC_FEED_URL, fetchImpl = fetch, timeoutMs = 15000, mirrorOrigin, env = process.env } = {}) {
   const { readManifest, runtimeVersion } = readPackageMetadataResolvers(dir, installAnchor);
@@ -329,14 +335,16 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
   for (const name of names) {
     const baseline = readManifest(name).version;
     const entries = Array.isArray(feed.plugins[name]) ? feed.plugins[name] : [];
-    const compatibleCandidates = entries
+    const trackRange = sameCompatTrackRange(baseline);
+    const validEntries = entries
       .filter(entry => entry && typeof entry.version === "string"
         && semver.valid(entry.version)
-        && !semver.prerelease(entry.version)
-        && semver.satisfies(entry.version, "^" + baseline))
+        && !semver.prerelease(entry.version))
       .sort((left, right) => semver.rcompare(left.version, right.version));
+    const upgradeOrSame = validEntries.filter(entry => semver.satisfies(entry.version, "^" + baseline));
     let selected = null;
-    for (const entry of compatibleCandidates) {
+    let sawIncompatibleNewer = false;
+    for (const entry of upgradeOrSame) {
       if (typeof entry.tarballUrl !== "string" || !isAllowedTarballUrl(entry.tarballUrl, allowLoopbackHttp)) continue;
       if (!parseIntegrity(entry.integrity)) continue;
       const manifest = {
@@ -349,9 +357,19 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
         selected = entry;
         break;
       }
+      if (semver.gt(entry.version, baseline)) sawIncompatibleNewer = true;
     }
-    resolved[name] = selected
-      ? { available: true, version: selected.version, tarballUrl: selected.tarballUrl, integrity: selected.integrity, source: "public_feed" }
+    if (selected) {
+      resolved[name] = { available: true, version: selected.version, tarballUrl: selected.tarballUrl, integrity: selected.integrity, source: "public_feed" };
+      continue;
+    }
+    const olderCompatible = !sawIncompatibleNewer && validEntries.find((entry) => {
+      if (!semver.lt(entry.version, baseline) || !semver.satisfies(entry.version, trackRange)) return false;
+      const manifest = { name, version: entry.version, engines: entry.engines, peerDependencies: entry.peerDependencies };
+      return !evaluatePluginCompatibility(manifest, {}, runtimeVersion);
+    });
+    resolved[name] = olderCompatible
+      ? { available: true, version: baseline, source: "public_feed" }
       : { available: false, reason: "no_compatible_version" };
   }
   return resolved;
@@ -426,15 +444,27 @@ export async function resolveRegistryVersions(names, dir, installAnchor, view = 
   for (const name of names) {
     try {
       const baseline = readManifest(name).version;
+      const trackRange = sameCompatTrackRange(baseline);
       const answer = await query(name, ["versions"]);
       const listed = Array.isArray(answer) ? answer : typeof answer === "string" ? [answer] : answer?.versions;
       if (!Array.isArray(listed)) throw Object.assign(new Error("Registry returned no versions"), { code: "invalid_registry_response" });
-      const versions = listed.filter(version => semver.valid(version) && !semver.prerelease(version) && semver.satisfies(version, "^" + baseline)).sort(semver.rcompare);
+      const validVersions = listed.filter(version => semver.valid(version) && !semver.prerelease(version)).sort(semver.rcompare);
+      const versions = validVersions.filter(version => semver.satisfies(version, "^" + baseline));
       let selected;
+      let sawIncompatibleNewer = false;
       for (const version of versions) {
         const manifest = await query(name + "@" + version, ["name", "version", "engines", "peerDependencies"]);
         if (manifest?.name !== name || manifest.version !== version) throw Object.assign(new Error("Registry package identity mismatch"), { code: "invalid_registry_response" });
         if (!evaluatePluginCompatibility(manifest, {}, runtimeVersion)) { selected = version; break; }
+        if (semver.gt(version, baseline)) sawIncompatibleNewer = true;
+      }
+      if (!selected && !sawIncompatibleNewer) {
+        const olderTrack = validVersions.filter(version => semver.lt(version, baseline) && semver.satisfies(version, trackRange));
+        for (const version of olderTrack) {
+          const manifest = await query(name + "@" + version, ["name", "version", "engines", "peerDependencies"]);
+          if (manifest?.name !== name || manifest.version !== version) throw Object.assign(new Error("Registry package identity mismatch"), { code: "invalid_registry_response" });
+          if (!evaluatePluginCompatibility(manifest, {}, runtimeVersion)) { selected = baseline; break; }
+        }
       }
       resolved[name] = selected ? { version: selected, available: true } : { available: false, reason: "no_compatible_version" };
     } catch (error) {

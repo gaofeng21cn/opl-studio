@@ -62,7 +62,21 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
   .opl-dsh-owner-filters > :first-child { flex: 1 1 280px; min-width: 160px; }
   .opl-dsh-owner-filters input { width: 100%; }
   .opl-dsh-owner-filters input::placeholder { color: var(--dsw-alias-label-secondary); opacity: 1; }
-  .opl-dsh-owner-filters select { min-height: 32px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); padding: 4px 8px; }
+  .opl-dsh-owner-filters select {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 32px;
+    border: 0.5px solid var(--dsw-alias-border-l3);
+    border-radius: var(--dsw-radius-lg);
+    background-color: var(--dsw-alias-bg-base);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%238c8c8c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 12px 12px;
+    color: var(--dsw-alias-label-primary);
+    padding: 4px 28px 4px 10px;
+    cursor: pointer;
+  }
   .opl-dsh-owner-section { min-width: 0; font-size: var(--dsw-font-xs-13-font-size); line-height: var(--dsw-font-xs-13-line-height); color: var(--dsw-alias-label-secondary); }
   .opl-software-installation { padding: 16px 0; border-top: 0.5px solid var(--dsw-alias-border-l3); }
   .opl-software-installation-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }

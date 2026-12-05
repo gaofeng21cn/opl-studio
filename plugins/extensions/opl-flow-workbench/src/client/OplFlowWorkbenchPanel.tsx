@@ -59,7 +59,6 @@ function collectHostStyles() {
       "--color-text-secondary": token("--dsw-alias-label-secondary"),
       "--color-text-inverse": token("--dsw-alias-label-primary-foreground"),
       "--color-text-info": token("--dsw-alias-state-business-primary"),
-      "--color-accent-primary": token("--dsw-alias-state-business-primary"),
       "--color-text-danger": token("--dsw-alias-state-error-primary"),
       "--color-text-warning": token("--dsw-alias-state-warn-label"),
       "--color-text-success": token("--dsw-alias-state-success-primary"),
@@ -69,9 +68,8 @@ function collectHostStyles() {
       "--border-radius-md": token("--dsw-radius-md"),
       "--border-radius-lg": token("--dsw-radius-lg"),
       "--font-text-md-size": contentFontSize,
-      "--opl-content-font-size": contentFontSize,
       "--font-text-md-line-height": token("--dsw-font-s-14-line-height")
-    } as unknown as McpUiStyles
+    } as McpUiStyles
   };
 }
 
@@ -86,20 +84,25 @@ function intentKey(intent: OplFlowHostNavigationIntent): string {
 }
 
 function formatOplFlowHostError(rawError: string, zh: boolean): { summary: string; details?: string } {
-  const technical = /(?:Traceback \(most recent call last\)|ModuleNotFoundError:|ImportError:|File "\/Users\/|# noqa)/.test(rawError);
+  const technical = /(?:ENTRYPOINT_TIMEOUT|TIMED_OUT|PACKAGE_NOT_FOUND|Traceback \(most recent call last\)|ModuleNotFoundError:|ImportError:|File "\/Users\/|# noqa|Error:)/i.test(rawError);
   if (!technical) return { summary: rawError };
   const redacted = rawError
     .replace(/\/Users\/[^/\s"']+/g, "~")
     .replace(/\s*#\s*noqa[^\n]*/g, "")
     .trim();
-  const missingDep = /ModuleNotFoundError:|No module named/.test(rawError);
+  const missingDep = /ModuleNotFoundError:|No module named/i.test(rawError);
+  const timedOut = /ENTRYPOINT_TIMEOUT|timed\s*out/i.test(rawError);
   const summary = missingDep
     ? (zh
         ? "OPL Flow 运行环境缺少必需组件，请点击右侧「重新加载」重试，或在「软件中心」检查更新。"
         : "OPL Flow is missing a required runtime module. Reload or check updates in Software Center.")
-    : (zh
-        ? "OPL Flow 总控服务未能完成读取，请重新加载或在「软件中心」检查运行状态。"
-        : "OPL Flow failed to load. Reload or inspect its runtime state in Software Center.");
+    : timedOut
+      ? (zh
+          ? "OPL Flow 总控服务启动超时，请点击右侧「重新加载」重试，或在「软件中心」检查运行状态。"
+          : "OPL Flow timed out while starting. Reload or inspect its runtime state in Software Center.")
+      : (zh
+          ? "OPL Flow 总控服务未能完成读取，请重新加载或在「软件中心」检查运行状态。"
+          : "OPL Flow failed to load. Reload or inspect its runtime state in Software Center.");
   return { summary, details: redacted };
 }
 
@@ -327,7 +330,7 @@ export function OplFlowWorkbenchInner({ shell, bridge: explicitBridge }: OplFlow
           </div>
         );
       })() : null}
-      {!error && (loading || !ready) ? (
+      {!error && loading && !loaded ? (
         <p className="opl-flow-host-loading" role="status" data-testid="opl-flow-host-loading">
           {zh ? "正在加载 OPL Flow 规范决策看板…" : "Loading canonical OPL Flow decision dashboard…"}
         </p>

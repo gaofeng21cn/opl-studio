@@ -1,6 +1,8 @@
+diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
+index 3c140c8..2d65af9 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-@@ -22,7 +22,7 @@
+@@ -22,7 +22,7 @@ import {
  import type { ClientEntryState } from '@deepseek-ai/dsh-client-modules/client'
  import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
  import type {
@@ -9,11 +11,10 @@
  } from '@deepseek-ai/dsh-client-ui-slots/client'
  import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
  import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-@@ -58,6 +58,40 @@
-   & InjectFace<PluginManagerFace & PluginHeaderLayoutFace>
+@@ -59,6 +59,40 @@ export type PluginManagerPageProps =
    & InjectFace<ClientSyncFace>
    & PropsStore<ReturnType<typeof createNavigationStore>>
-+
+ 
 +/** Render-only owner page contract. It reuses the official card/detail shells without DSH Host authority. */
 +export type PluginManagerOwnerItem = {
 +  readonly id: string
@@ -47,15 +48,14 @@
 +  readonly useStore: PluginManagerPageProps['useStore']
 +  readonly actions: PluginManagerPageProps['actions']
 +}
- 
++
  /** This page's client plugin synchronization, read from the page's module system. */
  export interface ClientSyncFace {
-@@ -643,6 +677,62 @@
-       <CardHead title={item.label} t={t} onOpen={onOpen} icon={itemArtwork(item.id)} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
-     </li>
+   readonly hooks: { readonly clientSync: ObservableSnapshot<ClientEntryState> }
+@@ -645,6 +679,62 @@ function ItemCard({ item, t, onOpen, renderSlot }: {
    )
-+}
-+
+ }
+ 
 +function OwnerCard({ item, t, onOpen }: { item: PluginManagerOwnerItem; t: Translate; onOpen(): void }): ReactNode {
 +  return <li className={`${css.card} ${css.cardLink}`} data-plugin-owner-package={item.id}>
 +    <CardHead title={item.title} t={t} onOpen={onOpen} icon={item.icon ?? <PluginArtworkDefault size={CARD_ARTWORK_SIZE} />}
@@ -77,14 +77,14 @@
 +
 +/** Owner branch shares the DSH page's layout, card, detail, tabs, and navigation primitives only. */
 +export function PluginManagerOwnerPage(props: PluginManagerOwnerPageProps): ReactNode {
-+  const [openId, setOpenId] = useState<string | null>(null)
++  const view = props.useStore(state => state.view)
++  const openId = view.kind === 'package' ? view.name : view.kind === 'item' ? view.id : null
 +  const selected = props.selectedTab ?? 'installed'
 +  const tabs = props.tabs ?? []
 +  const item = props.groups.flatMap(group => group.items).find(candidate => candidate.id === openId)
 +  const [headerRef] = useState(props.createHeaderRef)
 +  const { setView, setTab } = props.actions
-+  useEffect(() => { if (openId === null) setView({ kind: 'list' }) }, [openId, setView])
-+  const back = () => { setOpenId(null); setView({ kind: 'list' }) }
++  const back = () => { setView({ kind: 'list' }) }
 +  return <section className={css.page} data-plugin-panel data-plugin-owner-panel>
 +    <div className={css.pageBody} data-plugin-body>
 +      <div className={`${css.pageBar}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`} data-plugin-bar ref={headerRef}>
@@ -104,12 +104,14 @@
 +        : item ? <OwnerDetail item={item} t={props.t} onBack={back} /> : <div className={css.installedPanel} id="opl-plugin-owner-installed-panel" role="tabpanel" aria-labelledby="opl-plugin-owner-installed">
 +          {props.groups.map(group => <section key={group.id} className={css.group} data-plugin-owner-group={group.id}>
 +            <div className={css.groupHead}><h3 className={css.groupTitle}>{group.label}</h3></div>
-+            <ul className={css.cards}>{group.items.map(entry => <OwnerCard key={entry.id} item={entry} t={props.t} onOpen={() => { setView({ kind: 'package', name: entry.id }); setOpenId(entry.id) }} />)}</ul>
++            <ul className={css.cards}>{group.items.map(entry => <OwnerCard key={entry.id} item={entry} t={props.t} onOpen={() => { setView({ kind: 'package', name: entry.id }) }} />)}</ul>
 +          </section>)}
 +          {props.groups.every(group => group.items.length === 0) ? props.empty ?? <p className={css.empty}>{props.t('empty')}</p> : null}
 +        </div>}
 +    </div>
 +  </section>
- }
- 
++}
++
  /** One row as the detail slots see it. */
+ function rowRef(row: PackageRow): PluginRowRef {
+   return { rowId: row.rowId, moduleName: row.moduleName, enabled: row.enabled }

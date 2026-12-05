@@ -366,7 +366,7 @@ test("Wave 1 Gate 2E: createOplPassthrough methods & contribution/update compati
   assert.equal(actPreviewMode.status, "preview_ready");
   assert.ok((await opl.client.call("pack.inspect", { package_id: "preview-app" })).installed);
 
-  const missingBinBridge = new OplFrameworkBridge({ env: { ...env, OPL_DAEMON_BIN: path.join(root, "no-such-opld"), OPL_STATE_DIR: path.join(root, "empty-state") } });
+  const missingBinBridge = new OplFrameworkBridge({ env: { ...env, PATH: "", OPL_APP_OPL_BIN: "", OPL_COMMAND: "", OPL_BIN: "", OPL_DAEMON_BIN: path.join(root, "no-such-opld"), OPL_STATE_DIR: path.join(root, "empty-state") } });
   t.after(() => missingBinBridge.close());
   await assert.rejects(() => missingBinBridge.start(), (err) => err.code === "daemon_not_found");
 });
@@ -534,4 +534,41 @@ test("Wave 1 Gate 2G: readDomainDetailView envelope & auth input validation", as
     await assert.rejects(invokeBad, (err) => err?.code === "invalid_request");
   }
   assert.doesNotMatch(fs.readFileSync(path.join(SRC_DIR, "service.mjs"), "utf8"), /connect\.register/);
+});
+
+test("OpldClient never falls back to legacy ~/.opl session and rejects out-of-state-dir sockets", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-no-zombie-fallback-"));
+  const home = path.join(root, "home");
+  const legacyRun = path.join(home, ".opl", "run");
+  const foreignRun = path.join(root, "foreign", "run");
+  fs.mkdirSync(legacyRun, { recursive: true });
+  fs.mkdirSync(foreignRun, { recursive: true });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const foreignSock = path.join(foreignRun, "opld.sock");
+  const server = (await import("node:net")).createServer();
+  await new Promise((resolve) => server.listen(foreignSock, resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const token = "a".repeat(64);
+  fs.writeFileSync(path.join(legacyRun, "opld.session.json"), JSON.stringify({
+    pid: process.pid,
+    socket_path: foreignSock,
+    token,
+  }));
+
+  const env = { HOME: home };
+  const clientNoFallback = new OpldClient({ env, autoStart: false });
+  await assert.rejects(() => clientNoFallback.connect(), (err) => err?.code === "daemon_unavailable");
+
+  // Even inside canonical runDir, a session pointing to a socket outside runDir must be rejected.
+  const canonicalPaths = resolveOplStatePaths(env);
+  fs.mkdirSync(canonicalPaths.runDir, { recursive: true });
+  fs.writeFileSync(canonicalPaths.sessionFile, JSON.stringify({
+    pid: process.pid,
+    socket_path: foreignSock,
+    token,
+  }));
+  const clientForeignSocket = new OpldClient({ env, autoStart: false });
+  await assert.rejects(() => clientForeignSocket.connect(), (err) => err?.code === "daemon_unavailable");
 });

@@ -10,9 +10,10 @@ import { formatUpdateChannel, ManagedUpdateGroup } from "../maintenance";
 import type { SettingsActionRequest, SettingsHostActionIntent } from "../../settingsActions";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
-export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, catalogOrigin, onManageSources, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
+export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, catalogOrigin, onManageSources, onInspectSoftware, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
   catalogOrigin?: "opl" | "all";
   onManageSources?: () => void;
+  onInspectSoftware?: (packageId: string) => void;
   onRefresh?: () => void;
   onActionBatch?: (requests: SettingsActionRequest[]) => void;
   dshCatalog?: DshPluginCatalogProjection | null;
@@ -209,7 +210,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
               : packageAttentionCount ? `${packageAttentionCount} package(s) need an update or action` : `${packageStates.length} installed package(s) read`}</span> : null}
           </div>
           {!softwareCenterMode ? hostMaintenance : desktopUpdateActionable ? appGroup : null}
-          {softwareCenterMode ? <OplSoftwareUpdates model={model} locale={settings.locale} actionBusyKey={actionBusyKey} onAction={onAction} onManageSources={onManageSources} dshCatalog={dshCatalog} dshRestartRequired={dshRestartRequired} dshReloadReady={dshReloadReady} hideBulkDshUpdateButton refreshRevision={refreshRevision} onPluginUpdateSummary={handlePluginSummary} onDshRestartRequired={onDshRestartRequired} onDshReloadReady={onDshReloadReady} /> : <ManagedUpdateGroup
+          {softwareCenterMode ? <OplSoftwareUpdates model={model} locale={settings.locale} actionBusyKey={actionBusyKey} onAction={onAction} onManageSources={onManageSources} onInspectSoftware={onInspectSoftware} dshCatalog={dshCatalog} dshRestartRequired={dshRestartRequired} dshReloadReady={dshReloadReady} hideBulkDshUpdateButton refreshRevision={refreshRevision} onPluginUpdateSummary={handlePluginSummary} onDshRestartRequired={onDshRestartRequired} onDshReloadReady={onDshReloadReady} /> : <ManagedUpdateGroup
             component={component("opl_packages")?.component}
             fallbackLabel={zh ? "智能体与能力" : "Agents and capabilities"}
             actions={component("opl_packages")?.actions ?? []}

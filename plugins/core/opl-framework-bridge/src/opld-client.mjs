@@ -24,7 +24,15 @@ export function resolveOplStatePaths(env = process.env, explicitStateDir) {
     : process.platform === "win32" ? path.join(env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"), "OPL", "state")
     : path.join(env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state"), "opl");
   const runDir = path.join(stateDir, "run");
-  return { stateDir, runDir, logsDir: path.join(stateDir, "logs"), sessionFile: path.join(runDir, "opld.session.json"), fallbackSessionFile: path.join(home, ".opl", "run", "opld.session.json"), hasExplicitStateDir: Boolean(explicit || envState || envData) };
+  return { stateDir, runDir, logsDir: path.join(stateDir, "logs"), sessionFile: path.join(runDir, "opld.session.json") };
+}
+
+function isSessionWithinRunDir(session, runDir) {
+  if (!session?.socket_path) return false;
+  if (process.platform === "win32") return true;
+  const resolvedRunDir = path.resolve(runDir);
+  const resolvedSocket = path.resolve(session.socket_path);
+  return resolvedSocket === resolvedRunDir || resolvedSocket.startsWith(`${resolvedRunDir}${path.sep}`);
 }
 
 function isExecutable(file) { try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; } }
@@ -66,7 +74,10 @@ export class OpldClient extends EventEmitter {
     Object.assign(this, { env, paths: resolveOplStatePaths(env, options.stateDir), clientKind: options.clientKind ?? "opl_app", apiVersion: String(options.apiVersion ?? env.OPL_BRIDGE_API_VERSION ?? "2.0"), daemonBin: options.daemonBin, autoStart: options.autoStart !== false && env.OPL_DAEMON_AUTO_START !== "0", requestTimeoutMs: options.requestTimeoutMs ?? 30_000, connectTimeoutMs: options.connectTimeoutMs ?? 5_000, connected: false, serverApiVersion: null, sessionInfo: null });
   }
 
-  #findSession() { return readSession(this.paths.sessionFile) ?? (!this.paths.hasExplicitStateDir ? readSession(this.paths.fallbackSessionFile) : null); }
+  #findSession() {
+    const session = readSession(this.paths.sessionFile);
+    return isSessionWithinRunDir(session, this.paths.runDir) ? session : null;
+  }
   #guardOpen() { if (this.#closed) throw closedErr(); }
 
   async #ensureSession() {

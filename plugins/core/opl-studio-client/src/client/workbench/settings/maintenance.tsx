@@ -115,6 +115,36 @@ export function managedDependencyVersionSummary(value: ManagedRuntimeDependencyR
   return firstLine.match(/(?:^|\b)v?(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?)/)?.[1] || firstLine || "—";
 }
 
+/** Summarize native desktop updater errors without leaking HTTP headers or local stack traces. */
+export function formatNativeUpdateError(rawMessage: string | undefined, locale: WorkbenchSettings["locale"]): string {
+  const zh = locale === "zh";
+  const raw = rawMessage?.trim();
+  if (!raw) {
+    return zh ? "无法连接桌面更新源，请检查网络后重试。" : "Could not reach the desktop update feed. Check your network and try again.";
+  }
+  const technical = /HttpError:|Headers:\s*\{|\b404\b|latest(?:-mac)?\.yml|Cannot find latest|\n\s*at\s+|\/Users\/|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|ERR_INTERNET_DISCONNECTED|net::/i.test(raw);
+  if (/latest(?:-mac)?\.yml|Cannot find latest|\bHttpError:\s*404\b|\b404\b/i.test(raw)) {
+    return zh ? "当前通道暂未发布匹配的桌面更新清单，稍后将自动重试。" : "Desktop update manifest for this channel is not available yet; will retry later.";
+  }
+  if (/ETIMEDOUT|timed?\s*out/i.test(raw)) {
+    return zh ? "连接桌面更新源超时，请检查网络后重试。" : "Timed out reaching the desktop update feed. Check your network and try again.";
+  }
+  if (/HttpError:|Headers:\s*\{|ENOTFOUND|ECONNREFUSED|ERR_INTERNET_DISCONNECTED|net::/i.test(raw)) {
+    return zh ? "无法连接桌面更新源，请检查网络后重试。" : "Could not reach the desktop update feed. Check your network and try again.";
+  }
+  if (!technical) return raw;
+  const cleaned = raw
+    .replace(/Headers:\s*\{[\s\S]*/i, "")
+    .replace(/\n\s*at\s+[\s\S]*/, "")
+    .replace(/\/Users\/[^/\s"']+/g, "~")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return zh ? "无法连接桌面更新源，请检查网络后重试。" : "Could not reach the desktop update feed. Check your network and try again.";
+  }
+  return cleaned.length > 140 ? `${cleaned.slice(0, 139)}…` : cleaned;
+}
+
 export function ManagedUpdateGroup({
   component,
   nativeUpdate,
@@ -191,7 +221,7 @@ export function ManagedUpdateGroup({
             : null}
         </span>
       </SettingRow>
-      {nativeUpdate?.state === "error" ? <SettingRow label={locale === "zh" ? "失败原因" : "Failure reason"}><span role="alert">{nativeUpdate.message || (locale === "zh" ? "无法连接桌面更新源，请检查网络后重试。" : "Could not reach the desktop update feed. Check your network and try again.")}</span></SettingRow> : null}
+      {nativeUpdate?.state === "error" ? <SettingRow label={locale === "zh" ? "失败原因" : "Failure reason"}><span role="alert">{formatNativeUpdateError(nativeUpdate.message, locale)}</span></SettingRow> : null}
       {version !== "--" ? <SettingRow label={locale === "zh" ? "版本" : "Version"}><span>{version}</span></SettingRow> : null}
       {component?.currentness && component.currentness !== component.state && component.currentness !== "unknown" ? <SettingRow label={locale === "zh" ? "当前状态" : "Currentness"}><StatusValue status={component.currentness} locale={locale} /></SettingRow> : null}
       {nativeUpdate ? <SettingRow label={locale === "zh" ? "更新源" : "Update source"}><span>{nativeUpdateSource ?? "--"}</span></SettingRow> : null}
@@ -218,7 +248,7 @@ export function nativeAppUpdateFeedback(
   if (result.state === "error") {
     return {
       tone: "attention",
-      message: result.message || (zh ? "更新操作失败，请检查网络或更新源后重试。" : "The update operation failed. Check your network or update source and try again.")
+      message: formatNativeUpdateError(result.message, locale)
     };
   }
   if (result.accepted === false) {
