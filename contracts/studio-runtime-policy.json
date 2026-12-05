@@ -76,11 +76,6 @@
             "id": "gpt-5.5",
             "label_zh": "5.5",
             "label_en": "5.5"
-          },
-          {
-            "id": "gemini-4-neon",
-            "label_zh": "Gemini 4 Neon",
-            "label_en": "Gemini 4 Neon"
           }
         ],
         "user_reasoning_effort_options": [
@@ -135,8 +130,7 @@
         "gpt-5.6-sol",
         "gpt-5.6-terra",
         "gpt-5.6-luna",
-        "gpt-5.5",
-        "gemini-4-neon"
+        "gpt-5.5"
       ],
       "known_model_reasoning_effort_overrides": {
         "gpt-5.6-sol": "max",
@@ -155,17 +149,27 @@
     "default_model": "gemini-4-neon",
     "default_reasoning_effort": "xhigh",
     "gateway_group_id": "gemini",
-    "model_family_prefixes": ["gemini-"],
+    "model_family_prefixes": [
+      "gemini-"
+    ],
     "admitted_models": [
       {
         "id": "gemini-4-neon",
         "label_zh": "Gemini 4 Neon",
         "label_en": "Gemini 4 Neon",
         "default_reasoning_effort": "xhigh",
-        "supported_reasoning_efforts": ["low", "medium", "high", "xhigh"],
+        "supported_reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
         "gateway_group_id": "gemini"
       }
-    ]
+    ],
+    "model_discovery_policy": "upstream_dynamic_fail_open",
+    "fail_open_on_missing_permission": true,
+    "native_cli_auth_supported": true
   },
   "delivery_topology": {
     "minimum_complete_product": {

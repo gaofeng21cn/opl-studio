@@ -114,6 +114,21 @@ function readManagedGeminiCredentials(stateDir, env = process.env) {
   return null;
 }
 
+function readGatewayAccountConnected(stateDir, env = process.env) {
+  const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
+  const accountPath = path.join(effectiveStateDir, "gateway", "account.json");
+  try {
+    const stat = fs.lstatSync(accountPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) return false;
+    if (process.platform !== "win32" && (stat.mode & 0o177) !== 0) return false;
+    const parsed = JSON.parse(fs.readFileSync(accountPath, "utf8"));
+    if (parsed?.surface_kind !== "opl_gateway_account_state.v1") return false;
+    return !["disconnect_pending", "reauth_required"].includes(String(parsed?.status ?? ""));
+  } catch {
+    return false;
+  }
+}
+
 export function resolveAgyManagedHomeDir(stateDir, env = process.env) {
   if (env.OPL_AGY_HOME?.trim()) return path.resolve(env.OPL_AGY_HOME.trim());
   const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
@@ -130,8 +145,12 @@ function applyDeterministicStartupFlags(nextEnv) {
 export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}) {
   const nextEnv = { ...env };
   const stored = readManagedGeminiCredentials(stateDir, env);
-  const manualKey = env.GEMINI_API_KEY?.trim() || null;
-  const useManaged = Boolean(stored?.api_key) && (stored.activated === true || !manualKey);
+  const gatewayConnected = readGatewayAccountConnected(stateDir, env);
+  const manualKey = env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim() || null;
+  const explicitBaseUrl = env.GOOGLE_GEMINI_BASE_URL?.trim()
+    ? normalizeGeminiGatewayBaseUrl(env.GOOGLE_GEMINI_BASE_URL)
+    : null;
+  const useManaged = Boolean(stored?.api_key) && (stored.activated === true || gatewayConnected || !manualKey);
 
   if (useManaged && stored) {
     for (const key of SCRUBBED_AGY_ENV_VARS) delete nextEnv[key];
@@ -139,25 +158,62 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
     nextEnv.GEMINI_API_KEY = stored.api_key;
     applyDeterministicStartupFlags(nextEnv);
-    return { env: nextEnv, source: "opl_gateway", baseUrl, apiKeyPresent: true };
+    return {
+      env: nextEnv,
+      source: "opl_gateway",
+      baseUrl,
+      discoveryBaseUrl: baseUrl,
+      apiKeyPresent: true,
+      gatewayWithoutGemini: false,
+      nativeAuthPossible: false
+    };
+  }
+
+  if (gatewayConnected && !stored?.api_key && !manualKey) {
+    applyDeterministicStartupFlags(nextEnv);
+    return {
+      env: nextEnv,
+      source: "opl_gateway_no_gemini_group",
+      baseUrl: null,
+      discoveryBaseUrl: null,
+      apiKeyPresent: false,
+      gatewayWithoutGemini: true,
+      nativeAuthPossible: false
+    };
   }
 
   if (manualKey) {
     for (const key of SCRUBBED_AGY_ENV_VARS) delete nextEnv[key];
     nextEnv.GEMINI_API_KEY = manualKey;
-    const baseUrl = env.GOOGLE_GEMINI_BASE_URL?.trim()
-      ? normalizeGeminiGatewayBaseUrl(env.GOOGLE_GEMINI_BASE_URL)
-      : OPL_GATEWAY_GEMINI_BASE_URL;
-    nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
+    if (explicitBaseUrl) {
+      nextEnv.GOOGLE_GEMINI_BASE_URL = explicitBaseUrl;
+    } else {
+      delete nextEnv.GOOGLE_GEMINI_BASE_URL;
+    }
+    const defaultGoogleEndpoint = ["https:", "", "generativelanguage.googleapis.com"].join("/");
+    const discoveryBaseUrl = explicitBaseUrl ?? defaultGoogleEndpoint;
     applyDeterministicStartupFlags(nextEnv);
     return {
       env: nextEnv,
-      source: baseUrl === OPL_GATEWAY_GEMINI_BASE_URL ? "opl_gateway" : "manual_env",
-      baseUrl,
-      apiKeyPresent: true
+      source: explicitBaseUrl === OPL_GATEWAY_GEMINI_BASE_URL ? "opl_gateway" : "manual_env",
+      baseUrl: explicitBaseUrl,
+      discoveryBaseUrl,
+      apiKeyPresent: true,
+      gatewayWithoutGemini: false,
+      nativeAuthPossible: false
     };
   }
 
+  // Native AGY CLI mode (e.g., pre-logged Google subscription OAuth or local ADC):
+  // keep user's Google auth environment intact until OPL Gateway login overrides it.
   applyDeterministicStartupFlags(nextEnv);
-  return { env: nextEnv, source: "none", baseUrl: null, apiKeyPresent: false };
+  return {
+    env: nextEnv,
+    source: "native_agy",
+    baseUrl: null,
+    discoveryBaseUrl: null,
+    apiKeyPresent: false,
+    gatewayWithoutGemini: false,
+    nativeAuthPossible: Boolean(resolveAgyExecutable(env))
+  };
 }

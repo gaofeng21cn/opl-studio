@@ -470,3 +470,96 @@ test("OplAgyNative falls back to L2 EmbeddedGeminiHarness when agy binary is abs
   assert.equal(postCalls.length, 2);
   assert.equal(postCalls[0].body.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
 });
+
+test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, supports pre-logged native agy CLI, and switches cleanly to OPL Gateway once granted", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-failopen-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  const binDir = path.join(rootDir, "bin");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(binDir, { recursive: true });
+
+  // Fake pre-logged native agy binary supporting `agy models` and `--input-format stream-json`
+  const fakeAgyPath = path.join(binDir, "agy");
+  await fs.writeFile(fakeAgyPath, [
+    "#!/usr/bin/env node",
+    "const args = process.argv.slice(2);",
+    "if (args[0] === 'models') {",
+    "  console.log('Available models:'); console.log('  gemini-3.1-pro - Gemini 3.1 Pro (Google Subscription)');",
+    "  process.exit(0);",
+    "}",
+    "const source = process.env.GOOGLE_GEMINI_BASE_URL ? 'gateway' : 'native_subscription';",
+    "let input = '';",
+    "process.stdin.on('data', (c) => { input += c; });",
+    "process.stdin.on('end', () => {",
+    "  console.log(JSON.stringify({ type: 'result', result: `AGY[${source}]`, conversation_id: 'conv-native-1' }));",
+    "});"
+  ].join("\n") + "\n", { mode: 0o755 });
+
+  const env = { HOME: rootDir, OPL_AGY_BIN: fakeAgyPath, PATH: `${binDir}:${process.env.PATH ?? ""}`, OPL_STATE_DIR: stateDir };
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env,
+    agyFetch: async (url) => {
+      if (String(url).includes("/v1beta/models")) {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [
+              { name: "models/gemini-4.5-flash", displayName: "Gemini 4.5 Flash" },
+              { name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" }
+            ]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+  });
+  t.after(async () => {
+    await agy.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+  await agy.start();
+
+  // Phase A: Pre-logged native agy without OPL Gateway -> discovers native subscription model and executes!
+  const nativeModels = await agy.transport.listModels();
+  assert.deepEqual(nativeModels.data.map((m) => m.id), ["gemini-3.1-pro"]);
+  const nativeTurn = await agy.transport.sendMessage({
+    prompt: "Hello native agy",
+    model: "gemini-3.1-pro",
+    cwd: workspaceDir
+  });
+  assert.equal(nativeTurn.finalMessage, "AGY[native_subscription]");
+
+  // Phase B: User logs into OPL Gateway WITHOUT gemini group -> strictly fail-open, zero Gemini models exposed!
+  const gwDir = path.join(stateDir, "gateway");
+  await fs.mkdir(gwDir, { recursive: true, mode: 0o700 });
+  await fs.writeFile(path.join(gwDir, "account.json"), JSON.stringify({
+    surface_kind: "opl_gateway_account_state.v1",
+    status: "connected",
+    gemini_key_id: null
+  }), { mode: 0o600 });
+  const noGroupModels = await agy.transport.listModels();
+  assert.deepEqual(noGroupModels.data, []);
+
+  // Phase C: OPL Gateway account receives gemini group key -> switches to OPL Gateway & dynamically sorts gemini-4-neon first!
+  await fs.writeFile(path.join(gwDir, "gemini-credentials.json"), JSON.stringify({
+    surface_kind: "opl_gateway_gemini_credentials.v1",
+    api_key: "sk-opl-gemini-managed",
+    base_url: ["https:", "", "gateway.medopl.com"].join("/"),
+    activated: true
+  }), { mode: 0o600 });
+  const gwModels = await agy.transport.listModels();
+  assert.deepEqual(gwModels.data.map((m) => m.id), ["gemini-4-neon", "gemini-4.5-flash"]);
+  assert.equal(gwModels.data[0].defaultReasoningEffort, "xhigh");
+  const gwTurn = await agy.transport.sendMessage({
+    prompt: "Hello gateway agy",
+    model: "gemini-4-neon",
+    cwd: workspaceDir
+  });
+  assert.equal(gwTurn.finalMessage, "AGY[gateway]");
+});

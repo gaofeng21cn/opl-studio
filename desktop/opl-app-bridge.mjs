@@ -2,7 +2,13 @@ import { chmod, lstat, unlink } from "node:fs/promises";
 import { createConnection, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { readDesktopTrayActivity, threadId } from "./tray.mjs";
+import {
+  isRawSessionIdentifier,
+  readDesktopTrayActivity,
+  resolveRecentThreadTitle,
+  sanitizeThreadTitleText,
+  threadId
+} from "./tray.mjs";
 
 const bridgeActions = new Set([
   "showWindow", "hideWindow", "newTask", "openRuntime", "openThread",
@@ -42,14 +48,25 @@ async function control(controlPath, request, signal) {
   });
 }
 
-function projectRecentThreads(threads) {
+export function projectRecentThreads(threads) {
   return threads.slice(0, 8).flatMap(thread => {
     const id = threadId(thread);
     if (!id) return [];
+    const cleanTitle = sanitizeThreadTitleText(thread?.title);
+    const validTitle = cleanTitle && !isRawSessionIdentifier(cleanTitle, id) ? cleanTitle : "";
+    const cleanName = sanitizeThreadTitleText(thread?.name);
+    const validName = cleanName && !isRawSessionIdentifier(cleanName, id) ? cleanName : "";
+    const resolvedTitle = validTitle || validName || resolveRecentThreadTitle(thread);
+    const workspaceRaw = typeof thread?.workspace === "string" && thread.workspace.trim()
+      ? thread.workspace.trim()
+      : typeof thread?.cwd === "string" && thread.cwd.trim()
+        ? thread.cwd.trim()
+        : "";
     return [{
       id,
-      title: typeof thread.title === "string" ? thread.title.slice(0, 256) : undefined,
-      name: typeof thread.name === "string" ? thread.name.slice(0, 256) : undefined,
+      title: resolvedTitle ? resolvedTitle.slice(0, 256) : undefined,
+      name: validName ? validName.slice(0, 256) : undefined,
+      ...(workspaceRaw ? { workspace: workspaceRaw.slice(0, 512) } : {}),
       status: typeof thread.status === "string" ? thread.status : thread.status?.type
     }];
   });

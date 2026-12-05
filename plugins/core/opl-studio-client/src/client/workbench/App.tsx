@@ -1057,7 +1057,7 @@ export function App({
     setSettingsActionReceipt, setSettingsActionBusyKey, setSettingsActionFeedback,
     runSettingsAction, runSettingsActionBatch, confirmSettingsAction, cancelSettingsAction, settingsReceiptFeedback, finishGatewaySetup
   } = useSettingsActions({
-    bridge, settings, model, packageOperations, captureManagedUpdateReceipt, loadState, loadInitialize
+    bridge, settings, model, packageOperations, captureManagedUpdateReceipt, loadState, loadInitialize, loadModels
   });
 
   const packageDisplayInfo = Object.fromEntries(model.packageLifecycle.map(item => [item.packageId, {
@@ -1272,6 +1272,7 @@ export function App({
       writeSucceeded = true;
       const nextModel = await loadState(settings.runtimeProfile);
       const initialize = await loadInitialize();
+      await loadModels();
       const configReady = nextModel?.settingsProjection?.codex.apiKeyPresent === true
         || initialize?.systemInitialize.checklist.some((item) => item.itemId === "codex_config" && !item.blocking) === true;
       if (!configReady) {
@@ -1308,6 +1309,7 @@ export function App({
       if (result.ok) {
         const nextModel = await finishGatewaySetup();
         await loadInitialize();
+        await loadModels();
         const modelAccessSource = nextModel?.settingsProjection?.codex.modelAccessSource?.trim().toLowerCase() ?? "";
         const needsModelSourceConfirmation = projectedGatewayActionsRef.current.some((action) => action.semantic === "use_for_model_access")
           && !modelAccessSource.includes("gateway");

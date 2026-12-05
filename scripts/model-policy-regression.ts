@@ -197,23 +197,46 @@ assert.throws(() => createCodexModelPolicy(missingDefaultEffort), /default reaso
 const { readStudioRuntimeProfile } = await import("./client-runtime-policy.mjs");
 const liveStudioPolicy = createCodexModelPolicy(readStudioRuntimeProfile());
 assert.equal(liveStudioPolicy.knownModelReasoningEffortOverrides["gemini-4-neon"], "xhigh");
-assert.equal(liveStudioPolicy.visibleModels.some((item) => item.id === "gemini-4-neon"), true);
+assert.equal(
+  liveStudioPolicy.visibleModels.some((item) => /^gemini(?:-|$)/i.test(item.id)),
+  false,
+  "static visibleModels must not hardcode gemini-*; Gemini availability is strictly upstream-dynamic"
+);
 
-const geminiOption = {
-  id: "gemini-4-neon",
-  wireModel: "gemini-4-neon",
-  label_zh: "Gemini 4 Neon",
-  label_en: "Gemini 4 Neon",
-  available: true,
-  known: true,
-  isCatalogDefault: false,
-  defaultReasoningEffort: "xhigh",
-  supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
-};
-const switchedFromMax = resolveCodexSelection([geminiOption], "gemini-4-neon", "max");
+const withoutUpstreamGemini = resolveCodexModelOptions([{
+  id: "codex-future-primary",
+  defaultReasoningEffort: "max",
+  supportedReasoningEfforts: ["low", "max"]
+}], false);
+assert.equal(withoutUpstreamGemini.some((item) => /^gemini(?:-|$)/i.test(item.id)), false);
+
+const withUpstreamGemini = resolveCodexModelOptions([
+  {
+    id: "codex-future-primary",
+    defaultReasoningEffort: "max",
+    supportedReasoningEfforts: ["low", "max"]
+  },
+  {
+    id: "gemini-4.5-pro",
+    displayName: "Gemini 4.5 Pro",
+    defaultReasoningEffort: "xhigh",
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
+  },
+  {
+    id: "gemini-4-neon",
+    displayName: "Gemini 4 Neon",
+    defaultReasoningEffort: "high",
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
+  }
+], false);
+const geminiResolvedIds = withUpstreamGemini.filter((item) => /^gemini(?:-|$)/i.test(item.id)).map((item) => item.id);
+assert.deepEqual(geminiResolvedIds, ["gemini-4-neon", "gemini-4.5-pro"]);
+assert.equal(withUpstreamGemini.find((item) => item.id === "gemini-4-neon")?.known, true);
+assert.equal(withUpstreamGemini.find((item) => item.id === "gemini-4-neon")?.defaultReasoningEffort, "xhigh");
+const switchedFromMax = resolveCodexSelection(withUpstreamGemini, "gemini-4-neon", "max");
 assert.equal(switchedFromMax.model?.id, "gemini-4-neon");
 assert.equal(switchedFromMax.reasoningEffort, "xhigh");
-const explicitHigh = resolveCodexSelection([geminiOption], "gemini-4-neon", "high");
+const explicitHigh = resolveCodexSelection(withUpstreamGemini, "gemini-4-neon", "high");
 assert.equal(explicitHigh.reasoningEffort, "high");
 
 console.log(JSON.stringify({ status: "dynamic_app_model_policy_regression_passed" }));

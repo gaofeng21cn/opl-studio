@@ -8,11 +8,74 @@ export function shouldCreateDesktopTray({
   return platform === "darwin" && (!ipcConnected || force);
 }
 
-function threadLabel(thread, index) {
-  for (const candidate of [thread?.name, thread?.title, thread?.preview]) {
-    if (typeof candidate === "string" && candidate.trim()) return truncateMenuTitle(candidate);
+const RAW_SESSION_ID_RE = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:thread|session|conv|task)[-_:\s]+[0-9a-f]{6,}(?:-[0-9a-f-]{4,})?)$/i;
+const WRAPPER_LINE_RE = /^(?:#{1,6}\s*)?(?:user\s+prompt|user\s+request|会话上下文|context\s+summary|当前用户请求|current\s+user\s+request)\s*[:：]?$/i;
+const HIDDEN_TAG_NAMES = [
+  "system-reminder",
+  "available_skills",
+  "skill_content",
+  "ADDITIONAL_METADATA",
+  "USER_SETTINGS_CHANGE",
+  "CONTEXT_SUMMARY",
+  "SYSTEM_MESSAGE",
+  "proposed_plan",
+  "task_notification"
+];
+
+export function isRawSessionIdentifier(value, id) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return false;
+  if (typeof id === "string" && id.trim() && text.toLowerCase() === id.trim().toLowerCase()) return true;
+  return RAW_SESSION_ID_RE.test(text);
+}
+
+export function sanitizeThreadTitleText(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  let text = raw.replace(/\r\n?/g, "\n");
+  const requestMatch = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(text);
+  if (requestMatch) text = requestMatch[1];
+  for (const tag of HIDDEN_TAG_NAMES) {
+    text = text
+      .replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, "gi"), "")
+      .replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*$`, "gi"), "");
   }
-  return `Task ${index + 1}`;
+  text = text
+    .replace(new RegExp(`<\\/?(?:USER_REQUEST|${HIDDEN_TAG_NAMES.join("|")})[^>]*>`, "gi"), "")
+    .replace(/^.*(?:The current local time is:|The user changed setting\b|Time sampled while preparing turn\b|Browser time zone for this request:|Elapsed since the preceding model-visible message:)[^\n]*$/gim, "")
+    .replace(/^(?:(?:user|用户)\s*[:：]\s*)?\[model changed:[^\]]*\]\s*$/gim, "");
+  for (const rawLine of text.split("\n")) {
+    const cleaned = rawLine
+      .replace(/^(?:user|assistant|用户)\s*[:：]\s*/i, "")
+      .replace(/^#+\s*/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned || WRAPPER_LINE_RE.test(cleaned) || /^["'“”‘’.,:;!?-]+$/.test(cleaned)) continue;
+    return cleaned;
+  }
+  return "";
+}
+
+export function resolveRecentThreadTitle(thread) {
+  const id = threadId(thread);
+  for (const candidate of [
+    thread?.name,
+    thread?.title,
+    thread?.displayName,
+    thread?.display_name,
+    thread?.summary,
+    thread?.preview,
+    thread?.subject
+  ]) {
+    const cleaned = sanitizeThreadTitleText(candidate);
+    if (cleaned && !isRawSessionIdentifier(cleaned, id)) return cleaned;
+  }
+  return "";
+}
+
+function threadLabel(thread, index, locale = "zh") {
+  const resolved = resolveRecentThreadTitle(thread);
+  if (resolved) return truncateMenuTitle(resolved);
+  return locale === "zh" ? `新对话 ${index + 1}` : `Task ${index + 1}`;
 }
 
 export const MAX_RECENT_THREAD_TITLE_LENGTH = 48;
@@ -77,7 +140,7 @@ export function buildDesktopTrayMenu({
   const zh = locale === "zh";
   const recentItems = recentThreads.slice(0, 8).flatMap((thread, index) => {
     const id = threadId(thread);
-    return id ? [{ label: threadLabel(thread, index), click: () => actions.openThread(id) }] : [];
+    return id ? [{ label: threadLabel(thread, index, locale), click: () => actions.openThread(id) }] : [];
   });
   const menu = [
     { label: zh ? "显示 One Person Lab" : "Show One Person Lab", click: actions.showWindow },

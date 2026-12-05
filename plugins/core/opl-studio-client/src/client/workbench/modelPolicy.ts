@@ -175,6 +175,10 @@ function supportedReasoningEffortsOf(catalog: CodexCatalogCapability[]): CodexRe
     .filter(isReasoningEffort))];
 }
 
+function isDynamicGeminiModelId(modelId: string): boolean {
+  return /^gemini(?:-|$)/i.test(modelId);
+}
+
 function automaticModel(options: ResolvedCodexModelOption[]): ResolvedCodexModelOption | undefined {
   // `catalog_without_default_policy: first_available_known_model_otherwise_unavailable`.
   // The App default keeps its route only while the live catalog advertises it.
@@ -182,6 +186,10 @@ function automaticModel(options: ResolvedCodexModelOption[]): ResolvedCodexModel
     option.id === codexModelPolicy.defaultModel && option.available
   );
   if (appDefault) return appDefault;
+  const knownCodex = options.find((option) =>
+    option.known && !isDynamicGeminiModelId(option.id) && option.available
+  );
+  if (knownCodex) return knownCodex;
   return options.find((option) => option.known && option.available);
 }
 
@@ -233,9 +241,6 @@ export function resolveCodexModelOptions(
     };
   });
 
-  // Custom catalog membership grants a fixed choice only after explicit opt-in.
-  // Auto always resolves independently from App-admitted known models.
-  if (!customModelAccessEnabled) return knownOptions;
   // Aliases already claimed by a known group are not repeated.
   const claimedIds = new Set<string>();
   for (const { option, runtimes } of knownGroups) {
@@ -247,7 +252,8 @@ export function resolveCodexModelOptions(
   const unclaimed = catalog.filter((item) =>
     !catalogAliases(item).some((alias) => claimedIds.has(alias))
   );
-  const catalogOptions: ResolvedCodexModelOption[] = [];
+  const dynamicGeminiOptions: ResolvedCodexModelOption[] = [];
+  const customCatalogOptions: ResolvedCodexModelOption[] = [];
   const consumed = new Set<CodexCatalogCapability>();
   for (const item of unclaimed) {
     if (consumed.has(item)) continue;
@@ -258,33 +264,45 @@ export function resolveCodexModelOptions(
     const representative = group.find((member) => member.isDefault === true) ?? group[0]!;
     const id = catalogAliases(representative)[0];
     if (!id) continue;
+    const isGemini = isDynamicGeminiModelId(id);
+    if (!isGemini && !customModelAccessEnabled) continue;
     const supportedReasoningEfforts = supportedReasoningEffortsOf(group);
     const label = representative.displayName?.trim() || id;
+    const configuredOverride = codexModelPolicy.knownModelReasoningEffortOverrides[id] ?? (id === "gemini-4-neon" ? "xhigh" : undefined);
     const advertisedDefault = isReasoningEffort(representative.defaultReasoningEffort)
       ? representative.defaultReasoningEffort
       : undefined;
-    // `unknown_model_reasoning_effort_policy: highest_supported_reasoning_effort_from_catalog`
-    // makes the last advertised effort win for models outside the App frontier.
-    const defaultReasoningEffort = codexModelPolicy.useHighestSupportedReasoningForUnknown
-      ? supportedReasoningEfforts.at(-1) ?? codexModelPolicy.defaultReasoningEffort
-      : advertisedDefault && supportedReasoningEfforts.includes(advertisedDefault)
+    const defaultReasoningEffort = configuredOverride
+      ? configuredOverride
+      : isGemini && advertisedDefault && supportedReasoningEfforts.includes(advertisedDefault)
         ? advertisedDefault
-        : codexModelPolicy.defaultReasoningEffort;
-    catalogOptions.push({
+        : codexModelPolicy.useHighestSupportedReasoningForUnknown
+          ? supportedReasoningEfforts.at(-1) ?? codexModelPolicy.defaultReasoningEffort
+          : advertisedDefault && supportedReasoningEfforts.includes(advertisedDefault)
+            ? advertisedDefault
+            : codexModelPolicy.defaultReasoningEffort;
+    const resolvedEntry: ResolvedCodexModelOption = {
       id,
       wireModel: representative.model ?? representative.id ?? id,
       label_zh: label,
       label_en: label,
       available: true,
-      known: false,
+      known: isGemini,
       isCatalogDefault: group.some((member) => member.isDefault === true),
       defaultReasoningEffort,
       supportedReasoningEfforts: supportedReasoningEfforts.length
         ? supportedReasoningEfforts
-        : [codexModelPolicy.defaultReasoningEffort]
-    });
+        : [defaultReasoningEffort]
+    };
+    if (isGemini) dynamicGeminiOptions.push(resolvedEntry);
+    else customCatalogOptions.push(resolvedEntry);
   }
-  return [...knownOptions, ...catalogOptions];
+  dynamicGeminiOptions.sort((left, right) => {
+    if (left.id === "gemini-4-neon" && right.id !== "gemini-4-neon") return -1;
+    if (right.id === "gemini-4-neon" && left.id !== "gemini-4-neon") return 1;
+    return 0;
+  });
+  return [...knownOptions, ...dynamicGeminiOptions, ...customCatalogOptions];
 }
 
 export function resolveCodexSelection(

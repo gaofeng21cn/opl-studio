@@ -5,7 +5,7 @@ import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { createOplAppBridge } from "./opl-app-bridge.mjs";
+import { createOplAppBridge, projectRecentThreads } from "./opl-app-bridge.mjs";
 import {
   buildDesktopTrayMenu,
   createDesktopTray,
@@ -292,6 +292,49 @@ test("OPL App bridge dispatches tray actions, yields to Link, and recovers when 
   await bridge.close();
   assert.deepEqual(requests.at(-1), { command: "oplAppDisconnect", pid: 1234 });
   await assert.rejects(lstat(bridgePath), { code: "ENOENT" });
+});
+
+test("OPL App bridge projects preview titles and suppresses raw UUID session IDs", () => {
+  const projected = projectRecentThreads([
+    {
+      id: "01a243ec-eef7-75e0-940d-37eb60e01e97",
+      name: null,
+      preview: "<USER_REQUEST>\nOPL Link 菜单显示对话名称\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n2026-12-05\n</ADDITIONAL_METADATA>",
+      cwd: "/Users/gaofeng/workspace/opl-link",
+      status: { type: "idle" }
+    },
+    {
+      id: "01a24419-36f3-79c1-b9ad-8ce4fc25bda8",
+      title: "01a24419-36f3-79c1-b9ad-8ce4fc25bda8",
+      preview: "# 修复状态栏任务标题\n补充说明",
+      status: "running"
+    },
+    {
+      id: "01a2441d-ec33-78d1-bd28-b5b2b6de1bdc",
+      status: { type: "idle" }
+    }
+  ]);
+  assert.deepEqual(projected, [
+    {
+      id: "01a243ec-eef7-75e0-940d-37eb60e01e97",
+      title: "OPL Link 菜单显示对话名称",
+      name: undefined,
+      workspace: "/Users/gaofeng/workspace/opl-link",
+      status: "idle"
+    },
+    {
+      id: "01a24419-36f3-79c1-b9ad-8ce4fc25bda8",
+      title: "修复状态栏任务标题",
+      name: undefined,
+      status: "running"
+    },
+    {
+      id: "01a2441d-ec33-78d1-bd28-b5b2b6de1bdc",
+      title: undefined,
+      name: undefined,
+      status: "idle"
+    }
+  ]);
 });
 
 test("OPL App bridge leaves an absent Link data directory untouched", { skip: process.platform === "win32" }, async t => {

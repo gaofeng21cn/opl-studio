@@ -26,10 +26,11 @@ type SettingsActionDependencies = {
   captureManagedUpdateReceipt(receipt: OplActionReceipt): void;
   loadState(profile: WorkbenchSettings["runtimeProfile"]): Promise<WorkbenchModel | null>;
   loadInitialize(): Promise<unknown>;
+  loadModels?(): Promise<unknown>;
 };
 
 export function useSettingsActions({
-  bridge, settings, model, packageOperations, captureManagedUpdateReceipt, loadState, loadInitialize
+  bridge, settings, model, packageOperations, captureManagedUpdateReceipt, loadState, loadInitialize, loadModels
 }: SettingsActionDependencies) {
   const [settingsActionReceipt, setSettingsActionReceipt] = useState<ActionReceiptView | null>(null);
   const [settingsActionBusyKey, setSettingsActionBusyKey] = useState<string | null>(null);
@@ -197,6 +198,7 @@ export function useSettingsActions({
           }
         }
         if (initializationActionIds.has(request.actionId)) await loadInitialize();
+        if (request.actionId.startsWith("gateway_account_")) await loadModels?.();
       }
       setSettingsActionReceipt(actionReceiptView(receipt));
       settleWorkbenchAction(request.key, { ...receipt, status: receipt.status });
@@ -235,6 +237,7 @@ export function useSettingsActions({
         const profile = model.managedCompanions.some((companion) => companion.actions.some((action) => action.actionId === confirmation.request.actionId)) ? "full" : settings.runtimeProfile;
         stateReadFailed = await loadState(profile) === null;
         if (initializationActionIds.has(confirmation.request.actionId)) await loadInitialize();
+        if (confirmation.request.actionId.startsWith("gateway_account_")) await loadModels?.();
       }
       setSettingsActionReceipt(actionReceiptView(receipt));
       settleWorkbenchAction(confirmation.request.key, { ...receipt, status: receipt.status });

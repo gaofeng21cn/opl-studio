@@ -264,9 +264,10 @@ export class AgyStreamTransport extends EventEmitter {
     if (this.explicitCommand === "") return false;
     if (this.runner) return true;
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    // Even if native `agy` binary is not yet installed, L2 EmbeddedGeminiHarness
-    // can serve Gemini turns immediately whenever model access credentials exist.
-    return Boolean(launch.apiKeyPresent);
+    if (launch.gatewayWithoutGemini) return false;
+    // L1 native `agy` can run with either API key or pre-logged native OAuth;
+    // L2 EmbeddedGeminiHarness serves turns whenever API key credentials exist.
+    return Boolean(launch.apiKeyPresent || (launch.nativeAuthPossible && this.#resolveExecutable()));
   }
 
   executionTier() {
@@ -294,73 +295,153 @@ export class AgyStreamTransport extends EventEmitter {
     await this.stop();
   }
 
+  async #probeNativeAgyModels(executablePath, launchEnv) {
+    const now = Date.now();
+    if (
+      this.nativeModelsCache
+      && this.nativeModelsCache.executablePath === executablePath
+      && this.nativeModelsCache.expiresAt > now
+    ) {
+      return this.nativeModelsCache.models;
+    }
+    const parsedModels = await new Promise((resolve) => {
+      let settled = false;
+      let stdout = "";
+      let stderr = "";
+      const finish = (models, ttlMs) => {
+        if (settled) return;
+        settled = true;
+        this.nativeModelsCache = { executablePath, expiresAt: Date.now() + ttlMs, models };
+        resolve(models);
+      };
+      let child;
+      try {
+        child = spawn(executablePath, ["models"], {
+          cwd: this.cwd,
+          env: launchEnv,
+          stdio: ["ignore", "pipe", "pipe"]
+        });
+      } catch {
+        finish([], 15_000);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (child.exitCode === null) child.kill("SIGTERM");
+        finish([], 15_000);
+      }, 3_500);
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => { stdout = `${stdout}${chunk}`.slice(0, 32_000); });
+      child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(0, 16_000); });
+      child.once("error", () => {
+        clearTimeout(timer);
+        finish([], 15_000);
+      });
+      child.once("exit", (code) => {
+        clearTimeout(timer);
+        const combined = `${stdout}\n${stderr}`;
+        if (code !== 0 || /not signed in|authentication required|log in from|sign in/i.test(combined)) {
+          finish([], 15_000);
+          return;
+        }
+        const discovered = [];
+        for (const rawLine of stdout.split(/\r?\n/)) {
+          const match = /^\s*(gemini-[a-z0-9._-]+)(?:\s+-\s+(.+))?$/i.exec(rawLine.trim());
+          if (!match) continue;
+          discovered.push({
+            name: match[1].trim(),
+            displayName: match[2]?.trim() || formatGeminiDisplayName(match[1].trim())
+          });
+        }
+        finish(discovered, discovered.length > 0 ? 60_000 : 15_000);
+      });
+    });
+    return parsedModels;
+  }
+
   async listModels() {
     if (this.explicitCommand === "") {
       return { data: [], nextCursor: null };
     }
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    if (!this.runner && !launch.apiKeyPresent) {
+    if (launch.gatewayWithoutGemini) {
       return { data: [], nextCursor: null };
     }
 
-    const byId = new Map(
-      DEFAULT_GEMINI_MODELS.map((entry) => [
-        entry.id,
-        {
-          ...entry,
-          supportedReasoningEfforts: entry.supportedReasoningEfforts.map((item) => ({ ...item }))
-        }
-      ])
-    );
+    const byId = new Map();
+    const recordModel = (raw) => {
+      const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
+      if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) return;
+      if (/embedding|imagen|tts|veo|aqa|robotics/i.test(rawName)) return;
+      if (byId.has(rawName)) return;
+      byId.set(rawName, {
+        id: rawName,
+        model: rawName,
+        displayName: String(raw?.displayName ?? "").trim() || formatGeminiDisplayName(rawName),
+        isDefault: false,
+        hidden: false,
+        defaultReasoningEffort: "xhigh",
+        supportedReasoningEfforts: [
+          { reasoningEffort: "low" },
+          { reasoningEffort: "medium" },
+          { reasoningEffort: "high" },
+          { reasoningEffort: "xhigh" }
+        ]
+      });
+    };
 
-    const discoveryBaseUrl = launch.baseUrl
-      ?? (this.env.GOOGLE_GEMINI_BASE_URL ? this.env.GOOGLE_GEMINI_BASE_URL.replace(/\/+$/, "").replace(/\/(v1beta|v1)$/i, "") : null);
+    const discoveryBaseUrl = launch.discoveryBaseUrl
+      ?? launch.baseUrl
+      ?? (this.env.GOOGLE_GEMINI_BASE_URL
+        ? this.env.GOOGLE_GEMINI_BASE_URL.replace(/\/+$/, "").replace(/\/(v1beta|v1)$/i, "")
+        : null);
+
     if ((launch.apiKeyPresent || this.runner) && discoveryBaseUrl && typeof this.fetchImpl === "function") {
-      try {
-        const headers = launch.env.GEMINI_API_KEY
-          ? {
-              "x-goog-api-key": launch.env.GEMINI_API_KEY,
-              Authorization: `Bearer ${launch.env.GEMINI_API_KEY}`
-            }
-          : {};
-        const res = await this.fetchImpl(`${discoveryBaseUrl}/v1beta/models`, {
-          method: "GET",
-          headers,
-          signal: AbortSignal.timeout(3_500)
-        });
-        if (res?.ok) {
-          const payload = await res.json();
-          const rawModels = Array.isArray(payload?.models)
-            ? payload.models
-            : Array.isArray(payload?.data)
-              ? payload.data
-              : [];
-          for (const raw of rawModels) {
-            const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
-            if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) continue;
-            if (byId.has(rawName)) continue;
-            byId.set(rawName, {
-              id: rawName,
-              model: rawName,
-              displayName: String(raw?.displayName ?? "").trim() || formatGeminiDisplayName(rawName),
-              isDefault: false,
-              hidden: false,
-              defaultReasoningEffort: "xhigh",
-              supportedReasoningEfforts: [
-                { reasoningEffort: "low" },
-                { reasoningEffort: "medium" },
-                { reasoningEffort: "high" },
-                { reasoningEffort: "xhigh" }
-              ]
-            });
+      const headers = launch.env.GEMINI_API_KEY
+        ? {
+            "x-goog-api-key": launch.env.GEMINI_API_KEY,
+            Authorization: `Bearer ${launch.env.GEMINI_API_KEY}`
           }
+        : {};
+      const candidatePaths = discoveryBaseUrl.includes("googleapis.com")
+        ? ["/v1beta/models"]
+        : ["/v1beta/models", "/v1/models"];
+      for (const suffix of candidatePaths) {
+        try {
+          const res = await this.fetchImpl(`${discoveryBaseUrl}${suffix}`, {
+            method: "GET",
+            headers,
+            signal: AbortSignal.timeout(3_500)
+          });
+          if (res?.ok) {
+            const payload = await res.json();
+            const rawModels = Array.isArray(payload?.models)
+              ? payload.models
+              : Array.isArray(payload?.data)
+                ? payload.data
+                : [];
+            for (const raw of rawModels) recordModel(raw);
+            if (byId.size > 0) break;
+          }
+        } catch {
+          // Strictly fail-open: unauthorized, missing group, or offline yields empty Gemini list.
         }
-      } catch {
-        // Offline or non-v1beta endpoint falls back cleanly to App-admitted Gemini models.
+      }
+    } else if (!launch.apiKeyPresent && !this.runner && launch.nativeAuthPossible) {
+      const executable = this.#resolveExecutable();
+      if (executable?.path) {
+        const nativeModels = await this.#probeNativeAgyModels(executable.path, launch.env);
+        for (const raw of nativeModels) recordModel(raw);
       }
     }
 
-    return { data: [...byId.values()], nextCursor: null };
+    const ordered = [...byId.values()].sort((left, right) => {
+      if (left.id === "gemini-4-neon" && right.id !== "gemini-4-neon") return -1;
+      if (right.id === "gemini-4-neon" && left.id !== "gemini-4-neon") return 1;
+      return 0;
+    });
+
+    return { data: ordered, nextCursor: null };
   }
 
   async listCapabilities() {
@@ -436,10 +517,11 @@ export class AgyStreamTransport extends EventEmitter {
 
     const executable = this.runner ? { path: "agy-runner", source: "runner" } : this.#resolveExecutable();
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
-    if (!this.runner && !launch.apiKeyPresent) {
+    const nativeAgyReady = Boolean(executable) && !launch.gatewayWithoutGemini;
+    if (!this.runner && !launch.apiKeyPresent && !nativeAgyReady) {
       throw new AppServerTransportError(
         "agy_model_access_unconfigured",
-        "Gemini API key is not configured. Connect OPL Gateway or configure GEMINI_API_KEY first."
+        "Gemini model access is not available for the current account or environment."
       );
     }
     if (!this.runner && !executable) {
