@@ -60,6 +60,10 @@ Install **[One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app
 
 macOS Stable runs Studio with the `cn.onepersonlab.opl` identity, `One Person Lab.app` bundle, and App update feed; Windows and Linux Desktop assets publish under the same App release tags. See the [App installation guide](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/install/README.md) for platform selection and trusted verification.
 
+The official Stable macOS arm64 shell installer also installs [OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge) alongside the workbench, providing the computer-side host for OPL Link remote control.
+
+The desktop updater recognizes the App’s `v1.0.0` SemVer epoch and treats it as newer than legacy `26.*` calendar builds. The weekly release train promotes the qualified Canary snapshot to Stable with the same digest. Stable desktop qualification includes a clean-VM first run and a seven-surface UI Walkthrough. [App release SOP](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/release/stable-release-sop.md)
+
 | Package | Intended use | Payload |
 | --- | --- | --- |
 | **Standard** | Upgrades or connected first installs | Smaller bundle; managed setup prepares OPL Base and the Official Profile |
@@ -104,6 +108,7 @@ Requires Node.js `^24.22.3 || >=26.13.1` (`package.json#engines.node`; source CI
 - **Dynamic capability discovery:** Surfaces OPL Agents and capabilities directly from App and Framework projections without a hard-coded Package roster.
 - **On-demand task inspector:** Inspect project progress, input files & deliverable results, and active Agents & capabilities in one collapsible panel.
 - **App-owned controls:** Unified Settings, Gateway account configuration, model & reasoning selection, permission controls, runtime status, and update status.
+- **Gateway-aware model discovery:** Studio probes the upstream gateway for the intersection with the Codex catalog when gateway access is configured. Auto falls back to Gemini when Codex has no usable access and AGY models are available.
 - **Loopback DSH tool bridge:** Exposes DSH-native tool plugins to Codex through an authenticated stateful loopback MCP bridge.
 - **One renderer across carriers:** Shared React UI and Host contract across Electron Desktop, standalone Node WebUI, and Docker WebUI.
 

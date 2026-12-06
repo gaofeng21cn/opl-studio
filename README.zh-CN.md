@@ -60,6 +60,10 @@ OPL Cloud       可选的在线工作区与托管服务
 
 macOS Stable 已采用 Studio，保留 `cn.onepersonlab.opl` 身份标识、`One Person Lab.app` 安装路径与 App 更新源；Windows 和 Linux 桌面版资产也通过同一 App 发布标签分发。平台选择与可信校验请参考 [App 安装指南](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/install/README.zh-CN.md)。
 
+官方 Stable macOS arm64 命令行安装器会随工作台安装 [OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge)，为 OPL Link 手机远控提供电脑端宿主。
+
+桌面更新器识别 App 的 `v1.0.0` SemVer 纪元，将其视为比历史 `26.*` 日历版本更新。每周发布流程将通过验收的 Canary 快照以同一摘要晋升为 Stable。桌面稳定版验收包含净室虚拟机首跑与七域 UI Walkthrough。[App 发布 SOP](https://github.com/gaofeng21cn/one-person-lab-app/blob/main/docs/delivery/release/stable-release-sop.md)
+
 | 安装包 | 适用场景 | 载荷说明 |
 | --- | --- | --- |
 | **Standard** | 版本升级，或联网环境首次安装 | 体积更小；托管安装自动准备 OPL Base 与 Official Profile |
@@ -104,6 +108,7 @@ macOS Stable 已采用 Studio，保留 `cn.onepersonlab.opl` 身份标识、`One
 - **动态发现能力：** 根据 App 与 Framework 投影动态发现 OPL 智能体与专业能力，不维护写死的软件包品牌名单。
 - **按需任务详情面板：** 在可按需展开的详情面板中集中查看项目进度、输入文件与交付结果，以及当前智能体与能力目录。
 - **App 托管控制台：** 统一承载设置中心、Gateway 账号配置、模型与推理强度选择、权限控制、运行状态与更新状态。
+- **按网关权限发现模型。** 配置网关后，Studio 探测上游网关可用模型与 Codex 目录的交集。Codex 无可用访问权限且 AGY 有可用模型时，Auto 回退至 Gemini。
 - **本机回环 MCP 工具桥：** 通过经过认证的有状态本机回环 MCP 桥接，将 DSH 原生工具插件安全暴露给 Codex。
 - **多载体一致体验：** Electron 桌面端、独立 Node.js WebUI 与 Docker WebUI 共用同一套 React 渲染器与宿主合同。
 
