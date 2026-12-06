@@ -193,7 +193,9 @@ export class OplHostCore extends EventEmitter {
       agy: this.agy,
       dshHome: options.dshHome,
       stateDir: options.stateDir,
-      env
+      env,
+      fetchImpl: options.codexFetch ?? options.fetchImpl ?? globalThis.fetch,
+      isolatedCodexFixture: Boolean(this.codex?.hasExplicitTransport && !options.codexFetch && !options.fetchImpl)
     });
     this.threadWorkspace = threadWorkspace ?? createThreadWorkspaceService({
       threads: {
@@ -524,6 +526,7 @@ export class OplHostCore extends EventEmitter {
       && receipt?.exitCode === 0
     ) {
       await this.#reloadCodexConfiguration({ deferredReasonCode: "gateway_model_access_refresh_deferred" });
+      this.router?.clearModelCache?.();
       if (payload.actionId !== "gateway_account_disconnect") {
         this.syncLinkWithGatewayAccount().catch(() => {});
       }
@@ -537,7 +540,10 @@ export class OplHostCore extends EventEmitter {
 
   async configureCodexApiKey(payload) {
     const result = await this.codexApiKeyConfiguration(payload);
-    if (result?.ok === true) await this.#reloadCodexConfiguration({ deferredReasonCode: "codex_configuration_refresh_deferred" });
+    if (result?.ok === true) {
+      this.router?.clearModelCache?.();
+      await this.#reloadCodexConfiguration({ deferredReasonCode: "codex_configuration_refresh_deferred" });
+    }
     return result;
   }
 
@@ -1088,6 +1094,7 @@ export class OplHostCore extends EventEmitter {
       case "loginGatewayAccount": {
         const result = await this.gatewayAccountLogin(payload);
         if (result?.ok || result?.stateRefreshRequired) {
+          this.router?.clearModelCache?.();
           await this.agy?.reloadConfiguration?.().catch(() => {});
           this.syncLinkWithGatewayAccount().catch(() => {});
         }

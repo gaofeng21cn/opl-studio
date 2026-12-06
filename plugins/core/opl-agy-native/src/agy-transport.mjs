@@ -38,6 +38,55 @@ export const DEFAULT_GEMINI_MODELS = Object.freeze([
 ]);
 
 const AGY_SUPPORTED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+const AGY_EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"];
+
+export function parseNativeAgyModelsOutput(stdout) {
+  if (typeof stdout !== "string" || !stdout.trim()) return [];
+  const grouped = new Map();
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^available models:?$/i.test(line) || /^fetching/i.test(line)) continue;
+    const tabMatch = /^(gemini-[a-z0-9._-]+)\t+(.+)$/i.exec(line);
+    const legacyMatch = tabMatch ? null : /^(gemini-[a-z0-9._-]+)(?:\s+-\s+(.+))?$/i.exec(line);
+    const match = tabMatch ?? legacyMatch;
+    if (!match) continue;
+    const rawId = match[1].trim();
+    if (!rawId || /embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(rawId)) continue;
+    const rawLabel = match[2]?.trim() ?? "";
+    const effortMatch = /^(.+)-(low|medium|high|xhigh|max|ultra)$/i.exec(rawId);
+    const baseId = effortMatch ? effortMatch[1] : rawId;
+    const parsedEffort = effortMatch ? effortMatch[2].toLowerCase() : null;
+    const cleanedLabel = (effortMatch
+      ? rawLabel.replace(/\s*\((?:Low|Medium|High|XHigh|Extra High|Max|Maximum|Ultra)\)\s*$/i, "")
+      : rawLabel).trim();
+
+    let entry = grouped.get(baseId);
+    if (!entry) {
+      entry = {
+        name: baseId,
+        displayName: cleanedLabel || formatGeminiDisplayName(baseId),
+        efforts: new Set()
+      };
+      grouped.set(baseId, entry);
+    } else if (!entry.displayName && cleanedLabel) {
+      entry.displayName = cleanedLabel;
+    }
+    if (parsedEffort) {
+      entry.efforts.add(parsedEffort);
+    }
+  }
+
+  return [...grouped.values()].map((entry) => {
+    const supportedEfforts = entry.efforts.size > 0
+      ? AGY_EFFORT_ORDER.filter((effort) => entry.efforts.has(effort))
+      : null;
+    return {
+      name: entry.name,
+      displayName: entry.displayName || formatGeminiDisplayName(entry.name),
+      ...(supportedEfforts ? { supportedEfforts } : {})
+    };
+  });
+}
 
 function readJsonSafe(filePath) {
   try {
@@ -290,6 +339,10 @@ export class AgyStreamTransport extends EventEmitter {
     this.initialized = false;
   }
 
+  clearModelCache() {
+    this.nativeModelsCache = null;
+  }
+
   async close() {
     this.disposed = true;
     await this.stop();
@@ -344,15 +397,7 @@ export class AgyStreamTransport extends EventEmitter {
           finish([], 15_000);
           return;
         }
-        const discovered = [];
-        for (const rawLine of stdout.split(/\r?\n/)) {
-          const match = /^\s*(gemini-[a-z0-9._-]+)(?:\s+-\s+(.+))?$/i.exec(rawLine.trim());
-          if (!match) continue;
-          discovered.push({
-            name: match[1].trim(),
-            displayName: match[2]?.trim() || formatGeminiDisplayName(match[1].trim())
-          });
-        }
+        const discovered = parseNativeAgyModelsOutput(stdout);
         finish(discovered, discovered.length > 0 ? 60_000 : 15_000);
       });
     });
@@ -372,21 +417,22 @@ export class AgyStreamTransport extends EventEmitter {
     const recordModel = (raw) => {
       const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
       if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) return;
-      if (/embedding|imagen|tts|veo|aqa|robotics/i.test(rawName)) return;
+      if (/embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(rawName)) return;
       if (byId.has(rawName)) return;
+      const supportedEfforts = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
+        ? raw.supportedEfforts
+        : ["low", "medium", "high", "xhigh"];
+      const defaultEffort = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
+        ? supportedEfforts.at(-1)
+        : "xhigh";
       byId.set(rawName, {
         id: rawName,
         model: rawName,
         displayName: String(raw?.displayName ?? "").trim() || formatGeminiDisplayName(rawName),
         isDefault: false,
         hidden: false,
-        defaultReasoningEffort: "xhigh",
-        supportedReasoningEfforts: [
-          { reasoningEffort: "low" },
-          { reasoningEffort: "medium" },
-          { reasoningEffort: "high" },
-          { reasoningEffort: "xhigh" }
-        ]
+        defaultReasoningEffort: defaultEffort,
+        supportedReasoningEfforts: supportedEfforts.map((reasoningEffort) => ({ reasoningEffort }))
       });
     };
 

@@ -2581,7 +2581,7 @@ export function App({
 
   function updateReasoning(reasoningLevel: WorkbenchSettings["reasoningLevel"]) {
     if (!resolvedModel) return;
-    const modelAccess = effectiveSelection === "__auto" && reasoningLevel !== codexModelPolicy.defaultReasoningEffort
+    const modelAccess = effectiveSelection === "__auto" && reasoningLevel !== resolvedReasoning
       ? resolvedModel.id
       : effectiveSelection;
     setSettings(writeSettings({ modelAccess, reasoningLevel }));

@@ -191,6 +191,7 @@ test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP 
   const fixtureEnv = {
     HOME: rootDir,
     OPL_STATE_DIR: stateDir,
+    OPENAI_API_KEY: "sk-fixture-codex",
     GOOGLE_GEMINI_BASE_URL: gatewayEndpoint
   };
 
@@ -562,4 +563,184 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
     cwd: workspaceDir
   });
   assert.equal(gwTurn.finalMessage, "AGY[gateway]");
+});
+
+test("OplExecutionRouter intersects OPL Gateway Codex /v1/models, fails open on 5xx, suppresses unconfigured Codex when AGY is ready, and handles Gemini-only fallback", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-codex-filter-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const codexHome = path.join(rootDir, "codex-home");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(codexHome, { recursive: true });
+  t.after(async () => {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  const baseCodexModels = [
+    { id: "gpt-6.2-astra", model: "gpt-6.2-astra", displayName: "GPT 6.2 Astra", isDefault: true, hidden: false, defaultReasoningEffort: "max", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "max" }] },
+    { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT 6.2 Sol", isDefault: false, hidden: false, defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] },
+    { id: "gpt-6-sol", model: "gpt-6-sol", displayName: "GPT 6 Sol", isDefault: false, hidden: false, defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }
+  ];
+  const makeCodex = (rejectList = false) => ({
+    transport: {
+      async listModels() {
+        if (rejectList) throw new Error("codex_cli_unavailable");
+        return { data: baseCodexModels, nextCursor: null };
+      }
+    },
+    threads: {}
+  });
+  const makeAgy = (models) => ({
+    transport: {
+      async listModels() {
+        return {
+          data: models.map((id) => ({
+            id,
+            model: id,
+            displayName: id === "gemini-4-neon" ? "Gemini 4 Neon" : id,
+            isDefault: false,
+            hidden: false,
+            defaultReasoningEffort: "xhigh",
+            supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }, { reasoningEffort: "xhigh" }]
+          })),
+          nextCursor: null
+        };
+      }
+    },
+    threads: {}
+  });
+
+  // Case 1: Codex configured for OPL Gateway -> intersects /v1/models (gpt-6.2-sol filtered out)
+  await fs.writeFile(path.join(codexHome, "config.toml"), [
+    'model_provider = "oplgateway"',
+    "[model_providers.oplgateway]",
+    'name = "OPL Gateway"',
+    'base_url = "https://gateway.medopl.com/v1"',
+    'experimental_bearer_token = "sk-opl-codex-1"'
+  ].join("\n"), "utf8");
+  const envConfigured = { HOME: rootDir, CODEX_HOME: codexHome, OPL_STATE_DIR: stateDir };
+
+  const intersectRouter = new OplExecutionRouter({
+    codex: makeCodex(),
+    agy: makeAgy(["gemini-4-neon"]),
+    stateDir,
+    env: envConfigured,
+    fetchImpl: async (url) => {
+      assert.equal(url, "https://gateway.medopl.com/v1/models");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: "gpt-6.2-astra" }, { id: "gpt-6-sol" }] })
+      };
+    }
+  });
+  const intersected = await intersectRouter.listModels();
+  assert.deepEqual(intersected.data.map((m) => m.id), ["gpt-6.2-astra", "gpt-6-sol", "gemini-4-neon"]);
+
+  // Case 2: OPL Gateway /v1/models returns 503 -> strictly Fail-Open preserves Codex models
+  const failOpenRouter = new OplExecutionRouter({
+    codex: makeCodex(),
+    agy: makeAgy(["gemini-4-neon"]),
+    stateDir,
+    env: envConfigured,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) })
+  });
+  const failOpen = await failOpenRouter.listModels();
+  assert.deepEqual(failOpen.data.map((m) => m.id), ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gemini-4-neon"]);
+
+  // Case 3: OPL Gateway Codex returns 401 while AGY is ready -> only Gemini returned
+  const unauthCodexRouter = new OplExecutionRouter({
+    codex: makeCodex(),
+    agy: makeAgy(["gemini-4-neon"]),
+    stateDir,
+    env: envConfigured,
+    fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) })
+  });
+  const onlyGeminiOn401 = await unauthCodexRouter.listModels();
+  assert.deepEqual(onlyGeminiOn401.data.map((m) => m.id), ["gemini-4-neon"]);
+
+  // Case 4: Gateway Gemini-only account (no Codex config/auth) + AGY ready -> unconfigured Codex suppressed
+  await fs.rm(path.join(codexHome, "config.toml"), { force: true });
+  const gwDir = path.join(stateDir, "gateway");
+  await fs.mkdir(gwDir, { recursive: true });
+  await fs.writeFile(path.join(gwDir, "account.json"), JSON.stringify({
+    surface_kind: "opl_gateway_account_state.v1",
+    status: "connected",
+    key_id: null
+  }), { mode: 0o600 });
+  const geminiOnlyRouter = new OplExecutionRouter({
+    codex: makeCodex(),
+    agy: makeAgy(["gemini-4-neon"]),
+    stateDir,
+    env: envConfigured
+  });
+  const geminiOnlyModels = await geminiOnlyRouter.listModels();
+  assert.deepEqual(geminiOnlyModels.data.map((m) => m.id), ["gemini-4-neon"]);
+
+  // Case 5: Codex CLI failed/rejected + AGY ready -> only Gemini returned
+  const brokenCodexRouter = new OplExecutionRouter({
+    codex: makeCodex(true),
+    agy: makeAgy(["gemini-4-neon"]),
+    stateDir,
+    env: { HOME: rootDir, CODEX_HOME: codexHome, OPL_STATE_DIR: stateDir, OPENAI_API_KEY: "sk-1" }
+  });
+  const brokenCodexModels = await brokenCodexRouter.listModels();
+  assert.deepEqual(brokenCodexModels.data.map((m) => m.id), ["gemini-4-neon"]);
+
+  // Case 6: Both Codex and AGY unconfigured -> Codex bundled rows stay visible as offline fallback
+  const bothUnconfiguredRouter = new OplExecutionRouter({
+    codex: makeCodex(),
+    agy: makeAgy([]),
+    stateDir,
+    env: { HOME: rootDir, CODEX_HOME: codexHome, OPL_STATE_DIR: stateDir }
+  });
+  const offlineFallback = await bothUnconfiguredRouter.listModels();
+  assert.deepEqual(offlineFallback.data.map((m) => m.id), ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol"]);
+});
+
+test("OplAgyNative parses modern agy 1.5.24+ tab-separated effort-suffixed `agy models` output and excludes orchestrator/non-gemini", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-agy-tab-models-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  const binDir = path.join(rootDir, "bin");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(binDir, { recursive: true });
+
+  const fakeAgyPath = path.join(binDir, "agy");
+  await fs.writeFile(fakeAgyPath, [
+    "#!/usr/bin/env node",
+    "if (process.argv[2] === 'models') {",
+    "  console.log('gemini-4-neon-high\\tGemini 4 Neon (High)');",
+    "  console.log('gemini-4-neon-xhigh\\tGemini 4 Neon (XHigh)');",
+    "  console.log('gemini-4-carbon-medium\\tGemini 4 Carbon (Medium)');",
+    "  console.log('gemini-4-carbon-high\\tGemini 4 Carbon (High)');",
+    "  console.log('gemini-pro-orchestrator-neon\\tOrchestrator (Neon)');",
+    "  console.log('claude-opus-5-5-high\\tClaude Opus 5.5 (High)');",
+    "  process.exit(0);",
+    "}"
+  ].join("\n") + "\n", { mode: 0o755 });
+
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: { HOME: rootDir, OPL_AGY_BIN: fakeAgyPath, PATH: `${binDir}:${process.env.PATH ?? ""}`, OPL_STATE_DIR: stateDir }
+  });
+  t.after(async () => {
+    await agy.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+  await agy.start();
+
+  const list = await agy.transport.listModels();
+  assert.deepEqual(list.data.map((m) => m.id), ["gemini-4-neon", "gemini-4-carbon"]);
+  assert.equal(list.data[0].displayName, "Gemini 4 Neon");
+  assert.equal(list.data[0].defaultReasoningEffort, "xhigh");
+  assert.deepEqual(list.data[0].supportedReasoningEfforts.map((r) => r.reasoningEffort), ["high", "xhigh"]);
+  assert.equal(list.data[1].displayName, "Gemini 4 Carbon");
+  assert.equal(list.data[1].defaultReasoningEffort, "high");
+  assert.deepEqual(list.data[1].supportedReasoningEfforts.map((r) => r.reasoningEffort), ["medium", "high"]);
 });
