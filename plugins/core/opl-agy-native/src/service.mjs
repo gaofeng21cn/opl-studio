@@ -54,6 +54,7 @@ export class OplAgyNative extends EventEmitter {
   }
 
   async reloadConfiguration() {
+    this.transport.clearModelCache?.();
     await this.transport.start();
     return this.capabilities();
   }

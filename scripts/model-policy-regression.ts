@@ -239,4 +239,22 @@ assert.equal(switchedFromMax.reasoningEffort, "xhigh");
 const explicitHigh = resolveCodexSelection(withUpstreamGemini, "gemini-4-neon", "high");
 assert.equal(explicitHigh.reasoningEffort, "high");
 
+const geminiOnlyOptions = resolveCodexModelOptions([
+  {
+    id: "gemini-4-carbon",
+    displayName: "Gemini 4 Carbon",
+    defaultReasoningEffort: "high",
+    supportedReasoningEfforts: ["low", "medium", "high"]
+  },
+  {
+    id: "gemini-4-neon",
+    displayName: "Gemini 4 Neon",
+    defaultReasoningEffort: "xhigh",
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh"]
+  }
+], false);
+const geminiOnlyAuto = resolveCodexSelection(geminiOnlyOptions, "__auto", "max");
+assert.equal(geminiOnlyAuto.model?.id, "gemini-4-neon");
+assert.equal(geminiOnlyAuto.reasoningEffort, "xhigh");
+
 console.log(JSON.stringify({ status: "dynamic_app_model_policy_regression_passed" }));

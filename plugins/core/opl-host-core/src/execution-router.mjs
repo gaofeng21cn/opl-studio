@@ -6,6 +6,7 @@ import {
   resolveEffectiveStateDir,
   resolveModelExecutionBackend
 } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { filterCodexCatalogWithUpstream, resolveCodexModelAccess } from "./codex-catalog-filter.mjs";
 
 function readJsonSafe(filePath) {
   try {
@@ -67,14 +68,24 @@ function summarizeTurnsForHandoff(turns, maxTurns = 6) {
 }
 
 export class OplExecutionRouter {
-  constructor({ codex, agy = null, dshHome, stateDir, env = process.env } = {}) {
+  constructor({ codex, agy = null, dshHome, stateDir, env = process.env, fetchImpl = globalThis.fetch, isolatedCodexFixture = false } = {}) {
     this.codex = codex;
     this.agy = agy;
+    this.stateDir = stateDir;
+    this.env = env;
+    this.fetchImpl = fetchImpl;
+    this.isolatedCodexFixture = Boolean(isolatedCodexFixture);
+    this.codexUpstreamCache = new Map();
     const indexRoot = dshHome
       ? path.resolve(dshHome)
       : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
     this.handoffIndexFile = path.join(indexRoot, "thread-handoff-index.json");
     this.activeCompanionRewrites = new Map();
+  }
+
+  clearModelCache() {
+    this.codexUpstreamCache.clear();
+    this.agy?.transport?.clearModelCache?.();
   }
 
   #readHandoffDoc() {
@@ -155,10 +166,38 @@ export class OplExecutionRouter {
   }
 
   async listModels() {
+    const codexAccess = resolveCodexModelAccess({ env: this.env, stateDir: this.stateDir });
     const [codexResult, agyResult] = await Promise.allSettled([
       this.codex.transport.listModels(),
       this.agy ? this.agy.transport.listModels() : Promise.resolve({ data: [], nextCursor: null })
     ]);
+    const agyRows = agyResult.status === "fulfilled" && Array.isArray(agyResult.value?.data)
+      ? agyResult.value.data
+      : [];
+    const rawCodexRows = codexResult.status === "fulfilled" && Array.isArray(codexResult.value?.data)
+      ? codexResult.value.data
+      : [];
+    if (codexResult.status === "rejected" && !this.agy) {
+      throw codexResult.reason;
+    }
+
+    let codexRows = rawCodexRows;
+    if (!this.isolatedCodexFixture) {
+      if (!codexAccess.ready && agyRows.length > 0) {
+        // Codex bundled catalog still lists built-in models even without credentials.
+        // When Codex has no usable credentials/group and AGY has models, suppress unconfigured
+        // Codex entries so Auto resolves cleanly to Gemini (gemini-4-neon + xhigh).
+        codexRows = [];
+      } else if (rawCodexRows.length > 0 && codexAccess.discoveryBaseUrl && codexAccess.apiKey) {
+        codexRows = await filterCodexCatalogWithUpstream({
+          rows: rawCodexRows,
+          access: codexAccess,
+          fetchImpl: this.fetchImpl,
+          cache: this.codexUpstreamCache
+        });
+      }
+    }
+
     const merged = [];
     const seen = new Set();
     const appendRows = (rows) => {
@@ -169,14 +208,8 @@ export class OplExecutionRouter {
         merged.push(item);
       }
     };
-    if (codexResult.status === "fulfilled") {
-      appendRows(codexResult.value?.data);
-    } else if (!this.agy) {
-      throw codexResult.reason;
-    }
-    if (agyResult.status === "fulfilled") {
-      appendRows(agyResult.value?.data);
-    }
+    appendRows(codexRows);
+    appendRows(agyRows);
     if (codexResult.status === "rejected" && merged.length === 0) {
       throw codexResult.reason;
     }
