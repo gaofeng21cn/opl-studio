@@ -75,7 +75,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
           setRefreshRevision(value => value + 1);
           const bridge = typeof window === "undefined" ? undefined : window.oplStudio;
           if (typeof bridge?.readDshPluginCatalog === "function") {
-            await bridge.readDshPluginCatalog({ includeUpdates: true }).catch(() => undefined);
+            await bridge.readDshPluginCatalog({ includeUpdates: true, channel: selectedTrack }).catch(() => undefined);
           } else if (typeof bridge?.manageBillionContext === "function") {
             const current = await bridge.readBillionContext?.().catch(() => null);
             if (current?.installed) await bridge.manageBillionContext({ operation: "check" }).catch(() => undefined);
@@ -100,7 +100,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
           const bridge = typeof window === "undefined" ? undefined : window.oplStudio;
           if (pluginSummary.dshUpdatesCount > 0 && typeof bridge?.updateDshPlugins === "function") {
             try {
-              const result = await bridge.updateDshPlugins({ all: true });
+              const result = await bridge.updateDshPlugins({ all: true, channel: selectedTrack });
               const installed = Object.keys(result.installed ?? {});
               if (installed.length > 0 && result.reloadMode === "renderer_reload") {
                 appliedCount += installed.length;
@@ -215,6 +215,9 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
                     aria-pressed={selectedTrack === track}
                     onClick={() => {
                       onSettingChange("updateChannel", track);
+                      const bridge = typeof window === "undefined" ? undefined : window.oplStudio;
+                      void bridge?.readDshPluginCatalog?.({ includeUpdates: true, channel: track }).catch(() => undefined);
+                      setRefreshRevision(value => value + 1);
                       onRefresh?.();
                     }}
                   >
@@ -231,7 +234,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
               : packageAttentionCount ? `${packageAttentionCount} package(s) need an update or action` : `${packageStates.length} installed package(s) read`}</span> : null}
           </div>
           {!softwareCenterMode ? hostMaintenance : desktopUpdateActionable ? appGroup : null}
-          {softwareCenterMode ? <OplSoftwareUpdates model={model} locale={settings.locale} actionBusyKey={actionBusyKey} onAction={onAction} onManageSources={onManageSources} onInspectSoftware={onInspectSoftware} dshCatalog={dshCatalog} dshRestartRequired={dshRestartRequired} dshReloadReady={dshReloadReady} hideBulkDshUpdateButton refreshRevision={refreshRevision} onPluginUpdateSummary={handlePluginSummary} onDshRestartRequired={onDshRestartRequired} onDshReloadReady={onDshReloadReady} /> : <ManagedUpdateGroup
+          {softwareCenterMode ? <OplSoftwareUpdates model={model} locale={settings.locale} updateChannel={selectedTrack} actionBusyKey={actionBusyKey} onAction={onAction} onManageSources={onManageSources} onInspectSoftware={onInspectSoftware} dshCatalog={dshCatalog} dshRestartRequired={dshRestartRequired} dshReloadReady={dshReloadReady} hideBulkDshUpdateButton refreshRevision={refreshRevision} onPluginUpdateSummary={handlePluginSummary} onDshRestartRequired={onDshRestartRequired} onDshReloadReady={onDshReloadReady} /> : <ManagedUpdateGroup
             component={component("opl_packages")?.component}
             fallbackLabel={zh ? "智能体与能力" : "Agents and capabilities"}
             actions={component("opl_packages")?.actions ?? []}

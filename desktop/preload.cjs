@@ -107,7 +107,7 @@ contextBridge.exposeInMainWorld("oplStudio", {
   executeTeamBot: request => invoke("executeTeamBot", request),
   readClientModuleGraph: () => invoke("readClientModuleGraph"),
   readClientModuleBoot: () => invoke("readClientModuleBoot"),
-  readDshPluginUpdates: () => invoke("readDshPluginUpdates"),
+  readDshPluginUpdates: request => invoke("readDshPluginUpdates", request),
   updateDshPlugins: request => invoke("updateDshPlugins", request),
   readDshPluginCatalog: request => invoke("readDshPluginCatalog", request),
   manageDshPlugin: request => invoke("manageDshPlugin", request),

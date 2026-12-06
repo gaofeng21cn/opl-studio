@@ -227,6 +227,7 @@ export class OplHostCore extends EventEmitter {
     this.lastEmbeddedLinkSyncAt = 0;
     this.manualUpdateOperations = new Set();
     this.reloadedPluginVersions = {};
+    this.activeUpdateChannel = env?.OPL_UPDATE_CHANNEL === "canary" ? "canary" : "stable";
     this.externalPluginAdapters = new Map([
       ["billion-context", {
         readEntry: async () => {
@@ -638,11 +639,20 @@ export class OplHostCore extends EventEmitter {
     };
   }
 
+  #resolveRequestedChannel(rawChannel) {
+    if (rawChannel === "canary" || rawChannel === "stable") {
+      this.activeUpdateChannel = rawChannel;
+      return rawChannel;
+    }
+    return this.activeUpdateChannel;
+  }
+
   async updateDshPlugins(payload = {}) {
     const options = this.hostContext?.get("oplStudioHostOptions");
     if (!options?.dshHome || !options?.dshInstallAnchor) {
       throw new ThreadAdapterError("dsh_profile_unavailable", "The active DSH profile is unavailable", {}, 503);
     }
+    const channel = this.#resolveRequestedChannel(payload.channel);
     const names = Array.isArray(payload.packages) ? payload.packages : undefined;
     const result = await updateRegistryPlugins({
       home: options.dshHome,
@@ -650,6 +660,7 @@ export class OplHostCore extends EventEmitter {
       names,
       all: payload.all === true,
       token: undefined,
+      channel,
       cwd: path.dirname(options.dshInstallAnchor)
     });
     const installedCount = Object.keys(result.installed ?? {}).length;
@@ -706,11 +717,13 @@ export class OplHostCore extends EventEmitter {
     if (!options?.dshHome || !options?.dshInstallAnchor) {
       throw new ThreadAdapterError("dsh_profile_unavailable", "The active DSH profile is unavailable", {}, 503);
     }
+    const channel = this.#resolveRequestedChannel(payload?.channel);
     if (payload?.includeUpdates === true) {
       try {
         const projection = await checkRegistryUpdates({
           home: options.dshHome,
           installAnchor: options.dshInstallAnchor,
+          channel,
           cwd: path.dirname(options.dshInstallAnchor)
         });
         const profileBootRecovery = this.profileBootRecovery ?? readProfileBootRecovery(options.dshProfileDir);
@@ -994,7 +1007,8 @@ export class OplHostCore extends EventEmitter {
       case "readDshPluginUpdates": {
         const options = this.hostContext?.get("oplStudioHostOptions");
         if (!options?.dshHome || !options?.dshInstallAnchor) throw new ThreadAdapterError("dsh_profile_unavailable", "The active DSH profile is unavailable", {}, 503);
-        const projection = await checkRegistryUpdates({ home: options.dshHome, installAnchor: options.dshInstallAnchor, cwd: path.dirname(options.dshInstallAnchor) });
+        const channel = this.#resolveRequestedChannel(payload?.channel);
+        const projection = await checkRegistryUpdates({ home: options.dshHome, installAnchor: options.dshInstallAnchor, channel, cwd: path.dirname(options.dshInstallAnchor) });
         const profileBootRecovery = this.profileBootRecovery ?? readProfileBootRecovery(options.dshProfileDir);
         const withRecovery = profileBootRecovery ? { ...projection, profileBootRecovery } : projection;
         this.latestDshPluginUpdates = withRecovery;
