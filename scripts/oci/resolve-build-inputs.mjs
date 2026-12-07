@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveAppRepoRoot } from "../resolve-app-repo-root.mjs";
+import { validateAgyBuildInput } from "./agy-build-inputs.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const exactCommit = /^[a-f0-9]{40}$/;
@@ -96,11 +97,12 @@ export function resolveDockerBuildInputs() {
   const frameworkRef = resolveRevision(process.env.OPL_FRAMEWORK_REF ?? dockerfileArgument(dockerfile, "OPL_FRAMEWORK_REF"), frameworkRepo);
   const sourceRevision = resolveRevision("HEAD", root);
   const dockerArch = execFileSync("docker", ["info", "--format", "{{.Architecture}}"], { encoding: "utf8" }).trim();
-  const architecture = { aarch64: "arm64", arm64: "arm64", amd64: "x64", x86_64: "x64" }[dockerArch];
-  assert.ok(architecture, `unsupported Docker architecture: ${dockerArch}`);
+  const hostArchitecture = { aarch64: "arm64", arm64: "arm64", amd64: "x64", x86_64: "x64" }[dockerArch];
+  assert.ok(hostArchitecture, `unsupported Docker architecture: ${dockerArch}`);
   const requestedPlatform = process.env.OPL_BUILD_PLATFORM;
   assert.ok(!requestedPlatform || ["linux/amd64", "linux/arm64"].includes(requestedPlatform), "unsupported OPL_BUILD_PLATFORM");
-  const platform = requestedPlatform ?? (architecture === "x64" ? "linux/amd64" : "linux/arm64");
+  const platform = requestedPlatform ?? (hostArchitecture === "x64" ? "linux/amd64" : "linux/arm64");
+  const architecture = platform === "linux/amd64" ? "x64" : "arm64";
   let codexSpec = process.env.OPL_CODEX_NPM_SPEC;
   let codexPlatform;
   if (!codexSpec) {
@@ -112,10 +114,10 @@ export function resolveDockerBuildInputs() {
         cwd: frameworkRoot, stdio: "inherit", timeout: 5 * 60_000
       });
       execFileSync(process.execPath, [
-        path.resolve(frameworkRepo, "scripts/resolve-dependency-releases.mjs"),
+        path.resolve(frameworkRoot, "scripts/resolve-dependency-releases.mjs"),
         "--dependency", "codex-cli", "--platform", "linux", "--arch", architecture,
         "--output", path.join(staging, "resolved-runtimes.json")
-      ], { cwd: frameworkRepo, stdio: "inherit", timeout: 5 * 60_000 });
+      ], { cwd: frameworkRoot, stdio: "inherit", timeout: 5 * 60_000 });
       const resolution = JSON.parse(fs.readFileSync(path.join(staging, "resolved-runtimes.json"), "utf8"));
       codexSpec = resolveCodexBuildSpec(resolution, architecture);
       codexPlatform = resolveCodexPlatformArtifact(resolution, architecture);
@@ -125,8 +127,18 @@ export function resolveDockerBuildInputs() {
   }
   const match = /^@openai\/codex@(\d+\.\d+\.\d+)$/.exec(codexSpec);
   assert.ok(match, "OPL_CODEX_NPM_SPEC must be an exact @openai/codex version");
+  const { OPL_AGY_VERSION, OPL_AGY_ARCHIVE_URL, OPL_AGY_PLATFORM_SHA256 } = process.env;
+  const frozenAgy = fs.existsSync(path.join(root, ".opl-frozen-inputs", "agy-cli.tar.gz"));
+  const override = { version: OPL_AGY_VERSION, url: OPL_AGY_ARCHIVE_URL, sha256: OPL_AGY_PLATFORM_SHA256 };
+  const agyPlatform = frozenAgy || OPL_AGY_ARCHIVE_URL || OPL_AGY_PLATFORM_SHA256
+    ? validateAgyBuildInput(override, { frozen: frozenAgy })
+    : JSON.parse(execFileSync(process.execPath, [path.join(root, "scripts/oci/agy-build-inputs.mjs"), architecture], {
+      encoding: "utf8", timeout: 10_000
+    }));
   return {
     appRef, frameworkRef, sourceRevision, platform, codexVersion: match[1], codexSpec,
+    agyPlatform,
+    agyPlatformArchive: !frozenAgy && agyPlatform.url ? cachedArchivePath(agyPlatform.url) : undefined,
     codexPlatform,
     codexPlatformArchive: codexPlatform ? cachedArchivePath(codexPlatform.url) : undefined
   };
@@ -138,17 +150,24 @@ export function buildLocalDockerImage(image, inputs) {
     .flatMap(name => ["--build-arg", name]);
   const frozenDirectory = path.join(root, ".opl-frozen-inputs");
   const frozenArchive = path.join(frozenDirectory, "codex-cli.tgz");
+  const frozenAgyArchive = path.join(frozenDirectory, "agy-cli.tar.gz");
   const frozenNpmCache = path.join(frozenDirectory, "npm-lock-cache.tar.gz");
   const frozenBunArchive = path.join(frozenDirectory, "bun-linux-aarch64.tgz");
   let stagedArchive = false;
+  let stagedAgyArchive = false;
   let stagedNpmCache = false;
   let stagedBunArchive = false;
   try {
-    if (inputs.codexPlatformArchive && inputs.codexPlatform) {
+    if (inputs.platform === "linux/arm64" && inputs.codexPlatformArchive && inputs.codexPlatform) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
       if (fs.existsSync(frozenArchive)) throw new Error("Refusing to replace an existing frozen Codex ARM64 input.");
       fs.copyFileSync(inputs.codexPlatformArchive, frozenArchive, fs.constants.COPYFILE_EXCL);
       stagedArchive = true;
+    }
+    if (inputs.agyPlatformArchive && inputs.agyPlatform) {
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      fs.copyFileSync(inputs.agyPlatformArchive, frozenAgyArchive, fs.constants.COPYFILE_EXCL);
+      stagedAgyArchive = true;
     }
     const npmCacheSource = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
     let npmCacheArgs = [];
@@ -178,6 +197,11 @@ export function buildLocalDockerImage(image, inputs) {
       ["OPL_CODEX_PLATFORM_SHA256", inputs.codexPlatform.sha256],
       ["OPL_CODEX_PLATFORM_INTEGRITY", inputs.codexPlatform.integrity]
     ].flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]) : [];
+    const agyArgs = inputs.agyPlatform ? [
+      ["OPL_AGY_VERSION", inputs.agyPlatform.version],
+      ["OPL_AGY_ARCHIVE_URL", inputs.agyPlatform.url],
+      ["OPL_AGY_PLATFORM_SHA256", inputs.agyPlatform.sha256]
+    ].filter(([, value]) => value).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]) : [];
     execFileSync("docker", [
       "build", "--platform", inputs.platform, "--tag", image,
       ...repositoryArgs,
@@ -186,10 +210,11 @@ export function buildLocalDockerImage(image, inputs) {
       "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
       "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
       "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`,
-      ...platformArgs, ...npmCacheArgs, ...bunArchiveArgs, "."
+      ...platformArgs, ...agyArgs, ...npmCacheArgs, ...bunArchiveArgs, "."
     ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
   } finally {
     if (stagedArchive) fs.rmSync(frozenArchive, { force: true });
+    if (stagedAgyArchive) fs.rmSync(frozenAgyArchive, { force: true });
     if (stagedNpmCache) fs.rmSync(frozenNpmCache, { force: true });
     if (stagedBunArchive) fs.rmSync(frozenBunArchive, { force: true });
     try { fs.rmdirSync(frozenDirectory); } catch { /* Preserve any unrelated file in the ignored staging directory. */ }
