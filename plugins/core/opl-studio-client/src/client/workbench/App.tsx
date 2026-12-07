@@ -2694,7 +2694,6 @@ export function App({
               workspace={currentSession?.workspace ?? ""}
               locale={settings.locale}
               listWorkspace={bridge.listThreadWorkspace}
-              readBytes={bridge.readThreadWorkspaceBytes}
               accessWorkspace={bridge.accessThreadWorkspace}
               nativeFileAccess={bridge.platformCapabilities.nativeWorkspaceFileAccess === true}
               searchWorkspace={bridge.searchThreadWorkspace}

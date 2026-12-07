@@ -18,11 +18,16 @@ OPL 自有 DSH 插件统一放在这里，每个目录都是标准 npm/DSH 插�
 | `opl-host-core` | Desktop/WebUI 共用应用服务 |
 | `opl-web-routes` | 认证 HTTP/SSE 路由 |
 | `opl-studio-client` | DSH 客户端中的 OPL 界面入口 |
+| `opl-media-preview` | 官方文档槽位中的音视频片段预览 |
 
-官方 `ui-sidebar-documentpreview` 不是上表的 OPL 自有插件包。当前文件预览实际使用的
-固定 DSH cohort UI 源码与 OPL workspace 适配器一起编入产品 Client Plugin，官方 npm
-`./client` 不再复制到 `dist/ecosystem/` 形成独立载荷。完整官方插件所需的 Remote、
-Resource、Sidebar 与 Session 运行时齐备后，真实调用者才切换到官方 `apply()`。
+会话工作区、MCP 应用和素材空间通过同一个 DSH 文件地址打开官方
+`@deepseek-ai/dsh-client-ui-sidebar-documentpreview`。DSH 客户端模块服务在打开对应
+文件时加载 Excel、PDF 和 Markdown Frontmatter 分块。音视频片段由 `opl-media-preview`
+注册到官方文档槽位。
+
+设置「插件管理」和 Word / PowerPoint 预览可按需安装 LibreOffice Kit。Host 通过
+官方 npm 的 SHA-512 校验下载，在 DSH Home 的 `extensions/libreoffice-kit` 管理引擎。
+安装和启停即时生效。安装包仅携带 JS 调度库。Excel 与 CSV 预览使用 DSH 的工作簿渲染器。
 
 `dsh-settings-search` 1.14.0 缺少本地搜索 feature-policy hook，既有 SHA-bound 兼容补丁
 保留搜索、索引、快捷键与日志，关闭其独立模型与凭据路径。它作为普通 Vite 构建依赖

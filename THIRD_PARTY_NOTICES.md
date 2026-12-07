@@ -167,12 +167,14 @@ SOFTWARE.
 
 ## Community client plugins
 
-Studio uses the pinned DSH `ui-sidebar-documentpreview` source (MIT),
-from https://github.com/deepseek-ai/deepseek-harness, through the vendored
-source manifest.
-integrity and exact payload hashes; the original license and package metadata
-are included. The Host half is not loaded; the public content provider reads
-through Studio's canonical thread workspace bridge. No peer metadata is changed.
+Studio loads the published MIT-licensed DSH `ui-sidebar-documentpreview`
+package and its lazy bundles from the pinned DeepSeek Harness cohort
+(https://github.com/deepseek-ai/deepseek-harness). Its file reads use Studio's
+authorized thread and materials workspace services.
+
+The MPL-2.0 LibreOffice Kit JavaScript dispatcher ships with Studio.
+The corresponding conversion engine is installed on demand from a verified
+npm tarball (https://github.com/deepseek-ai/dsh-libreoffice-kit).
 
 `@objectivex666/dsh-settings-search` 1.14.0 is a separately loaded GPL-3.0
 plugin from https://github.com/objectivex666/dsh-settings-search. Its license

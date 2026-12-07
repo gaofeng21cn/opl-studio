@@ -58,6 +58,12 @@
 - id: ui-dockkit
   name: '@deepseek-ai/dsh-client-ui-dockkit'
 
+- id: ui-sidebar-documentpreview
+  name: '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
+
+- id: opl-media-preview
+  name: '@gaofeng21cn/opl-media-preview'
+
 - id: opl-studio-client
   name: '@gaofeng21cn/opl-studio-client'
 

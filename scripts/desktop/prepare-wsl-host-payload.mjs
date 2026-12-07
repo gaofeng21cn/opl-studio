@@ -28,7 +28,6 @@ const PACKAGER_EXCLUDED_NODE_MODULES_NAMES = new Set([
   'thumbs.db',
 ]);
 const PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES = [
-  'node_modules/@deepseek-ai/libreoffice-kit',
   'node_modules/sherpa-onnx',
   'node_modules/@napi-rs/canvas',
 ];
@@ -42,6 +41,9 @@ export function isPackagerExcludedNodeModulesEntry(relativePath) {
   ));
   return (normalized === 'node_modules' || normalized.startsWith('node_modules/'))
     && (PACKAGER_EXCLUDED_NODE_MODULES_NAMES.has(path.posix.basename(normalized))
+      || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit-')
+      || normalized === 'node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding'
+      || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/')
       || isExcludedPackage);
 }
 

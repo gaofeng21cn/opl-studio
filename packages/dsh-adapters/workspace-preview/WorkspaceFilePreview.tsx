@@ -1,96 +1,45 @@
-import { useEffect, useState } from "react";
-import { Download, ExternalLink, FolderOpen } from "lucide-react";
-import { DshPreviewAdapter, type WorkspaceFilePreviewSource } from "./DshPreviewAdapter";
+import { createContext, useContext, type Context, type ReactNode } from "react";
 
-export type WorkspaceFilePreviewProps = WorkspaceFilePreviewSource & {
+export type WorkspaceFilePreviewProps = {
+  sessionId: string;
+  relativePath: string;
   locale: "zh" | "en";
-  title?: string;
-  subtitle?: string;
+  nativeFileAccess: boolean;
+  accessFile(action: "open" | "reveal" | "download"): Promise<unknown>;
   onCopyPath?(): void;
   copied?: boolean;
+  onClose?(): void;
+  title?: string;
+  subtitle?: string;
+  line?: number;
+  startSeconds?: number;
+  endSeconds?: number;
 };
 
-/** Generic deliverable preview pane with system-open / reveal / download actions. */
-export function WorkspaceFilePreview({
-  sourceKey,
-  relativePath,
-  sizeBytes,
-  nativeFileAccess,
-  readBytes,
-  accessFile,
-  locale,
-  title,
-  subtitle,
-  onCopyPath,
-  copied
-}: WorkspaceFilePreviewProps) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const zh = locale === "zh";
+type PreviewOutlet = (props: WorkspaceFilePreviewProps) => ReactNode;
 
-  useEffect(() => {
-    setError("");
-    setBusy(false);
-  }, [sourceKey, relativePath]);
+// Independently packaged client plugins share the window's React runtime.
+const contextKey = Symbol.for("@gaofeng21cn/opl-studio/workspace-preview-outlet");
+const runtime = globalThis as typeof globalThis & { [contextKey]?: Context<PreviewOutlet | null> };
+export const WorkspacePreviewOutlet = runtime[contextKey] ??= createContext<PreviewOutlet | null>(null);
 
-  async function trigger(action: "open" | "reveal" | "download") {
-    setBusy(true);
-    setError("");
-    try {
-      await accessFile(action);
-    } catch (reason) {
-      setError(String(reason instanceof Error ? reason.message : reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const displayName = title ?? relativePath.split("/").at(-1) ?? relativePath;
-
+export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
+  const outlet = useContext(WorkspacePreviewOutlet);
   return (
     <section className="opl-workspace-file-preview" data-testid="opl-workspace-file-preview">
-      <header className="opl-workspace-file-preview-header">
-        <div className="opl-workspace-file-preview-meta">
-          <strong title={relativePath}>{displayName}</strong>
-          <small title={relativePath}>{subtitle ?? relativePath}</small>
-        </div>
-        <div className="opl-workspace-file-preview-actions">
-          {onCopyPath ? (
-            <button type="button" className="opl-preview-action-btn" onClick={onCopyPath}>
-              {copied ? (zh ? "已复制路径" : "Copied") : (zh ? "复制路径" : "Copy path")}
-            </button>
-          ) : null}
-          {nativeFileAccess ? (
-            <>
-              <button type="button" className="opl-preview-action-btn" disabled={busy} onClick={() => void trigger("open")}>
-                <ExternalLink aria-hidden="true" size={14} />
-                <span>{zh ? "用系统应用打开" : "Open"}</span>
-              </button>
-              <button type="button" className="opl-preview-action-btn" disabled={busy} onClick={() => void trigger("reveal")}>
-                <FolderOpen aria-hidden="true" size={14} />
-                <span>{zh ? "在文件管理器中显示" : "Reveal"}</span>
-              </button>
-            </>
-          ) : (
-            <button type="button" className="opl-preview-action-btn" disabled={busy} onClick={() => void trigger("download")}>
-              <Download aria-hidden="true" size={14} />
-              <span>{zh ? "下载文件" : "Download"}</span>
-            </button>
-          )}
-        </div>
-      </header>
-      {error ? <p className="opl-workspace-file-preview-error" role="alert">{error}</p> : null}
+      {props.title || props.onClose ? (
+        <header className="opl-workspace-file-preview-header">
+          <div className="opl-workspace-file-preview-meta">
+            <strong title={props.relativePath}>{props.title ?? props.relativePath.split("/").at(-1)}</strong>
+            {props.subtitle && <small>{props.subtitle}</small>}
+          </div>
+          {props.onClose && <button type="button" className="opl-preview-action-btn" onClick={props.onClose}>
+            {props.locale === "zh" ? "关闭预览" : "Close preview"}
+          </button>}
+        </header>
+      ) : null}
       <div className="opl-workspace-file-preview-body">
-        <DshPreviewAdapter
-          key={`${sourceKey}:${relativePath}`}
-          sourceKey={sourceKey}
-          relativePath={relativePath}
-          sizeBytes={sizeBytes}
-          nativeFileAccess={nativeFileAccess}
-          readBytes={readBytes}
-          accessFile={accessFile}
-          locale={locale}
-        />
+        {outlet?.(props) ?? <p role="status">{props.locale === "zh" ? "预览暂不可用" : "Preview is unavailable"}</p>}
       </div>
     </section>
   );

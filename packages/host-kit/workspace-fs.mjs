@@ -382,10 +382,18 @@ export async function resolveContainedAccess(root, relativePathInput, action) {
 export async function openContainedDownloadDescriptor(
   root,
   relativePathInput,
-  { downloadLimit = DEFAULT_MAX_DOWNLOAD_BYTES } = {}
+  { downloadLimit = DEFAULT_MAX_DOWNLOAD_BYTES, rejectSymlinks = false } = {}
 ) {
   const resolved = await resolveContainedAccess(root, relativePathInput, "download");
   const { target, relativePath, pathInfo } = resolved;
+  if (rejectSymlinks) {
+    let candidate = root;
+    for (const segment of relativePath.split("/")) {
+      candidate = path.join(candidate, segment);
+      const entry = await lstat(candidate).catch(error => { throw mapFsError(error, { operation: "download", relativePath }); });
+      if (entry.isSymbolicLink()) throw workspaceError("workspace_not_regular_file", "Symbolic links cannot be previewed", {}, 415);
+    }
+  }
   let handle;
   try {
     // Retain the checked descriptor for streaming; do not reopen a mutable pathname.
@@ -402,6 +410,7 @@ export async function openContainedDownloadDescriptor(
     }
     return {
       relativePath,
+      absolutePath: target,
       name: path.basename(target),
       sizeBytes: info.size,
       handle,
@@ -411,6 +420,17 @@ export async function openContainedDownloadDescriptor(
     await handle?.close().catch(() => undefined);
     throw mapFsError(reason, { operation: "download", relativePath });
   }
+}
+
+export async function openContainedPreviewDescriptor(root, { relativePath, baseFile }, downloadLimit) {
+  const workspacePath = (value) => path.isAbsolute(value) && isInside(root, value) ? path.relative(root, value) : value;
+  let target = workspacePath(relativePath);
+  if (baseFile !== undefined) {
+    const base = await openContainedDownloadDescriptor(root, workspacePath(baseFile), { rejectSymlinks: true });
+    await base.handle.close();
+    target = workspacePath(path.resolve(path.dirname(base.absolutePath), relativePath));
+  }
+  return openContainedDownloadDescriptor(root, target, { rejectSymlinks: true, downloadLimit });
 }
 
 export async function downloadContainedFile(root, relativePathInput, options = {}) {

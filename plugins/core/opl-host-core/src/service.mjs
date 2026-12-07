@@ -1,3 +1,5 @@
+import { OfficePreviewEngineService } from "./office-preview-engine.mjs";
+import { createWorkspacePreviewService, previewResult } from "./workspace-preview-service.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { checkRegistryUpdates, manageExternalNpmDshPlugin, updateRegistryPlugins } from "@gaofeng21cn/opl-host-kit/profile-plugin-updates";
@@ -253,6 +255,22 @@ export class OplHostCore extends EventEmitter {
         }
       }]
     ]);
+    this.workspacePreview = createWorkspacePreviewService({
+      threadWorkspace: this.threadWorkspace, materialsSpace: () => this.materialsSpace
+    });
+    if (options.dshHome) {
+      this.officePreviewEngine = new OfficePreviewEngineService({
+        dshHome: options.dshHome,
+        installAnchor: options.dshInstallAnchor,
+        env,
+        fetch: options.officePreviewFetch,
+        onChange: status => this.emit("event", {
+          method: "host/dsh-plugins-updated",
+          params: { pluginId: "libreoffice-kit", reloadMode: "hot", generation: status.generation }
+        })
+      });
+      this.externalPluginAdapters.set("libreoffice-kit", this.officePreviewEngine);
+    }
     this.started = false;
     this.onCodexEvent = (event) => {
       const rewritten = this.router.rewriteOutgoingEvent(event);
@@ -1126,6 +1144,16 @@ export class OplHostCore extends EventEmitter {
       case "classifyInputPaths": return this.platform.classifyInputPaths(payload);
       case "releaseInputs": return this.platform.releaseInputs(payload);
       case "notifyCompletion": return this.platform.notifyCompletion(payload);
+      case "statWorkspacePreviewFile": return previewResult(() => this.workspacePreview.stat(payload));
+      case "readWorkspacePreviewTextPage": return previewResult(() => this.workspacePreview.readTextPage(payload));
+      case "readWorkspacePreviewBytes": return previewResult(() => this.workspacePreview.readBytes(payload));
+      case "readOfficePreviewEngineStatus": return this.officePreviewEngine?.status()
+        ?? { installed: false, enabled: false, engineState: "not_installed", generation: "", version: null };
+      case "renderWorkspaceOfficePreview": return previewResult(() => this.workspacePreview.withFile(payload, file =>
+        this.officePreviewEngine?.render(file, payload.sessionId) ?? {
+          ok: false, error: { code: "document-render/failed", message: "Office preview engine unavailable",
+            details: { reason: "unavailable", engineState: "not_installed" } }
+        }), { result: true });
       case "listThreadWorkspace": return this.threadWorkspace.list(payload);
       case "readThreadWorkspaceFile": return this.threadWorkspace.read(payload);
       case "readThreadWorkspaceGit": return this.threadWorkspace.git(payload);
@@ -1202,6 +1230,7 @@ export class OplHostCore extends EventEmitter {
       await this.stopEmbeddedLinkInternet();
       await this.linkCompanion?.close();
       await this.updateMaintenance?.close();
+      await this.officePreviewEngine?.close();
       await Promise.allSettled([...this.manualUpdateOperations]);
       if (this.managedByDsh && this.hostContext) {
         await this.framework.close();

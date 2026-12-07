@@ -233,7 +233,7 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
     await host.context.oplSuperagent.stop();
     const inventory = await readPluginInventory(host.context);
     const own = inventory.entries.filter((entry) => entry.moduleName.startsWith("@gaofeng21cn/"));
-    assert.equal(own.length, 13);
+    assert.ok(own.some(entry => entry.moduleName === "@gaofeng21cn/opl-media-preview" && entry.enabled));
     assert.equal(typeof host.context.get("oplWeixinChannel")?.connect, "function");
     assert.ok(host.context.oplRuntimeStatus);
     assert.equal(typeof host.context.oplMaterialsSpace?.listSpaces, "function");

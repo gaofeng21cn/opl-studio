@@ -161,6 +161,7 @@
     "@gaofeng21cn/opl-host-core": "file:plugins/core/opl-host-core",
     "@gaofeng21cn/opl-materials-space": "file:plugins/extensions/opl-materials-space",
     "@gaofeng21cn/opl-mcp-apps": "file:plugins/core/opl-mcp-apps",
+    "@gaofeng21cn/opl-media-preview": "file:plugins/extensions/opl-media-preview",
     "@gaofeng21cn/opl-runtime-status": "file:plugins/extensions/opl-runtime-status",
     "@gaofeng21cn/opl-studio-client": "file:plugins/core/opl-studio-client",
     "@gaofeng21cn/opl-superagent": "file:plugins/extensions/opl-superagent",

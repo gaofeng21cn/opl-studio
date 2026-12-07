@@ -31,7 +31,7 @@ files:
   - "!node_modules/**/{prebuilds,build}/**/*.lib"
   - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
   - "!node_modules/@deepseek-ai/libreoffice-kit-*/**"
-  - "!node_modules/@deepseek-ai/libreoffice-kit/**"
+  - "!node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/**"
   - "!node_modules/sherpa-onnx-*/**"
   - "!node_modules/sherpa-onnx-node/**"
   - "!node_modules/@napi-rs/canvas-*/**"

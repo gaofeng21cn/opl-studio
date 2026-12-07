@@ -119,3 +119,21 @@ html[data-opl-host="desktop"] .opl-mcp-app-header { padding-top: max(12px, var(-
 }
 .opl-mcp-app-select { flex: 1; min-width: 0; max-width: 360px; }
 .opl-mcp-app-select select { width: 100%; font-family: inherit; cursor: pointer; }
+
+
+.opl-ecosystem-file-preview { height: min(65vh, 740px); min-height: 340px; }
+.opl-workspace-file-preview { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.opl-workspace-file-preview-body { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.opl-office-preview-activation {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 420px;
+  margin: 24px auto;
+  padding: 20px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  white-space: normal;
+}
+.opl-office-preview-activation h3, .opl-office-preview-activation p { margin: 0; }

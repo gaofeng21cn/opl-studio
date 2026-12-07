@@ -3,7 +3,6 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, File, Folder, Folder
 import { EcosystemFilePreview } from "@gaofeng21cn/opl-dsh-adapters/workspace-preview";
 import { WorkspaceFilesTree } from "../integrations/deepseek-harness/WorkspaceFilesTree";
 import type {
-  ThreadWorkspaceBytes,
   ThreadWorkspaceAccessRequest,
   ThreadWorkspaceEntry,
   ThreadWorkspaceListing,
@@ -17,7 +16,6 @@ type WorkspaceFilesPanelProps = {
   nativeFileAccess: boolean;
   accessWorkspace(request: ThreadWorkspaceAccessRequest): Promise<{ accepted: boolean }>;
   listWorkspace(request: { threadId: string; relativePath?: string }): Promise<ThreadWorkspaceListing>;
-  readBytes(request: { threadId: string; relativePath: string; offset?: number; length?: number }): Promise<ThreadWorkspaceBytes>;
   searchWorkspace(request: { threadId: string; query: string }): Promise<ThreadWorkspaceSearch>;
 };
 
@@ -40,7 +38,6 @@ export function WorkspaceFilesPanel({
   nativeFileAccess,
   accessWorkspace,
   listWorkspace,
-  readBytes,
   searchWorkspace
 }: WorkspaceFilesPanelProps) {
   const [focusedDirectory, setFocusedDirectory] = useState("");
@@ -190,8 +187,6 @@ export function WorkspaceFilesPanel({
           relativePath={preview}
           locale={locale}
           nativeFileAccess={nativeFileAccess}
-          listWorkspace={listWorkspace}
-          readBytes={readBytes}
           accessWorkspace={accessWorkspace}
           onClose={() => setPreview(null)}
         />
