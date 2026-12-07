@@ -29,6 +29,14 @@
   · <a href="./docs/verification.md">Verification</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-studio-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-studio-overview.png" />
+    <img src="assets/branding/opl-studio-overview.png" alt="OPL Studio architecture overview" width="100%" />
+  </picture>
+</p>
+
 <!--
 Owner: `one-person-lab-app`
 Purpose: `public_native_product_entry`
