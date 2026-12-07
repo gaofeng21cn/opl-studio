@@ -218,6 +218,8 @@ export class OplHostCore extends EventEmitter {
       ? createSettingsSearchLog({ dshHome: options.dshHome, allowOpen: options.settingsSearchLogOpenAllowed === true })
       : async () => ({ status: 503, body: JSON.stringify({ ok: false, reason: "dsh-home-unavailable" }) });
     this.linkOptions = { env, webAuth: options.webAuth, stagedInputs: options.stagedInputs };
+    this.desktopLinkManaged = env.OPL_DESKTOP_CARRIER === "1"
+      && env.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET === "1";
     this.linkHostClient = options.linkHostClient ?? createLinkHostClient({ env: this.linkOptions.env });
     this.linkInternetFactory = options.linkInternetFactory ?? createLinkInternet;
     this.readLinkAccount = options.readLinkAccount ?? (options.linkInternetFactory || env.NODE_TEST_CONTEXT
@@ -325,6 +327,11 @@ export class OplHostCore extends EventEmitter {
 
   async startEmbeddedLinkInternet() {
     if (!this.linkCompanion || this.linkInternet || this.closePromise) return;
+    if (this.linkOptions.env.OPL_DESKTOP_CARRIER === "1") {
+      if (this.desktopLinkManaged) return;
+      const installation = await this.linkHostClient.detectInstallation().catch(() => null);
+      if (installation?.fleetBridge?.installed) return;
+    }
     this.linkInternet = await this.linkInternetFactory({
       env: this.linkOptions.env, handle: (...args) => this.linkCompanion.handleAuthenticatedPeer(...args),
       gatewayClient: this.framework.client,
@@ -381,7 +388,10 @@ export class OplHostCore extends EventEmitter {
 
   async readEmbeddedLinkDevices() {
     const info = await this.linkHostClient.detectInstallation();
-    let readback = this.linkCompanion?.readDevices() ?? { schema: "opl_link_studio_wire.v2", devices: [], unavailable: true };
+    let readback = this.linkCompanion?.readDevices() ?? {
+      schema: "opl_link_studio_wire.v2", devices: [],
+      unavailable: !this.desktopLinkManaged && !info.fleetBridge?.installed
+    };
     const statusReason = readback?.internet?.reasonCode;
     const shouldHealStaleAuth = this.linkInternet?.synchronizeAccount
       && (readback?.internet?.status === "account_required"
@@ -394,8 +404,10 @@ export class OplHostCore extends EventEmitter {
     }
     return {
       ...readback,
-      hostMode: "embedded",
-      standaloneAvailable: Boolean(info.menuBarInstalled || info.cliAvailable || info.serviceInstalled),
+      ...(this.desktopLinkManaged || info.fleetBridge?.installed ? {} : { hostMode: "embedded" }),
+      desktopLinkManaged: this.desktopLinkManaged,
+      fleetBridge: info.fleetBridge,
+      standaloneAvailable: Boolean(info.fleetBridge?.installed || info.menuBarInstalled || info.cliAvailable || info.serviceInstalled),
       menuBar: { installed: Boolean(info.menuBarInstalled), active: false, singleIconCooperation: true },
       service: { installed: Boolean(info.serviceInstalled), active: false }
     };
@@ -405,6 +417,13 @@ export class OplHostCore extends EventEmitter {
     if (typeof enabled !== "boolean") {
       throw new ThreadAdapterError("invalid_request", "Link background service requires a boolean enabled value", {}, 400);
     }
+    let installation = await this.linkHostClient.detectInstallation();
+    if (enabled && this.desktopLinkManaged && !installation.fleetBridge?.installed
+      && typeof this.platform.installFleetBridge === "function") {
+      await this.platform.installFleetBridge();
+      installation = await this.linkHostClient.detectInstallation();
+    }
+    const fleetBridge = installation.fleetBridge?.installed;
     const standalone = await this.linkHostClient.probeStatus();
     if (enabled) {
       try {
@@ -414,7 +433,10 @@ export class OplHostCore extends EventEmitter {
         }
         await this.stopEmbeddedLinkInternet();
         let status;
-        if (!standalone) {
+        if (fleetBridge) {
+          const result = await this.linkHostClient.startStandaloneDaemon({ installService: true });
+          status = result?.status ?? await this.linkHostClient.waitForStatus();
+        } else if (!standalone) {
           await this.linkHostClient.startStandaloneDaemon({ installService: true });
           status = await this.linkHostClient.waitForStatus();
         } else {
@@ -435,7 +457,14 @@ export class OplHostCore extends EventEmitter {
         throw error;
       }
     }
-    const installation = await this.linkHostClient.detectInstallation();
+    if (fleetBridge) {
+      await this.linkHostClient.setFleetLinkEnabled(false);
+      if (standalone && await this.linkHostClient.waitForStatus(15_000, { running: false }) !== null) {
+        throw new ThreadAdapterError("link_standalone_stop_timeout", "Fleet Bridge phone access is still running", {}, 503);
+      }
+      this.standaloneLinkHost = false;
+      return this.readEmbeddedLinkDevices();
+    }
     const serviceInstalled = standalone?.service?.installed || installation.serviceInstalled;
     const uninstall = serviceInstalled ? await this.linkHostClient.serviceAction({ action: "uninstall" }) : null;
     if (standalone || uninstall?.accepted) {

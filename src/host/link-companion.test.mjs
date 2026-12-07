@@ -19,7 +19,7 @@ import { createWebUiAuth } from "../../packages/host-kit/webui-auth.mjs";
 
 const fixture = new URL("./fixtures/fake-app-server.mjs", import.meta.url).pathname;
 
-async function hostWithLinkOwner(t, { linkHostClient, linkInternetFactory }) {
+async function hostWithLinkOwner(t, { linkHostClient, linkInternetFactory, env = {} }) {
   const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-owner-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const lifecycle = { start: async () => {}, close: async () => {}, capabilities: () => ({}) };
@@ -28,7 +28,7 @@ async function hostWithLinkOwner(t, { linkHostClient, linkInternetFactory }) {
     framework: lifecycle,
     mcpApps: { dispose() {} },
     linkHostClient, linkInternetFactory,
-    env: { OPL_DATA_DIR: root, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" }
+    env: { OPL_DATA_DIR: root, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1", ...env }
   });
   const webServer = { register: () => () => {} };
   core.attachHostContext({ get: name => name === "webServer" ? webServer : undefined });
@@ -82,6 +82,21 @@ test("standalone Link owns management and relay at Studio startup", async t => {
     { command: "setHarnesses", harnesses: ["codex"] },
     { command: "setPreferences", singleIconCooperation: false }
   ]);
+});
+
+test("desktop delegates Link to Fleet Bridge even when its phone access plugin is stopped", async t => {
+  for (const fleetInstalled of [true, false]) {
+    const core = await hostWithLinkOwner(t, {
+      env: { OPL_DESKTOP_CARRIER: "1", OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET: fleetInstalled ? "0" : "1" },
+      linkHostClient: {
+        probeStatus: async () => null,
+        detectInstallation: async () => ({ ...noInstallation(),
+          fleetBridge: { installed: fleetInstalled, running: false, fleetLinkEnabled: false } })
+      },
+      linkInternetFactory: () => assert.fail("Desktop must not create a second relay")
+    });
+    assert.equal((await core.invoke("readLinkDevices")).fleetBridge.installed, fleetInstalled);
+  }
 });
 
 test("Studio retains embedded Link offline and stops it before delegating to a newly online host", async t => {

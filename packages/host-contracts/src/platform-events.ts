@@ -183,6 +183,8 @@ export type LinkDeviceReadback = {
   unavailable?: boolean;
   hostMode?: "standalone" | "embedded";
   standaloneAvailable?: boolean;
+  desktopLinkManaged?: boolean;
+  fleetBridge?: { installed: boolean; running: boolean; fleetLinkEnabled: boolean };
   harnesses?: LinkHarnessStatus[];
   service?: { installed: boolean; active: boolean };
   menuBar?: { installed: boolean; active: boolean; singleIconCooperation: boolean; hidden?: boolean };

@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveEffectiveStateDir, resolveOplCoreStateDir } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { resolveAgyManagedHomeDir, resolveEffectiveStateDir, resolveOplCoreStateDir } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { isOplGatewayCodexBaseUrl, readGatewayAccountRecord, resolveCodexModelAccess } from "@gaofeng21cn/opl-host-kit/codex-model-access";
+
+export { resolveAgyManagedHomeDir };
 
 export const OPL_GATEWAY_GEMINI_BASE_URL = "https://gateway.medopl.com";
 
@@ -114,25 +117,28 @@ function readManagedGeminiCredentials(stateDir, env = process.env) {
   return null;
 }
 
-function readGatewayAccountConnected(stateDir, env = process.env) {
-  const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
-  const accountPath = path.join(effectiveStateDir, "gateway", "account.json");
-  try {
-    const stat = fs.lstatSync(accountPath);
-    if (stat.isSymbolicLink() || !stat.isFile()) return false;
-    if (process.platform !== "win32" && (stat.mode & 0o177) !== 0) return false;
-    const parsed = JSON.parse(fs.readFileSync(accountPath, "utf8"));
-    if (parsed?.surface_kind !== "opl_gateway_account_state.v1") return false;
-    return !["disconnect_pending", "reauth_required"].includes(String(parsed?.status ?? ""));
-  } catch {
-    return false;
-  }
-}
-
-export function resolveAgyManagedHomeDir(stateDir, env = process.env) {
-  if (env.OPL_AGY_HOME?.trim()) return path.resolve(env.OPL_AGY_HOME.trim());
-  const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
-  return path.join(effectiveStateDir, "carriers", "agy-home");
+function resolveCodexDelegation(stateDir, env) {
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  const runtimeRoots = defaultManagedRuntimeRoots(home, env);
+  const runtimeBins = runtimeRoots.map((root) => path.join(root, "current", "bin"));
+  const pathEntries = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const binName = process.platform === "win32" ? "codex.exe" : "codex";
+  const codexPath = [
+    env.OPL_CODEX_BIN?.trim(),
+    env.CODEX_BIN?.trim(),
+    ...[...runtimeBins, "/opt/codex/bin", path.join(home, ".local", "bin"), ...pathEntries]
+      .map((directory) => path.join(directory, binName))
+  ].find(isExecutable);
+  const nativeHome = path.join(home, ".codex");
+  const managedHome = path.join(resolveEffectiveStateDir(stateDir, env), "codex");
+  return {
+    codexPath: codexPath ? path.resolve(codexPath) : null,
+    codexHome: env.CODEX_HOME?.trim() || (fs.existsSync(nativeHome) || !fs.existsSync(managedHome) ? nativeHome : managedHome),
+    pathEntries: [
+      ...runtimeBins,
+      ...runtimeRoots.flatMap((root) => ["uv/bin", "current/uv/bin"].map((directory) => path.join(root, directory)))
+    ].filter((directory) => fs.existsSync(directory)).concat(pathEntries)
+  };
 }
 
 function applyDeterministicStartupFlags(nextEnv) {
@@ -145,19 +151,33 @@ function applyDeterministicStartupFlags(nextEnv) {
 export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}) {
   const nextEnv = { ...env };
   const stored = readManagedGeminiCredentials(stateDir, env);
-  const gatewayConnected = readGatewayAccountConnected(stateDir, env);
+  const account = readGatewayAccountRecord(stateDir, env);
+  const gatewayConnected = Boolean(account && !["disconnect_pending", "reauth_required"].includes(String(account.status ?? "")));
   const manualKey = env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim() || null;
   const explicitBaseUrl = env.GOOGLE_GEMINI_BASE_URL?.trim()
     ? normalizeGeminiGatewayBaseUrl(env.GOOGLE_GEMINI_BASE_URL)
     : null;
   const useManaged = Boolean(stored?.api_key) && (stored.activated === true || gatewayConnected || !manualKey);
+  const { codexPath, codexHome, pathEntries } = resolveCodexDelegation(stateDir, env);
+  nextEnv.GEMINI_HOME = resolveAgyManagedHomeDir(stateDir, env);
+  nextEnv.CODEX_BRIDGE_STATE_DIR = path.join(resolveEffectiveStateDir(stateDir, env), "carriers", "codex-supervisor-state");
+  if (codexPath) {
+    nextEnv.CODEX_BIN = codexPath;
+    nextEnv.CODEX_HOME = env.CODEX_HOME?.trim() ? env.CODEX_HOME : codexHome;
+    nextEnv.PATH = [...new Set([path.dirname(codexPath), ...pathEntries])].join(path.delimiter);
+  }
+  const usesGateway = gatewayConnected || useManaged || (manualKey && isOplGatewayCodexBaseUrl(explicitBaseUrl));
+  const codexDelegationAvailable = Boolean(codexPath
+    && (!usesGateway || resolveCodexModelAccess({ stateDir, env: nextEnv }).ready));
+  if (codexDelegationAvailable) delete nextEnv.OPL_CODEX_DELEGATION_UNAVAILABLE;
+  else nextEnv.OPL_CODEX_DELEGATION_UNAVAILABLE = "1";
+  applyDeterministicStartupFlags(nextEnv);
 
   if (useManaged && stored) {
     for (const key of SCRUBBED_AGY_ENV_VARS) delete nextEnv[key];
     const baseUrl = normalizeGeminiGatewayBaseUrl(stored.base_url);
     nextEnv.GOOGLE_GEMINI_BASE_URL = baseUrl;
     nextEnv.GEMINI_API_KEY = stored.api_key;
-    applyDeterministicStartupFlags(nextEnv);
     return {
       env: nextEnv,
       source: "opl_gateway",
@@ -170,7 +190,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
   }
 
   if (gatewayConnected && !stored?.api_key && !manualKey) {
-    applyDeterministicStartupFlags(nextEnv);
     return {
       env: nextEnv,
       source: "opl_gateway_no_gemini_group",
@@ -192,7 +211,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     }
     const defaultGoogleEndpoint = ["https:", "", "generativelanguage.googleapis.com"].join("/");
     const discoveryBaseUrl = explicitBaseUrl ?? defaultGoogleEndpoint;
-    applyDeterministicStartupFlags(nextEnv);
     return {
       env: nextEnv,
       source: explicitBaseUrl === OPL_GATEWAY_GEMINI_BASE_URL ? "opl_gateway" : "manual_env",
@@ -206,7 +224,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
 
   // Native AGY CLI mode (e.g., pre-logged Google subscription OAuth or local ADC):
   // keep user's Google auth environment intact until OPL Gateway login overrides it.
-  applyDeterministicStartupFlags(nextEnv);
   return {
     env: nextEnv,
     source: "native_agy",
