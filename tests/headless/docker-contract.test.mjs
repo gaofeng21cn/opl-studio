@@ -23,7 +23,9 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(rendererBuilder, /npm ci --offline --cache=\/tmp\/opl-npm-cache --logs-max=0 --ignore-scripts/);
   assert.match(rendererBuilder, /OPL_NPM_LOCK_CACHE_SHA256[\s\S]*sha256sum --check --status/);
   assert.match(rendererBuilder, /OPL_BUN_LINUX_ARM64_SHA256[\s\S]*sha256sum --check --status[\s\S]*bun-linux-aarch64\.tgz[\s\S]*bun --version/);
-  assert.match(dockerfile, /ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e/);
+  const frameworkPins = [...dockerfile.matchAll(/^ARG OPL_FRAMEWORK_REF=([a-f0-9]{40})$/gm)].map(match => match[1]);
+  assert.ok(frameworkPins.length > 0, "Dockerfile must declare a Framework revision");
+  assert.equal(new Set(frameworkPins).size, 1, "Framework builder and runtime metadata must use the same default");
   assert.match(dockerfile, /ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000/);
   const frameworkBuilder = dockerfile.slice(dockerfile.indexOf("AS framework-builder"), dockerfile.indexOf("AS codex-builder"));
   assert.match(frameworkBuilder, /npm run framework:archive -- \/tmp\/opl-framework-artifact/);
@@ -36,13 +38,17 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(codexBuilder, /\.opl-frozen-inputs\/codex-cli\.tgz/);
   assert.match(codexBuilder, /codex-linux-arm64@npm:@openai\/codex@\$\{OPL_CODEX_PACKAGE_VERSION\}-linux-arm64/);
   assert.match(codexBuilder, /\/opt\/codex\/bin\/codex --version/);
+  const agyBuilder = dockerfile.slice(dockerfile.indexOf("AS agy-builder"), dockerfile.indexOf("AS app-product-profile"));
+  assert.match(agyBuilder, /\.opl-frozen-inputs\/agy-cli\.tar\.gz/);
+  assert.match(agyBuilder, /OPL_AGY_ARCHIVE_URL[\s\S]*sha256sum --check --status[\s\S]*tar -xOzf[\s\S]*\/opt\/agy\/bin\/agy --version/);
+  assert.ok(dockerignore.split(/\r?\n/).includes("!.opl-frozen-inputs/agy-cli.tar.gz"));
   const productionDependencies = dockerfile.slice(
     dockerfile.indexOf("FROM ${NODE_IMAGE} AS production-dependencies"),
     dockerfile.indexOf("FROM ${NODE_IMAGE} AS runtime")
   );
   assert.match(productionDependencies, /COPY plugins \.\/plugins/);
   assert.match(productionDependencies, /npm ci --offline --cache=\/tmp\/opl-npm-cache --logs-max=0 --omit=dev --ignore-scripts/);
-  assert.match(compose, /OPL_FRAMEWORK_REF:-4a1056466eef45df38431659a462fe9b85e6f44e/);
+  assert.equal(compose.match(/OPL_FRAMEWORK_REF:-([a-f0-9]{40})/)?.[1], frameworkPins[0]);
   assert.match(compose, /OPL_APP_REF:-310b3921439c35844379bba50e4fe6bd14ae6000/);
   const runtime = dockerfile.slice(dockerfile.indexOf("FROM ${NODE_IMAGE} AS runtime"));
   assert.match(runtime, /org\.opencontainers\.image\.revision="\$\{OPL_SOURCE_REVISION\}"/);
@@ -50,6 +56,16 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(runtime, /COPY --from=production-dependencies --chown=node:node \/app\/node_modules \.\/node_modules/);
   assert.match(runtime, /COPY --from=renderer-builder --chown=node:node \/app\/plugins \.\/plugins/);
   assert.match(runtime, /NARB_DISABLE_NATIVE_CACHE=1/);
+  assert.match(runtime, /ca-certificates curl git gosu ripgrep fd-find jq/);
+  assert.match(runtime, /ln -sf \/usr\/bin\/fdfind \/usr\/local\/bin\/fd/);
+  assert.match(runtime, /COPY --from=agy-builder \/opt\/agy \/opt\/agy/);
+  assert.match(runtime, /COPY --from=uv-builder \/uv \/uvx \/usr\/local\/bin\//);
+  assert.match(runtime, /OPL_AGY_BIN=\/opt\/agy\/bin\/agy/);
+  assert.match(runtime, /DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1/);
+  assert.match(runtime, /PATH=\/opt\/opl-framework\/bin:\/opt\/codex\/bin:\/opt\/agy\/bin:/);
+  assert.doesNotMatch(runtime, /\bbun\b/);
+  const imageManifest = await readFile(new URL("../../scripts/headless/image-manifest.mjs", import.meta.url), "utf8");
+  assert.match(imageManifest, /id: 'agy_cli'[\s\S]*\/opt\/agy\/bin\/agy[\s\S]*payload_path: '\/opt\/agy'/);
   assert.doesNotMatch(runtime, /org\.opencontainers\.image\.licenses/);
   assert.match(runtime, /ENTRYPOINT \["\/usr\/local\/bin\/opl-webui-entrypoint"\]/);
   assert.match(runtime, /VOLUME \["\/data", "\/projects"\]/);

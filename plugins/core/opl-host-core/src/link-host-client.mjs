@@ -1,9 +1,10 @@
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, lstat, stat } from "node:fs/promises";
+import { access, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir, hostname } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { basename, dirname, delimiter, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
@@ -103,22 +104,63 @@ export async function resolveOplStateDir(env = process.env, home = env.HOME || h
   return (await stat(candidate).then(info => info.isDirectory(), () => false)) ? candidate : null;
 }
 
+const fleetAppName = "OPL Fleet Bridge.app";
+
+async function readRecord(file) {
+  try {
+    const value = JSON.parse(await readFile(file, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function writeRecord(file, value) {
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = file + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
+  }
+}
+
+function isLiveBridgeSlot(slot) {
+  if (slot?.schema !== "opl.fleet.bridge.slot.v1" || slot.slotId !== "bridge"
+    || !Number.isInteger(slot.pid) || slot.pid <= 0) return false;
+  const age = Date.now() - Date.parse(slot.updatedAt);
+  if (!Number.isFinite(age) || Math.abs(age) > 15_000) return false;
+  try { process.kill(slot.pid, 0); return true; }
+  catch (error) { return error.code === "EPERM"; }
+}
+
 export function createLinkHostClient({
-  env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket
+  env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket,
+  platform = process.platform, runCommand = run
 } = {}) {
-  const home = env.HOME || homedir();
+  const home = env.HOME || env.USERPROFILE || homedir();
   const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(home, ".opl-link-host"));
   const socketPath = join(directory, "control.sock");
-  const servicePlist = process.platform === "darwin"
+  const servicePlist = platform === "darwin"
     ? join(home, "Library", "LaunchAgents", "com.onepersonlab.link-host.plist")
-    : process.platform === "linux"
+    : platform === "linux"
       ? join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", "opl-link-host.service")
       : null;
 
+  const configDir = platform === "win32" ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "OPLFleetBridge")
+    : join(env.XDG_CONFIG_HOME || join(home, ".config"), "opl-fleet-bridge");
+  const defaultBridgeState = join(env.XDG_STATE_HOME || join(home, ".local", "state"), "opl-fleet", "bridge");
+  const bridgeState = platform === "darwin" ? env.OPL_FLEET_BRIDGE_DIR || join(home, ".local", "state", "opl-fleet", "bridge")
+    : env.OPL_FLEET_BRIDGE_STATE_DIR || (platform === "win32" ? join(configDir, "state") : defaultBridgeState);
+  const bridgePreferences = platform === "darwin" ? join(bridgeState, "preferences.json")
+    : env.OPL_FLEET_BRIDGE_MODULES || join(configDir, "modules.json");
+
   async function resolveServiceEnv() {
     const [oplBin, stateDir] = await Promise.all([
-      env.OPL_LINK_OPL_BIN ? Promise.resolve(env.OPL_LINK_OPL_BIN) : findOplBinary(env, home, process.platform),
-      resolveOplStateDir(env, home, process.platform)
+      env.OPL_LINK_OPL_BIN ? Promise.resolve(env.OPL_LINK_OPL_BIN) : findOplBinary(env, home, platform),
+      resolveOplStateDir(env, home, platform)
     ]);
     return {
       ...env,
@@ -159,10 +201,48 @@ export function createLinkHostClient({
     }
   }
 
-  function findMenuBarApp() {
-    return firstMatch([env.OPL_LINK_MENUBAR_APP, ...(appPaths ?? [
-      join(home, "Applications", "OPL Link.app"), "/Applications/OPL Link.app"
-    ])], async candidate => (await stat(candidate)).isDirectory());
+  const menuBarCandidates = appPaths ?? [join(home, "Applications", "OPL Link.app"), "/Applications/OPL Link.app"];
+  const isDirectory = async candidate => (await stat(candidate)).isDirectory();
+
+  function findFleetBridgeApp() {
+    if (platform !== "darwin" && !appPaths) return null;
+    const candidates = appPaths
+      ? appPaths.filter(candidate => basename(candidate) === fleetAppName)
+      : [join("/Applications", fleetAppName), join(home, "Applications", fleetAppName)];
+    return firstMatch(candidates, isDirectory);
+  }
+
+  async function findMenuBarApp() {
+    return await findFleetBridgeApp() ?? await firstMatch([env.OPL_LINK_MENUBAR_APP, ...menuBarCandidates], isDirectory);
+  }
+
+  async function readFleetBridge() {
+    const [app, preferences, slot] = await Promise.all([
+      findFleetBridgeApp(),
+      readRecord(bridgePreferences).catch(() => null),
+      readRecord(join(bridgeState, "slots", "bridge.json")).catch(() => null)
+    ]);
+    const running = isLiveBridgeSlot(slot);
+    const installed = Boolean(app || running || (platform !== "darwin" && preferences));
+    const fleetLinkEnabled = installed && (platform === "darwin"
+      ? (!Array.isArray(preferences?.enabledPlugins) || preferences.enabledPlugins.includes("fleet_link"))
+      : preferences?.["fleet-link"] !== false);
+    return { installed, running, fleetLinkEnabled };
+  }
+
+  async function setFleetLinkEnabled(enabled) {
+    const preferences = await readRecord(bridgePreferences) ?? {};
+    if (platform === "darwin") {
+      const plugins = Array.isArray(preferences.enabledPlugins) ? preferences.enabledPlugins
+        : ["pulse_fuel", "fleet_link", "gateway",
+          ...(await stat(join(home, ".local", "state", "opl-flow", "fleet")).then(() => true, () => false) ? ["fleet_host"] : [])];
+      if (plugins.includes("fleet_link") === enabled) return;
+      preferences.enabledPlugins = enabled ? [...plugins, "fleet_link"] : plugins.filter(id => id !== "fleet_link");
+    } else {
+      if ((preferences["fleet-link"] !== false) === enabled) return;
+      preferences["fleet-link"] = enabled;
+    }
+    await writeRecord(bridgePreferences, { ...preferences, updatedAt: new Date().toISOString() });
   }
 
   function findCli() {
@@ -183,14 +263,15 @@ export function createLinkHostClient({
   }
 
   async function detectInstallation() {
-    const [menuBarApp, cli, serviceInstalled, dataDirExists] = await Promise.all([
+    const [menuBarApp, cli, serviceInstalled, dataDirExists, fleetBridge] = await Promise.all([
       findMenuBarApp(),
       findCli(),
       serviceIsInstalled(),
-      stat(directory).then(info => info.isDirectory(), () => false)
+      stat(directory).then(info => info.isDirectory(), () => false),
+      readFleetBridge()
     ]);
     return { servicePlist, serviceInstalled, dataDir: directory, dataDirExists, menuBarApp,
-      menuBarInstalled: Boolean(menuBarApp), cli, cliAvailable: Boolean(cli) };
+      menuBarInstalled: Boolean(menuBarApp), cli, cliAvailable: Boolean(cli), fleetBridge };
   }
 
   async function readDevices(status) {
@@ -209,6 +290,7 @@ export function createLinkHostClient({
       },
       devices: Array.isArray(devices) ? devices : [],
       hostMode: "standalone",
+      fleetBridge: await readFleetBridge(),
       harnesses: status.harnesses ?? [],
       service: status.service ?? { installed: false, active: false },
       menuBar: {
@@ -223,7 +305,7 @@ export function createLinkHostClient({
 
   async function runService(cli, action) {
     const serviceEnv = await resolveServiceEnv();
-    const { stdout } = await run(cli, ["service", action, "--data-dir", directory], { env: serviceEnv, timeout: SERVICE_TIMEOUT_MS });
+    const { stdout } = await runCommand(cli, ["service", action, "--data-dir", directory], { env: serviceEnv, timeout: SERVICE_TIMEOUT_MS });
     return JSON.parse(stdout);
   }
 
@@ -237,17 +319,34 @@ export function createLinkHostClient({
     }
   }
 
-  async function launchMenuBarApp() {
-    if (process.platform !== "darwin") return { launched: false };
+  async function launchMenuBarApp({ showPanel = true } = {}) {
+    if (platform !== "darwin") return { launched: false };
     const [app, serviceEnv] = await Promise.all([findMenuBarApp(), resolveServiceEnv()]);
+    const launchEnv = [
+      "--env", `OPL_LINK_HOST_DATA_DIR=${directory}`,
+      ...(serviceEnv.OPL_LINK_OPL_BIN ? ["--env", `OPL_LINK_OPL_BIN=${serviceEnv.OPL_LINK_OPL_BIN}`] : []),
+      ...(serviceEnv.OPL_STATE_DIR ? ["--env", `OPL_STATE_DIR=${serviceEnv.OPL_STATE_DIR}`] : [])
+    ];
+    if (app && basename(app) === fleetAppName) {
+      if (showPanel) {
+        const id = randomUUID();
+        await writeRecord(join(bridgeState, "actions", `bridge-${Date.now()}-${id}.json`), {
+          schema: "opl.fleet.bridge.action.v1", id, targetSlot: "bridge",
+          action: "open_bridge_popover", arguments: { tab: "link" },
+          createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z")
+        });
+      }
+      await runCommand("/usr/bin/open", ["-g", ...launchEnv, "-a", app], { env: serviceEnv, timeout: CONTROL_TIMEOUT_MS });
+      return { launched: true };
+    }
     const args = [
       "--env", `OPL_LINK_HOST_DATA_DIR=${directory}`,
       ...(serviceEnv.OPL_LINK_OPL_BIN ? ["--env", `OPL_LINK_OPL_BIN=${serviceEnv.OPL_LINK_OPL_BIN}`] : []),
       ...(serviceEnv.OPL_STATE_DIR ? ["--env", `OPL_STATE_DIR=${serviceEnv.OPL_STATE_DIR}`] : []),
-      ...(app ? ["-a", app] : ["opllink-menubar://show"])
+      ...(app ? ["-a", app] : ["opl-fleet-bridge://link"])
     ];
     try {
-      await run("/usr/bin/open", args, { env: serviceEnv, timeout: CONTROL_TIMEOUT_MS });
+      await runCommand("/usr/bin/open", args, { env: serviceEnv, timeout: CONTROL_TIMEOUT_MS });
       return { launched: true };
     } catch (error) {
       if (!app) return { launched: false };
@@ -257,7 +356,14 @@ export function createLinkHostClient({
 
   async function startStandaloneDaemon({ installService = false } = {}) {
     const installation = await detectInstallation();
-    if (process.platform === "darwin" && installation.menuBarInstalled) {
+    if (installation.fleetBridge.installed) {
+      await setFleetLinkEnabled(true);
+      if (platform === "darwin") await launchMenuBarApp({ showPanel: false });
+      const status = await waitForStatus(SERVICE_TIMEOUT_MS);
+      if (!status) throw fail("link_standalone_start_timeout", "Fleet Bridge phone access did not come online");
+      return { launched: true, status };
+    }
+    if (platform === "darwin" && installation.menuBarInstalled) {
       await launchMenuBarApp();
       if (installService) {
         const status = await waitForStatus();
@@ -317,6 +423,7 @@ export function createLinkHostClient({
     oplAppHeartbeat: payload => call("oplAppHeartbeat", payload),
     oplAppDisconnect: payload => call("oplAppDisconnect", payload, 500),
     launchMenuBarApp,
+    setFleetLinkEnabled,
     startStandaloneDaemon,
     waitForStatus,
     async shutdown() {

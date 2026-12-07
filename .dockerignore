@@ -22,6 +22,8 @@ src/host/*.test.mjs
 src/host/fixtures
 
 **/*.tgz
+**/agy-cli.tar.gz
+!.opl-frozen-inputs/agy-cli.tar.gz
 !.opl-frozen-inputs/codex-cli.tgz
 !.opl-frozen-inputs/npm-lock-cache.tar.gz
 !.opl-frozen-inputs/bun-linux-aarch64.tgz

@@ -21,8 +21,7 @@ import {
 } from "@gaofeng21cn/opl-host-kit/engine-slot-lifecycle";
 import {
   resolveAgyExecutable,
-  resolveAgyLaunchEnvironment,
-  resolveAgyManagedHomeDir
+  resolveAgyLaunchEnvironment
 } from "./agy-env.mjs";
 import { runEmbeddedGeminiTurn } from "./embedded-gemini-harness.mjs";
 
@@ -634,6 +633,7 @@ export class AgyStreamTransport extends EventEmitter {
       agentSelection: isNewThread ? agentSelection : undefined,
       turnAgentSelection: isNewThread ? turnAgentSelection : (turnAgentSelection ?? agentSelection),
       additionalInstructions: isNewThread ? additionalInstructions : undefined,
+      codexDelegationUnavailable: priorTurns.length === 0 && launch.env.OPL_CODEX_DELEGATION_UNAVAILABLE === "1",
       handoffSummary,
       timeContext
     });
@@ -653,10 +653,11 @@ export class AgyStreamTransport extends EventEmitter {
       "enable-marketplace-search-tool": false,
       mcpServers: topology.mcpServers,
       skillDirs: topology.skillDirs,
-      skills: { directories: topology.skillDirs }
+      skills: { directories: topology.skillDirs },
+      ...(Object.keys(topology.hooks).length ? { hooks: topology.hooks } : {})
     });
 
-    const agyHomeDir = resolveAgyManagedHomeDir(this.stateDir, this.env);
+    const agyHomeDir = launch.env.GEMINI_HOME;
     const cliArgs = [
       "--input-format", "stream-json",
       "--output-format", "stream-json",

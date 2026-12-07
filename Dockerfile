@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 
 ARG NODE_IMAGE=node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+ARG OPL_CODEX_NPM_SPEC=@openai/codex@0.174.0
+
+FROM ghcr.io/astral-sh/uv:0.6.14 AS uv-builder
 
 FROM ${NODE_IMAGE} AS source-builder-base
 RUN apt-get update \
@@ -9,7 +12,7 @@ RUN apt-get update \
 
 FROM source-builder-base AS framework-builder
 ARG OPL_FRAMEWORK_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab.git
-ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e
+ARG OPL_FRAMEWORK_REF=e29b70942d5278af6c1d52f36e92acb843a3b263
 WORKDIR /src/opl-framework
 
 RUN git init \
@@ -32,8 +35,10 @@ ARG OPL_CODEX_PACKAGE_VERSION
 ARG OPL_CODEX_PLATFORM_VERSION
 ARG OPL_CODEX_PLATFORM_SHA256
 ARG OPL_CODEX_PLATFORM_INTEGRITY
-RUN node -e 'if (!/^@openai\/codex@\d+\.\d+\.\d+$/.test(process.argv[1]) || !/^\d+\.\d+\.\d+$/.test(process.argv[2])) throw new Error("Missing exact Framework-resolved Codex version")' "${OPL_CODEX_NPM_SPEC}" "${OPL_CODEX_PACKAGE_VERSION}"
 RUN --mount=type=bind,target=/mnt/build-context \
+  set -eu; \
+  OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION:-${OPL_CODEX_NPM_SPEC##*@}}"; \
+  node -e 'if (!/^\d+\.\d+\.\d+$/.test(process.argv[2]) || process.argv[1] !== "@openai/codex@" + process.argv[2]) throw new Error("Missing exact Framework-resolved Codex version")' "${OPL_CODEX_NPM_SPEC}" "${OPL_CODEX_PACKAGE_VERSION}"; \
   if [ -s /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz ]; then \
     node -e 'const fs=require("fs");const c=require("crypto");const b=fs.readFileSync(process.argv[1]);const sha=c.createHash("sha256").update(b).digest("hex");const sri=`sha512-${c.createHash("sha512").update(b).digest("base64")}`;if(sha!==process.argv[2]||sri!==process.argv[3])throw new Error("Frozen Codex ARM64 archive identity mismatch")' /mnt/build-context/.opl-frozen-inputs/codex-cli.tgz "${OPL_CODEX_PLATFORM_SHA256}" "${OPL_CODEX_PLATFORM_INTEGRITY}" \
     && npm install --global --omit=optional --prefix /opt/codex "${OPL_CODEX_NPM_SPEC}" \
@@ -49,6 +54,38 @@ RUN --mount=type=bind,target=/mnt/build-context \
   fi \
   && /opt/codex/bin/codex --version
 RUN npm cache clean --force
+
+FROM ${NODE_IMAGE} AS agy-builder
+ARG TARGETARCH
+ARG OPL_AGY_VERSION
+ARG OPL_AGY_ARCHIVE_URL
+ARG OPL_AGY_PLATFORM_SHA256
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+COPY scripts/oci/agy-build-inputs.mjs /tmp/agy-build-inputs.mjs
+RUN --mount=type=bind,target=/mnt/build-context \
+  set -eu; \
+  case "${TARGETARCH}" in amd64) agy_arch=x64 ;; arm64) agy_arch=arm64 ;; *) exit 1 ;; esac; \
+  agy_archive=/mnt/build-context/.opl-frozen-inputs/agy-cli.tar.gz; \
+  if [ ! -f "${agy_archive}" ]; then \
+    if [ -z "${OPL_AGY_ARCHIVE_URL:-}${OPL_AGY_PLATFORM_SHA256:-}" ]; then \
+      agy_input="$(node /tmp/agy-build-inputs.mjs "${agy_arch}" --shell)"; \
+      set -f; \
+      set -- ${agy_input}; \
+      OPL_AGY_ARCHIVE_URL="$1"; OPL_AGY_PLATFORM_SHA256="$2"; OPL_AGY_VERSION="${OPL_AGY_VERSION:-${3:-}}"; \
+    fi; \
+    test -n "${OPL_AGY_ARCHIVE_URL:-}" && test -n "${OPL_AGY_PLATFORM_SHA256:-}"; \
+    agy_archive=/tmp/agy-cli.tar.gz; \
+    curl -fsSL --proto '=https' --retry 2 --max-time 180 "${OPL_AGY_ARCHIVE_URL}" -o "${agy_archive}"; \
+  fi; \
+  printf '%s  %s\n' "${OPL_AGY_PLATFORM_SHA256}" "${agy_archive}" | sha256sum --check --status; \
+  mkdir -p /opt/agy/bin; \
+  tar -xOzf "${agy_archive}" antigravity > /opt/agy/bin/agy; \
+  chmod 0755 /opt/agy/bin/agy; \
+  agy_version="$(/opt/agy/bin/agy --version)"; \
+  printf '%s\n' "${agy_version}"; \
+  if [ -n "${OPL_AGY_VERSION:-}" ]; then test "${agy_version}" = "${OPL_AGY_VERSION}"; fi
 
 FROM source-builder-base AS app-product-profile
 ARG OPL_APP_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab-app.git
@@ -127,16 +164,19 @@ LABEL org.opencontainers.image.title="One Person Lab" \
   org.opencontainers.image.revision="${OPL_SOURCE_REVISION}"
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git gosu \
+  && apt-get install -y --no-install-recommends ca-certificates curl git gosu ripgrep fd-find jq \
   && rm -rf /var/lib/apt/lists/* \
+  && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
   && mkdir -p /data/codex /data/inputs /projects \
   && chown -R node:node /data /projects
 
 COPY --from=framework-builder /opt/opl-framework /opt/opl-framework
 COPY --from=codex-builder /opt/codex /opt/codex
+COPY --from=agy-builder /opt/agy /opt/agy
+COPY --from=uv-builder /uv /uvx /usr/local/bin/
 COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
-ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e
+ARG OPL_FRAMEWORK_REF=e29b70942d5278af6c1d52f36e92acb843a3b263
 ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000
 ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
@@ -163,12 +203,15 @@ ENV NODE_ENV=production \
   OPL_WORKSPACE_ROOT=/projects \
   OPL_STUDIO_CODEX_CWD=/projects \
   OPL_CODEX_BIN=/opt/codex/bin/codex \
+  OPL_AGY_BIN=/opt/agy/bin/agy \
+  DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
   OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl \
+  OPL_FRAMEWORK_PACKAGE_ROOT=/opt/opl-framework/runtime \
   OPL_HEADLESS_HOST=0.0.0.0 \
   OPL_HEADLESS_PORT=3000 \
   OPL_HEADLESS_SHUTDOWN_TIMEOUT_MS=8000 \
   OPL_NATIVE_WORKBENCH_READ_ONLY=0 \
-  PATH=/opt/opl-framework/bin:/opt/codex/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  PATH=/opt/opl-framework/bin:/opt/codex/bin:/opt/agy/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 VOLUME ["/data", "/projects"]
 EXPOSE 3000

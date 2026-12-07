@@ -74,60 +74,88 @@ export function resolveEffectiveStateDir(stateDir, env = process.env) {
   return legacyOpl;
 }
 
-function collectCarrierMarketplaceOverlay(carrierRoot) {
+export function resolveAgyManagedHomeDir(stateDir, env = process.env) {
+  const explicit = env.OPL_AGY_HOME?.trim();
+  return explicit ? path.resolve(explicit) : path.join(resolveEffectiveStateDir(stateDir, env), "carriers", "agy-home");
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function statSafe(filePath) {
+  try {
+    return fs.statSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
+function listDirectories(directory) {
+  try {
+    return fs.readdirSync(directory).filter((name) =>
+      !name.startsWith(".") && statSafe(path.join(directory, name))?.isDirectory()
+    );
+  } catch {
+    return [];
+  }
+}
+
+function expandPluginRoot(value, pluginDir) {
+  if (typeof value === "string") return value.replaceAll("${PLUGIN_ROOT}", () => pluginDir);
+  if (Array.isArray(value)) return value.map((item) => expandPluginRoot(item, pluginDir));
+  if (isRecord(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, expandPluginRoot(item, pluginDir)]));
+  }
+  return value;
+}
+
+function collectPluginOverlay(pluginsRoot, entries, managedHome = false) {
   const skillDirs = [];
   const mcpServers = {};
   const plugins = [];
   const skills = [];
-  if (!carrierRoot || !fs.existsSync(carrierRoot)) {
-    return { skillDirs, mcpServers, plugins, skills };
-  }
-  const marketplaceDoc = readJsonSafe(path.join(carrierRoot, "marketplace.json"))
-    ?? readJsonSafe(path.join(carrierRoot, ".agents", "plugins", "marketplace.json"));
-  const entries = Array.isArray(marketplaceDoc?.plugins) ? marketplaceDoc.plugins : [];
   for (const entry of entries) {
     const pluginName = typeof entry?.name === "string" ? entry.name.trim() : "";
-    if (!pluginName || pluginName.includes("..") || pluginName.includes("/") || pluginName.includes("\\")) continue;
-    const pluginDir = path.join(carrierRoot, "plugins", pluginName);
+    if (!pluginName || pluginName === "." || pluginName.includes("..") || pluginName.includes("/") || pluginName.includes("\\")) continue;
+    const pluginDir = path.join(pluginsRoot, pluginName);
     if (!fs.existsSync(pluginDir)) continue;
     plugins.push({
       id: `${pluginName}@opl-local`,
       name: pluginName,
-      version: entry.version ?? null,
+      version: entry.version ?? (managedHome ? readJsonSafe(path.join(pluginDir, "plugin.json"))?.version : null) ?? null,
       installed: true,
       enabled: true,
       marketplaceName: "opl-local"
     });
     const skillsDir = path.join(pluginDir, "skills");
-    if (fs.existsSync(skillsDir) && fs.statSync(skillsDir).isDirectory()) {
+    if (statSafe(skillsDir)?.isDirectory()) {
       skillDirs.push(skillsDir);
-      try {
-        for (const dirent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-          if (!dirent.isDirectory()) continue;
-          const skillMd = path.join(skillsDir, dirent.name, "SKILL.md");
-          if (fs.existsSync(skillMd) && fs.statSync(skillMd).isFile()) {
-            skills.push({
-              name: dirent.name,
-              path: skillMd,
-              scope: "plugin",
-              pluginName
-            });
-          }
+      for (const name of listDirectories(skillsDir)) {
+        const skillMd = path.join(skillsDir, name, "SKILL.md");
+        if (statSafe(skillMd)?.isFile()) {
+          skills.push({ name, path: skillMd, scope: "plugin", pluginName });
         }
-      } catch {
-        // Ignore transient directory changes.
       }
     }
-    const mcpJson = readJsonSafe(path.join(pluginDir, "mcp.json"));
-    if (mcpJson?.mcpServers && typeof mcpJson.mcpServers === "object") {
-      for (const [serverId, cfg] of Object.entries(mcpJson.mcpServers)) {
-        if (cfg && typeof cfg === "object") {
-          mcpServers[serverId] = cfg;
-        }
-      }
+    const preferredMcp = managedHome ? readJsonSafe(path.join(pluginDir, "mcp_config.json"))?.mcpServers : null;
+    const serverConfigs = isRecord(preferredMcp) ? preferredMcp : readJsonSafe(path.join(pluginDir, "mcp.json"))?.mcpServers;
+    if (isRecord(serverConfigs)) {
+      const servers = Object.fromEntries(
+        Object.entries(serverConfigs).filter(([id, cfg]) => id !== "__proto__" && isRecord(cfg))
+          .map(([id, cfg]) => [id, managedHome ? expandPluginRoot(cfg, pluginDir) : cfg])
+      );
+      Object.assign(mcpServers, servers);
     }
   }
   return { skillDirs, mcpServers, plugins, skills };
+}
+
+function collectCarrierMarketplaceOverlay(carrierRoot) {
+  const marketplaceDoc = readJsonSafe(path.join(carrierRoot, "marketplace.json"))
+    ?? readJsonSafe(path.join(carrierRoot, ".agents", "plugins", "marketplace.json"));
+  const entries = Array.isArray(marketplaceDoc?.plugins) ? marketplaceDoc.plugins : [];
+  return collectPluginOverlay(path.join(carrierRoot, "plugins"), entries);
 }
 
 export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.env } = {}) {
@@ -147,7 +175,14 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
     ? [path.resolve(env.OPL_CODEX_MARKETPLACE_DIR.trim())]
     : candidateStateDirs.map((dir) => path.join(dir, "carriers", "codex-marketplace"));
 
-  const agyOverlays = agyRoots.map((root) => collectCarrierMarketplaceOverlay(root));
+  const agyConfigDir = path.join(resolveAgyManagedHomeDir(stateDir, env), "config");
+  const agyPluginsDir = path.join(agyConfigDir, "plugins");
+  const managedOverlay = collectPluginOverlay(
+    agyPluginsDir, listDirectories(agyPluginsDir).map((name) => ({ name })), true
+  );
+  const hooks = readJsonSafe(path.join(agyConfigDir, "hooks.json"));
+  const agyMarketplaceOverlays = agyRoots.map(collectCarrierMarketplaceOverlay);
+  const agyOverlays = [managedOverlay, ...agyMarketplaceOverlays];
   const codexOverlays = codexRoots.map((root) => collectCarrierMarketplaceOverlay(root));
 
   const seenSkillDirs = new Set();
@@ -162,7 +197,8 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
   const mcpServers = Object.assign(
     {},
     ...codexOverlays.map((o) => o.mcpServers),
-    ...agyOverlays.map((o) => o.mcpServers)
+    ...agyMarketplaceOverlays.map((o) => o.mcpServers),
+    managedOverlay.mcpServers
   );
 
   const seenPlugins = new Set();
@@ -184,7 +220,7 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
     }
   }
 
-  return { skillDirs, mcpServers, plugins, skills };
+  return { skillDirs, mcpServers, plugins, skills, hooks: isRecord(hooks) ? hooks : {} };
 }
 
 export function buildHostMcpTopology({
@@ -243,7 +279,8 @@ export function buildHostMcpTopology({
     mcpServers,
     skillDirs: packageOverlay.skillDirs,
     plugins: packageOverlay.plugins,
-    skills: packageOverlay.skills
+    skills: packageOverlay.skills,
+    hooks: packageOverlay.hooks
   };
 }
 
@@ -254,9 +291,13 @@ export function buildUnifiedPromptInjection({
   turnAgentSelection,
   additionalInstructions,
   handoffSummary,
+  codexDelegationUnavailable = false,
   timeContext = false
 } = {}) {
   const blocks = [];
+  if (codexDelegationUnavailable) {
+    blocks.push("<opl_runtime_capabilities>Codex delegation is unavailable in this environment; complete tasks directly in Antigravity without invoking codex-supervisor.</opl_runtime_capabilities>");
+  }
   if (typeof handoffSummary === "string" && handoffSummary.trim()) {
     blocks.push(`<opl_cross_backend_handoff>\n${handoffSummary.trim()}\n</opl_cross_backend_handoff>`);
   }

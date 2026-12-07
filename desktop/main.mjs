@@ -14,7 +14,7 @@ import { createAppLogDirectoryController } from "./app-log-directory.mjs";
 import { resolveDesktopRuntimeEnvironment } from "./process-environment.mjs";
 import { prepareDesktopCodexRuntime } from "./codex-offline-seed.mjs";
 import { prepareDesktopAgyRuntime } from "./agy-offline-seed.mjs";
-import { activateInstalledStudioRuntime, ensureStudioDesktopRuntime, ensureDesktopHostNode, desktopBootstrapFailure } from "./runtime-bootstrap.mjs";
+import { activateInstalledStudioRuntime, ensureBundledFleetBridge, ensureStudioDesktopRuntime, ensureDesktopHostNode, desktopBootstrapFailure } from "./runtime-bootstrap.mjs";
 import { captureOfficialProfileAdmission, officialProfileStateDirectory, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
 import { createShutdownController } from "./shutdown.mjs";
 import { createDesktopTray } from "./tray.mjs";
@@ -480,6 +480,7 @@ async function createDesktopHost(appLogDirectory) {
     env: {
       ...runtimeEnvironment,
       OPL_STATE_DIR: runtimeEnvironment.OPL_STATE_DIR?.trim() || canonicalStateDir,
+      OPL_DESKTOP_CARRIER: "1",
       OPL_APP_PROCESS_INSTANCE_ID: appProcessInstanceId
     },
     homeDir,
@@ -489,9 +490,18 @@ async function createDesktopHost(appLogDirectory) {
   });
   hostEnvironment.OPL_APP_VERSION ??= packageMetadata.oplReleaseVersion ?? app.getVersion();
   if (app.isPackaged) {
+    hostEnvironment.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET = "1";
     hostEnvironment.OPL_STUDIO_READ_ONLY ??= "0";
     hostEnvironment.OPL_OFFICIAL_PROFILE_RESOURCES = process.resourcesPath;
   }
+  const fleetBridgeBootstrap = {
+    isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, homeDir,
+    env: { ...hostEnvironment, ...(nodeHost?.command ? { OPL_FLEET_BRIDGE_NODE_BIN: nodeHost.command } : {}) }
+  };
+  const fleetBridgeSetup = ensureBundledFleetBridge(fleetBridgeBootstrap).then(result => {
+    if (result.status === "failed") console.warn("[OPL:fleet-bridge-bootstrap]", result.reason);
+    return result;
+  }).catch(error => console.warn("[OPL:fleet-bridge-bootstrap]", error.message));
   hostEnvironment.OPL_STUDIO_LOG_ROOT = app.getPath("logs");
   hostEnvironment.OPL_STUDIO_DATA_ROOT = app.getPath("userData");
   hostEnvironment.OPL_STUDIO_CACHE_ROOT = path.join(app.getPath("userData"), "Cache");
@@ -505,6 +515,10 @@ async function createDesktopHost(appLogDirectory) {
     ],
     channelBindingFile: path.join(app.getPath("userData"), "channel-transport-bindings.json"),
     platform: {
+      installFleetBridge: async () => {
+        await fleetBridgeSetup;
+        return ensureBundledFleetBridge({ ...fleetBridgeBootstrap, userRequested: true });
+      },
       accessWorkspacePath: async ({ path: filePath, action }) => {
         if (action === "reveal") {
           shell.showItemInFolder(filePath);

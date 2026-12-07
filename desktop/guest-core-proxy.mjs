@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createGuestRpc } from "./windows-guest-rpc.mjs";
 
-const nativeMethods = new Set(["beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths", "releaseInputs", "notifyCompletion", "accessWorkspacePath"]);
+const nativeMethods = new Set(["beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths", "releaseInputs", "notifyCompletion", "accessWorkspacePath", "installFleetBridge"]);
 
 // The same private stdio protocol backs the Windows guest and local Node Host.
 export async function createGuestCoreProxy({ child, initialize, platform = {}, nativeUpdater, carrierDiagnostics,

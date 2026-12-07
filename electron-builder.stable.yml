@@ -66,6 +66,13 @@ extraResources:
       - opl-install.sh
       - manifest.json
 mac:
+  extraResources:
+    - from: resources
+      to: .
+      filter:
+        - opl-fleet-bridge/manifest.json
+        - opl-fleet-bridge/OPL-Fleet-Bridge-Embedded.tar.zst
+        - "opl-fleet-bridge/OPL Fleet Bridge.app/**"
   files:
     - "!node_modules/**/prebuilds/{win32-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.icns

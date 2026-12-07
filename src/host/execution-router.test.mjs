@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { OplAgyNative } from "@gaofeng21cn/opl-agy-native";
 import { OplExecutionRouter, OplHostCore } from "@gaofeng21cn/opl-host-core";
-import { resolveModelExecutionBackend, isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { buildHostMcpTopology, resolveModelExecutionBackend, isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import { resolveAgyLaunchEnvironment } from "../../plugins/core/opl-agy-native/src/agy-env.mjs";
 
 const offlineLinkHostClient = {
   probeStatus: async () => null,
@@ -158,6 +159,90 @@ test("resolveModelExecutionBackend deterministically routes gpt-* to codex_cli a
   assert.equal(resolveModelExecutionBackend("gemini-4.5-pro"), "agy_cli");
   assert.equal(resolveModelExecutionBackend(undefined), "codex_cli");
   assert.equal(typeof OplExecutionRouter, "function");
+});
+
+test("AGY topology includes managed plugins, nested MCP paths, and object hooks", async (t) => {
+  const root = await fs.mkdtemp(path.join(import.meta.dirname, "fixture-agy-topology-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const config = path.join(root, "config");
+  const fast = path.join(config, "plugins", "agy-fast");
+  const supervisorSkills = path.join(config, "plugins", "codex-supervisor", "skills");
+  const supervisorSkill = path.join(supervisorSkills, "codex-supervisor", "SKILL.md");
+  const eagerTools = ["batch_search", "apply_edits", "read_slices", "quick_outline", "run_checks"];
+  const hooks = { example: { SessionStart: [{ type: "command", command: "echo ready" }] } };
+  await fs.mkdir(fast, { recursive: true });
+  await fs.mkdir(path.dirname(supervisorSkill), { recursive: true });
+  await fs.writeFile(supervisorSkill, "# Codex supervisor");
+  await fs.writeFile(path.join(fast, "mcp_config.json"), JSON.stringify({
+    mcpServers: { fast: {
+      command: "node",
+      args: ["${PLUGIN_ROOT}/dist/mcp-server.mjs"],
+      env: { CACHE: "${PLUGIN_ROOT}/cache" },
+      tools: Object.fromEntries(eagerTools.map((name) => [name, { eager: true }]))
+    } }
+  }));
+  await fs.writeFile(path.join(fast, "mcp.json"), JSON.stringify({ mcpServers: { fallback: { command: "node" } } }));
+  await fs.writeFile(path.join(config, "hooks.json"), JSON.stringify(hooks));
+  const topologyInput = { stateDir: path.join(root, "isolated-state"), env: { OPL_AGY_HOME: root, HOME: root }, includeSharedAppsMcp: false };
+  const topology = buildHostMcpTopology(topologyInput);
+  assert.deepEqual(topology.plugins.map(({ name }) => name).sort(), ["agy-fast", "codex-supervisor"]);
+  assert.deepEqual(topology.skillDirs, [supervisorSkills]);
+  assert.equal(topology.skills[0].path, supervisorSkill);
+  assert.deepEqual(topology.mcpServers.fast.args, [path.join(fast, "dist", "mcp-server.mjs")]);
+  assert.equal(topology.mcpServers.fast.env.CACHE, path.join(fast, "cache"));
+  assert.deepEqual(Object.keys(topology.mcpServers.fast.tools), eagerTools);
+  assert.ok(Object.values(topology.mcpServers.fast.tools).every(({ eager }) => eager === true));
+  assert.deepEqual(topology.hooks, hooks);
+  await fs.writeFile(path.join(config, "hooks.json"), "[]");
+  await fs.writeFile(path.join(fast, "mcp_config.json"), "invalid");
+  const fallback = buildHostMcpTopology(topologyInput);
+  assert.deepEqual(fallback.hooks, {});
+  assert.deepEqual(fallback.mcpServers, { fallback: { command: "node" } });
+});
+
+test("AGY launch resolves Codex priority, isolated homes, and selected provider credentials", async (t) => {
+  const root = await fs.mkdtemp(path.join(import.meta.dirname, "fixture-agy-env-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const stateDir = path.join(root, "state");
+  const gatewayDir = path.join(stateDir, "gateway");
+  const runtime = path.join(root, "runtime");
+  const runtimeBin = path.join(runtime, "current", "bin");
+  const uvBin = path.join(runtime, "uv", "bin");
+  const codexHome = path.join(stateDir, "codex");
+  const codexName = process.platform === "win32" ? "codex.exe" : "codex";
+  const codex = path.join(runtimeBin, codexName);
+  const explicitCodex = path.join(root, codexName);
+  for (const dir of [gatewayDir, runtimeBin, uvBin, codexHome]) await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(codex, "", { mode: 0o755 });
+  await fs.writeFile(explicitCodex, "", { mode: 0o755 });
+  await fs.writeFile(path.join(gatewayDir, "account.json"), JSON.stringify({
+    surface_kind: "opl_gateway_account_state.v1", status: "connected", gemini_key_id: "gemini-only"
+  }), { mode: 0o600 });
+  const env = { HOME: root, OPL_RUNTIME_ROOT: runtime, PATH: root, GEMINI_HOME: "personal-home", OPL_CODEX_DELEGATION_UNAVAILABLE: "1" };
+  const resolve = (overrides = {}) => resolveAgyLaunchEnvironment({ stateDir, env: { ...env, ...overrides } }).env;
+  const baseline = resolve();
+  assert.equal(baseline.GEMINI_HOME, path.join(stateDir, "carriers", "agy-home"));
+  assert.equal(baseline.CODEX_BRIDGE_STATE_DIR, path.join(stateDir, "carriers", "codex-supervisor-state"));
+  assert.equal(baseline.CODEX_BIN, codex);
+  assert.equal(baseline.CODEX_HOME, codexHome);
+  assert.deepEqual(baseline.PATH.split(path.delimiter), [runtimeBin, uvBin, root]);
+  assert.equal(baseline.OPL_CODEX_DELEGATION_UNAVAILABLE, "1");
+  assert.equal(resolve({ OPL_CODEX_BIN: explicitCodex, CODEX_BIN: codex }).CODEX_BIN, explicitCodex);
+  assert.equal(resolve({ OPL_CODEX_BIN: path.join(root, "absent"), CODEX_BIN: explicitCodex }).CODEX_BIN, explicitCodex);
+  await fs.writeFile(path.join(codexHome, "config.toml"), [
+    'model_provider = "custom"',
+    "[model_providers.custom]",
+    'base_url = "https://example.test/v1"',
+    'env_key = "CUSTOM_CODEX_KEY"'
+  ].join("\n"));
+  assert.equal(resolve().OPL_CODEX_DELEGATION_UNAVAILABLE, "1");
+  assert.equal(resolve({ CUSTOM_CODEX_KEY: "fixture-key" }).OPL_CODEX_DELEGATION_UNAVAILABLE, undefined);
+  const personalCodexHome = path.join(root, ".codex");
+  await fs.mkdir(personalCodexHome);
+  await fs.writeFile(path.join(personalCodexHome, "auth.json"), JSON.stringify({ OPENAI_API_KEY: "fixture-key" }));
+  const loggedIn = resolve({ CODEX_HOME: personalCodexHome });
+  assert.equal(loggedIn.CODEX_HOME, personalCodexHome);
+  assert.equal(loggedIn.OPL_CODEX_DELEGATION_UNAVAILABLE, undefined);
 });
 
 test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP into AGY, and hands off GPT <-> Gemini turns seamlessly", async (t) => {
@@ -479,13 +564,22 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
   const stateDir = path.join(rootDir, "state");
   const dshHome = path.join(rootDir, "dsh-home");
   const binDir = path.join(rootDir, "bin");
+  const managedHome = path.join(stateDir, "carriers", "agy-home");
+  const managedConfig = path.join(managedHome, "config");
+  const hooks = { fixture: { SessionStart: [{ type: "command", command: "echo ready" }] } };
+  const invocationFile = path.join(rootDir, "agy-invocation.json");
   await fs.mkdir(workspaceDir, { recursive: true });
   await fs.mkdir(binDir, { recursive: true });
+  await fs.mkdir(managedConfig, { recursive: true });
+  await fs.writeFile(path.join(managedConfig, "hooks.json"), JSON.stringify(hooks));
+  await fs.writeFile(path.join(managedHome, "GEMINI.md"), "# Managed Gemini instructions");
+  await fs.writeFile(path.join(binDir, "codex"), "", { mode: 0o755 });
 
   // Fake pre-logged native agy binary supporting `agy models` and `--input-format stream-json`
   const fakeAgyPath = path.join(binDir, "agy");
   await fs.writeFile(fakeAgyPath, [
     "#!/usr/bin/env node",
+    "import fs from 'node:fs';",
     "const args = process.argv.slice(2);",
     "if (args[0] === 'models') {",
     "  console.log('Available models:'); console.log('  gemini-3.1-pro - Gemini 3.1 Pro (Google Subscription)');",
@@ -495,11 +589,13 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
     "let input = '';",
     "process.stdin.on('data', (c) => { input += c; });",
     "process.stdin.on('end', () => {",
+    "  const settings = JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1]));",
+    "  fs.writeFileSync(process.env.AGY_INVOCATION_FILE, JSON.stringify({ input, settings, geminiHome: process.env.GEMINI_HOME, delegationUnavailable: process.env.OPL_CODEX_DELEGATION_UNAVAILABLE }));",
     "  console.log(JSON.stringify({ type: 'result', result: `AGY[${source}]`, conversation_id: 'conv-native-1' }));",
     "});"
   ].join("\n") + "\n", { mode: 0o755 });
 
-  const env = { HOME: rootDir, OPL_AGY_BIN: fakeAgyPath, PATH: `${binDir}:${process.env.PATH ?? ""}`, OPL_STATE_DIR: stateDir };
+  const env = { HOME: rootDir, OPL_AGY_BIN: fakeAgyPath, PATH: `${binDir}:${process.env.PATH ?? ""}`, OPL_STATE_DIR: stateDir, AGY_INVOCATION_FILE: invocationFile };
   const agy = new OplAgyNative({
     workspaceRoot: workspaceDir,
     stateDir,
@@ -563,6 +659,13 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
     cwd: workspaceDir
   });
   assert.equal(gwTurn.finalMessage, "AGY[gateway]");
+  const invocation = JSON.parse(await fs.readFile(invocationFile, "utf8"));
+  assert.equal(invocation.geminiHome, managedHome);
+  assert.equal(invocation.delegationUnavailable, "1");
+  assert.deepEqual(invocation.settings.hooks, hooks);
+  assert.match(invocation.input, /<opl_runtime_capabilities>Codex delegation is unavailable in this environment/);
+  await agy.transport.sendMessage({ threadId: gwTurn.threadId, prompt: "Continue directly in Antigravity", model: "gemini-4-neon" });
+  assert.doesNotMatch(JSON.parse(await fs.readFile(invocationFile, "utf8")).input, /<opl_runtime_capabilities>/);
 });
 
 test("OplExecutionRouter intersects OPL Gateway Codex /v1/models, fails open on 5xx, suppresses unconfigured Codex when AGY is ready, and handles Gemini-only fallback", async (t) => {
