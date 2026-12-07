@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-studio-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-studio.png" />
-    <img src="assets/branding/opl-studio.png" alt="OPL Studio logo" width="128" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-studio-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-studio.webp" />
+    <img src="assets/branding/opl-studio.webp" alt="OPL Studio logo" width="128" decoding="async" />
   </picture>
 </p>
 
@@ -31,9 +31,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-studio-overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-studio-overview.png" />
-    <img src="assets/branding/opl-studio-overview.png" alt="OPL Studio architecture overview" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-studio-overview-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-studio-overview.webp" />
+    <img src="assets/branding/opl-studio-overview.webp" alt="OPL Studio architecture overview" width="100%" decoding="async" loading="lazy" />
   </picture>
 </p>
 
