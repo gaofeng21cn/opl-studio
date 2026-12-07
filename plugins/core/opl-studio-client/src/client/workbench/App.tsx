@@ -1689,7 +1689,18 @@ export function App({
     const method = eventMethod(event);
     const params = eventParams(event);
     setEventFeed((items) => [formatEvent(event), ...items].slice(0, 8));
-    if (method === "host/app-state-changed") void loadState(settings.runtimeProfile);
+    if (method === "host/app-state-changed") {
+      void loadState(settings.runtimeProfile);
+      const changedAction = typeof params.actionId === "string" ? params.actionId : "";
+      if (
+        params.source === "connect_changed"
+        || params.source === "engines_updated"
+        || changedAction.startsWith("gateway_account_")
+        || ["engine_preferences_set", "engines_check_updates", "codex_install", "agy_install", "agy_import"].includes(changedAction)
+      ) {
+        void loadModels();
+      }
+    }
     if (method === "bridge.ready") {
       const targets = collectCanonicalReconcileTargets(
         selectedThreadIdRef.current,

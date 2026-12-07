@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export function agyOfflineSeedEnvironment(runtimeRoot, env) {
@@ -52,11 +53,41 @@ function executableFile(file) {
 }
 
 export function hasAgySeed(env) {
-  return Boolean(env?.OPL_FIRST_RUN_AGY_ARCHIVE && env?.OPL_FIRST_RUN_AGY_SHA256);
+  if (env?.OPL_FIRST_RUN_AGY_ARCHIVE && env?.OPL_FIRST_RUN_AGY_SHA256) return true;
+  if (env?.OPL_FULL_RUNTIME_HOME?.trim()) {
+    try {
+      const manifestPath = path.join(path.resolve(env.OPL_FULL_RUNTIME_HOME.trim()), "manifest", "full-package-manifest.json");
+      if (fs.existsSync(manifestPath)) {
+        const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        return Boolean(parsed?.agy_offline_seed);
+      }
+    } catch {}
+  }
+  return false;
+}
+
+function readEngineSourcePreference(env) {
+  const envOverride = env?.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
+  if (envOverride === "external" || envOverride === "managed") return envOverride;
+  const home = env?.HOME?.trim() || env?.USERPROFILE?.trim() || os.homedir();
+  const stateDir = env?.OPL_STATE_DIR?.trim()
+    ? path.resolve(env.OPL_STATE_DIR.trim())
+    : process.platform === "darwin"
+      ? path.join(home, "Library", "Application Support", "OPL", "state")
+      : process.platform === "win32"
+        ? path.join(env?.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"), "OPL", "state")
+        : path.join(env?.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state"), "opl");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(stateDir, "engine-preferences.json"), "utf8"));
+    if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") return parsed.engine_source;
+  } catch {}
+  return "managed";
 }
 
 function hasConfiguredExternalAgy(env, managedBinary, executable) {
-  const selected = env?.OPL_AGY_BIN || env?.AGY_CLI_COMMAND;
+  const autoPinned = env?.OPL_AGY_RUNTIME_SOURCE === "opl_managed_current"
+    || env?.OPL_AGY_RUNTIME_SOURCE === "opl_desktop_discovered";
+  const selected = (!autoPinned ? env?.OPL_AGY_BIN : undefined) || env?.AGY_CLI_COMMAND;
   return Boolean(selected && (!managedBinary || path.resolve(selected) !== path.resolve(managedBinary)) && executable(selected));
 }
 
@@ -86,8 +117,15 @@ export async function prepareDesktopAgyRuntime({
     }
   }
 
+  const engineSourceMode = readEngineSourcePreference(env);
+  const managedSlotReady = Boolean(
+    activatedAgyPath
+    && (!managedBinary || path.resolve(activatedAgyPath) === path.resolve(managedBinary))
+  );
+  const satisfied = engineSourceMode === "external" ? Boolean(activatedAgyPath) : managedSlotReady;
   const bundled = hasAgySeed(env);
-  if (activatedAgyPath || hasConfiguredExternalAgy(env, managedBinary, executable)) {
+
+  if (satisfied || hasConfiguredExternalAgy(env, managedBinary, executable)) {
     return {
       activationStatus: "active",
       activatedAgyPath,
@@ -100,7 +138,7 @@ export async function prepareDesktopAgyRuntime({
     const res = await opl.executeAction({
       actionId: "agy_install",
       dryRun: false,
-      payload: { confirmed: true }
+      payload: { confirmed: true, force_managed: true }
     });
     const installedPath = res?.app_action_execution?.result?.runtime_binary_path ?? res?.result?.runtime_binary_path;
     if (typeof installedPath === "string" && path.isAbsolute(installedPath) && executable(installedPath)) {
@@ -116,7 +154,7 @@ export async function prepareDesktopAgyRuntime({
 
   return {
     activationStatus: "deferred_background_or_l2",
-    activatedAgyPath: undefined,
-    backgroundPrewarmNeeded: previewSupported && !bundled
+    activatedAgyPath,
+    backgroundPrewarmNeeded: previewSupported && !bundled && engineSourceMode !== "external"
   };
 }

@@ -143,8 +143,9 @@ export function createOplPassthrough(options = {}) {
       }
       try {
         // Installation inputs belong to this Host, even if another client started opld.
-        const isCodexInstall = actionId === "codex_install";
-        const ownerPayload = isCodexInstall ? { ...payload, full_runtime_root: env.OPL_FULL_RUNTIME_HOME || null } : payload;
+        const shouldInjectFullRoot = actionId === "codex_install"
+          || (actionId === "agy_install" && !Object.hasOwn(env, "OPL_FIRST_RUN_AGY_ARCHIVE"));
+        const ownerPayload = shouldInjectFullRoot ? { ...payload, full_runtime_root: env.OPL_FULL_RUNTIME_HOME || null } : payload;
         // Framework owns the download's idle timeout. A slow download may keep
         // making progress beyond any fixed RPC deadline.
         const isEngineDownloadAction = ["codex_install", "agy_install", "agy_import", "engines_check_updates"].includes(actionId);

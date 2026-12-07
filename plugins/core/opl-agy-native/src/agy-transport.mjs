@@ -14,6 +14,12 @@ import {
   toAgyThreadId
 } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import {
+  acquireManagedEngineProcessLease,
+  inspectManagedExecutableSlot,
+  markManagedEngineHealthy,
+  recordManagedEngineLaunchFailure
+} from "@gaofeng21cn/opl-host-kit/engine-slot-lifecycle";
+import {
   resolveAgyExecutable,
   resolveAgyLaunchEnvironment,
   resolveAgyManagedHomeDir
@@ -367,6 +373,7 @@ export class AgyStreamTransport extends EventEmitter {
         this.nativeModelsCache = { executablePath, expiresAt: Date.now() + ttlMs, models };
         resolve(models);
       };
+      const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", launchEnv);
       let child;
       try {
         child = spawn(executablePath, ["models"], {
@@ -378,6 +385,9 @@ export class AgyStreamTransport extends EventEmitter {
         finish([], 15_000);
         return;
       }
+      const slotLease = managedSlot && child.pid
+        ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
+        : null;
       const timer = setTimeout(() => {
         if (child.exitCode === null) child.kill("SIGTERM");
         finish([], 15_000);
@@ -387,10 +397,12 @@ export class AgyStreamTransport extends EventEmitter {
       child.stdout.on("data", (chunk) => { stdout = `${stdout}${chunk}`.slice(0, 32_000); });
       child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(0, 16_000); });
       child.once("error", () => {
+        slotLease?.releaseSync();
         clearTimeout(timer);
         finish([], 15_000);
       });
       child.once("exit", (code) => {
+        slotLease?.releaseSync();
         clearTimeout(timer);
         const combined = `${stdout}\n${stderr}`;
         if (code !== 0 || /not signed in|authentication required|log in from|sign in/i.test(combined)) {
@@ -398,6 +410,9 @@ export class AgyStreamTransport extends EventEmitter {
           return;
         }
         const discovered = parseNativeAgyModelsOutput(stdout);
+        if (managedSlot && discovered.length > 0) {
+          void markManagedEngineHealthy(managedSlot).catch(() => {});
+        }
         finish(discovered, discovered.length > 0 ? 60_000 : 15_000);
       });
     });
@@ -808,11 +823,16 @@ export class AgyStreamTransport extends EventEmitter {
         }
       } else if (executablePath) {
         await new Promise((resolve, reject) => {
+          const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", launchEnv);
+          const launchedAtMs = Date.now();
           const child = spawn(executablePath, cliArgs, {
             cwd: workingDirectory,
             env: launchEnv,
             stdio: ["pipe", "pipe", "pipe"]
           });
+          const turnLease = managedSlot && child.pid
+            ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
+            : null;
           activeState.abort = () => {
             if (child.exitCode === null) child.kill("SIGTERM");
           };
@@ -855,20 +875,37 @@ export class AgyStreamTransport extends EventEmitter {
             buffered = "";
           });
           child.once("error", (err) => {
+            turnLease?.releaseSync();
+            if (managedSlot && !activeState.interrupted) {
+              void recordManagedEngineLaunchFailure({
+                ...managedSlot,
+                elapsedMs: Date.now() - launchedAtMs
+              }).catch(() => {});
+            }
             reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
           });
           child.once("exit", (code, signal) => {
+            turnLease?.releaseSync();
             if (activeState.interrupted || signal === "SIGTERM" || signal === "SIGINT") {
               turnStatus = "interrupted";
               resolve();
               return;
             }
             if (code !== 0 && !accumulatedText && explicitResultText === null) {
+              if (managedSlot) {
+                void recordManagedEngineLaunchFailure({
+                  ...managedSlot,
+                  elapsedMs: Date.now() - launchedAtMs
+                }).catch(() => {});
+              }
               reject(new AppServerTransportError(
                 "agy_execution_failed",
                 `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
               ));
               return;
+            }
+            if (managedSlot && code === 0) {
+              void markManagedEngineHealthy(managedSlot).catch(() => {});
             }
             resolve();
           });
