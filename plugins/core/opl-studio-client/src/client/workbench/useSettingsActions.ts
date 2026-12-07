@@ -18,6 +18,14 @@ const initializationActionIds = new Set([
   "gateway_account_use_for_model_access"
 ]);
 
+const modelRefreshActionIds = new Set([
+  "engine_preferences_set",
+  "engines_check_updates",
+  "codex_install",
+  "agy_install",
+  "agy_import"
+]);
+
 type SettingsActionDependencies = {
   bridge: Pick<OplBridge, "executeAction">;
   settings: Pick<WorkbenchSettings, "locale" | "runtimeProfile">;
@@ -198,7 +206,7 @@ export function useSettingsActions({
           }
         }
         if (initializationActionIds.has(request.actionId)) await loadInitialize();
-        if (request.actionId.startsWith("gateway_account_")) await loadModels?.();
+        if (request.actionId.startsWith("gateway_account_") || modelRefreshActionIds.has(request.actionId)) await loadModels?.();
       }
       setSettingsActionReceipt(actionReceiptView(receipt));
       settleWorkbenchAction(request.key, { ...receipt, status: receipt.status });
@@ -237,7 +245,7 @@ export function useSettingsActions({
         const profile = model.managedCompanions.some((companion) => companion.actions.some((action) => action.actionId === confirmation.request.actionId)) ? "full" : settings.runtimeProfile;
         stateReadFailed = await loadState(profile) === null;
         if (initializationActionIds.has(confirmation.request.actionId)) await loadInitialize();
-        if (confirmation.request.actionId.startsWith("gateway_account_")) await loadModels?.();
+        if (confirmation.request.actionId.startsWith("gateway_account_") || modelRefreshActionIds.has(confirmation.request.actionId)) await loadModels?.();
       }
       setSettingsActionReceipt(actionReceiptView(receipt));
       settleWorkbenchAction(confirmation.request.key, { ...receipt, status: receipt.status });

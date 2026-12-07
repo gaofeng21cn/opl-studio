@@ -433,6 +433,7 @@ async function createDesktopHost(appLogDirectory) {
       OPL_STATE_DIR: runtimeEnvironment.OPL_STATE_DIR?.trim() || canonicalStateDir
     },
     homeDir,
+    skipEnginePinning: true,
     resourcesPath: process.resourcesPath
   });
   // These pre-Host owner CLI processes have no loaded runtime consumers yet.
@@ -509,6 +510,7 @@ async function createDesktopHost(appLogDirectory) {
     env: hostEnvironment,
     candidateActionAllowlist: [
       "workspace_root_set", "codex_install", "agy_install", "agy_import",
+      "engine_preferences_set", "engines_check_updates",
       "settings_apply_opl_packages", "agent_package_update", "agent_package_repair"
     ],
     channelBindingFile: path.join(app.getPath("userData"), "channel-transport-bindings.json"),

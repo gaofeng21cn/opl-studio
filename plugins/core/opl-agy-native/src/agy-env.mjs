@@ -54,8 +54,42 @@ function defaultManagedRuntimeRoots(home, env) {
   return [path.join(xdgState, "opl", "runtime")];
 }
 
-export function resolveAgyExecutable(env = process.env) {
-  const explicit = env.OPL_AGY_BIN?.trim() || env.AGY_CLI_COMMAND?.trim();
+export function readEngineSourcePreference(stateDir, env = process.env) {
+  const envOverride = env.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
+  if (envOverride === "external" || envOverride === "managed") return envOverride;
+  const dirs = [...new Set([
+    resolveOplCoreStateDir(stateDir, env),
+    resolveEffectiveStateDir(stateDir, env)
+  ].filter(Boolean))];
+  for (const dir of dirs) {
+    const prefFile = path.join(dir, "engine-preferences.json");
+    try {
+      const st = fs.lstatSync(prefFile);
+      if (st.isSymbolicLink() || !st.isFile()) continue;
+      const parsed = JSON.parse(fs.readFileSync(prefFile, "utf8"));
+      if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
+        return parsed.engine_source;
+      }
+    } catch {
+      // Try next candidate state directory.
+    }
+  }
+  return "managed";
+}
+
+function isSameDir(dirA, dirB) {
+  const normA = path.resolve(dirA);
+  const normB = path.resolve(dirB);
+  return process.platform === "win32"
+    ? normA.toLowerCase() === normB.toLowerCase()
+    : normA === normB;
+}
+
+export function resolveAgyExecutable(env = process.env, stateDir = undefined) {
+  const autoPinnedByDesktop =
+    env.OPL_AGY_RUNTIME_SOURCE === "opl_managed_current"
+    || env.OPL_AGY_RUNTIME_SOURCE === "opl_desktop_discovered";
+  const explicit = (!autoPinnedByDesktop ? env.OPL_AGY_BIN?.trim() : "") || env.AGY_CLI_COMMAND?.trim();
   if (explicit) {
     return isExecutable(explicit) ? { path: explicit, source: "env" } : null;
   }
@@ -63,20 +97,24 @@ export function resolveAgyExecutable(env = process.env) {
   const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
   const runtimeBins = defaultManagedRuntimeRoots(home, env).map((root) => path.join(root, "current", "bin"));
   const binName = process.platform === "win32" ? "agy.exe" : "agy";
+  const sourceMode = readEngineSourcePreference(stateDir, env);
 
-  const candidateDirs = [
-    ...runtimeBins,
+  const externalDirs = [
     "/Applications/Antigravity.app/Contents/Resources/app/bin",
     path.join(home, ".local", "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     ...(env.PATH ?? "").split(path.delimiter).map((item) => item.trim()).filter(Boolean)
-  ];
+  ].filter((dir) => !runtimeBins.some((rb) => isSameDir(dir, rb)));
+
+  const candidateDirs = sourceMode === "external"
+    ? [...externalDirs, ...runtimeBins]
+    : [...runtimeBins, ...externalDirs];
 
   for (const dir of candidateDirs) {
     const candidate = path.join(dir, binName);
     if (isExecutable(candidate)) {
-      const isManaged = runtimeBins.some((rb) => path.resolve(dir) === path.resolve(rb));
+      const isManaged = runtimeBins.some((rb) => isSameDir(dir, rb));
       return { path: candidate, source: isManaged ? "managed_runtime" : "discovered" };
     }
     if (process.platform === "win32") {
@@ -231,6 +269,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     discoveryBaseUrl: null,
     apiKeyPresent: false,
     gatewayWithoutGemini: false,
-    nativeAuthPossible: Boolean(resolveAgyExecutable(env))
+    nativeAuthPossible: Boolean(resolveAgyExecutable(env, stateDir))
   };
 }

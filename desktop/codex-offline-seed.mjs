@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 // This only projects a packaged first-install input. Framework still performs
@@ -42,13 +43,43 @@ async function installCodexRuntime({ opl, executable }) {
 }
 
 function hasCodexSeed(env) {
-  return Boolean(env.OPL_FIRST_RUN_CODEX_PACKAGE_TARBALL && env.OPL_FIRST_RUN_CODEX_PLATFORM_PACKAGE_TARBALL);
+  if (env.OPL_FIRST_RUN_CODEX_PACKAGE_TARBALL && env.OPL_FIRST_RUN_CODEX_PLATFORM_PACKAGE_TARBALL) return true;
+  if (env.OPL_FULL_RUNTIME_HOME?.trim()) {
+    try {
+      const manifestPath = path.join(path.resolve(env.OPL_FULL_RUNTIME_HOME.trim()), "manifest", "full-package-manifest.json");
+      if (fs.existsSync(manifestPath)) {
+        const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        return Boolean(parsed?.codex_offline_seed);
+      }
+    } catch {}
+  }
+  return false;
+}
+
+function readEngineSourcePreference(env) {
+  const envOverride = env?.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
+  if (envOverride === "external" || envOverride === "managed") return envOverride;
+  const home = env?.HOME?.trim() || env?.USERPROFILE?.trim() || os.homedir();
+  const stateDir = env?.OPL_STATE_DIR?.trim()
+    ? path.resolve(env.OPL_STATE_DIR.trim())
+    : process.platform === "darwin"
+      ? path.join(home, "Library", "Application Support", "OPL", "state")
+      : process.platform === "win32"
+        ? path.join(env?.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"), "OPL", "state")
+        : path.join(env?.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state"), "opl");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(stateDir, "engine-preferences.json"), "utf8"));
+    if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") return parsed.engine_source;
+  } catch {}
+  return "managed";
 }
 
 function hasConfiguredCodex(env, managedBinary, executable) {
   if (env.CODEX_APP_SERVER_COMMAND) return true;
-  const selected = env.OPL_CODEX_BIN || env.CODEX_CLI_PATH || env.CODEX_BIN;
-  return selected && path.resolve(selected) !== managedBinary && executable(selected);
+  const autoPinned = env.OPL_CODEX_RUNTIME_SOURCE === "opl_managed_current"
+    || env.OPL_CODEX_RUNTIME_SOURCE === "opl_desktop_discovered";
+  const selected = (!autoPinned ? env.OPL_CODEX_BIN : undefined) || env.CODEX_CLI_PATH || env.CODEX_BIN;
+  return Boolean(selected && (!managedBinary || path.resolve(selected) !== path.resolve(managedBinary)) && executable(selected));
 }
 
 // Pending updates are optional at launch. Packaged first-install inputs must
@@ -83,8 +114,20 @@ export async function prepareDesktopCodexRuntime({ env, opl, activatePending = t
   if (typeof codex?.runtime_binary_path === 'string' && path.isAbsolute(codex.runtime_binary_path) && executable(codex.runtime_binary_path)) {
     activatedCodexPath = codex.runtime_binary_path;
   }
+  const managedBinaryPath = typeof codex?.managed_binary_path === 'string' && path.isAbsolute(codex.managed_binary_path)
+    ? path.resolve(codex.managed_binary_path)
+    : null;
+  const managedSlotReady = Boolean(
+    activatedCodexPath
+    && (!managedBinaryPath || path.resolve(activatedCodexPath) === managedBinaryPath)
+  );
+  const engineSourceMode = readEngineSourcePreference(env);
   const bundled = hasCodexSeed(env);
-  if (!activatedCodexPath && !hasConfiguredCodex(env, codex?.managed_binary_path, executable)
+  const shouldSeedOrInstallManaged = engineSourceMode === 'external'
+    ? !activatedCodexPath
+    : !managedSlotReady;
+
+  if (shouldSeedOrInstallManaged && !hasConfiguredCodex(env, codex?.managed_binary_path, executable)
     && (bundled || (firstInstall && !env.OPL_FULL_RUNTIME_HOME))) {
     onProgress({ stage: 'preparing_codex', source: bundled ? 'bundled' : 'network' });
     try {

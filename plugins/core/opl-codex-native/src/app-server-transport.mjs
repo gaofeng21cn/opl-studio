@@ -8,6 +8,12 @@ import { TurnLifecycle } from "./app-server-turn-lifecycle.mjs";
 import { createChannelCallbackAdapter, subscribeChannelTurn } from "./app-server-channel-callbacks.mjs";
 import { hydrateThreadHistory } from "./app-server-thread-history.mjs";
 import { assertAbsoluteDirectory, resolveResumedThread } from "./app-server-working-directory.mjs";
+import {
+  acquireManagedEngineProcessLease,
+  inspectManagedExecutableSlot,
+  markManagedEngineHealthy,
+  recordManagedEngineLaunchFailure
+} from "@gaofeng21cn/opl-host-kit/engine-slot-lifecycle";
 export {
   DEFAULT_PERMISSION_PROFILE,
   CHANNEL_CALLBACK_SCHEMA,
@@ -199,10 +205,33 @@ export class CodexAppServerTransport extends EventEmitter {
       }
       this.notify("initialized");
       this.initialized = true;
+      this.#scheduleManagedSlotHealthyFallback(this.process);
       this.emit("availability", { available: true });
       return;
     }
     throw new AppServerTransportError("app_server_unavailable", "Codex App Server is closed");
+  }
+
+  #scheduleManagedSlotHealthyFallback(child) {
+    if (!child || !child.__oplManagedSlot || child.__oplMarkedHealthy) return;
+    const timer = setTimeout(() => {
+      if (this.process === child && this.initialized && child.exitCode === null && !child.__oplMarkedHealthy) {
+        child.__oplMarkedHealthy = true;
+        void markManagedEngineHealthy(child.__oplManagedSlot).catch(() => {});
+      }
+    }, 3_000);
+    timer.unref?.();
+    child.__oplHealthyTimer = timer;
+  }
+
+  #markManagedChildHealthyOnce(child) {
+    if (!child || !child.__oplManagedSlot || child.__oplMarkedHealthy) return;
+    child.__oplMarkedHealthy = true;
+    if (child.__oplHealthyTimer) {
+      clearTimeout(child.__oplHealthyTimer);
+      child.__oplHealthyTimer = null;
+    }
+    void markManagedEngineHealthy(child.__oplManagedSlot).catch(() => {});
   }
 
   async #initializeProcess() {
@@ -211,31 +240,59 @@ export class CodexAppServerTransport extends EventEmitter {
     if (generation !== this.stopGeneration || this.disposed) {
       throw new AppServerTransportError("app_server_stopping", "Codex App Server is stopping");
     }
+    const managedSlot = inspectManagedExecutableSlot(this.command, "codex", this.env);
+    const launchedAtMs = Date.now();
     const child = spawn(this.command, [...this.args, ...extra], {
       cwd: this.cwd,
       env: this.env,
       stdio: ["pipe", "pipe", "pipe"]
     });
+    child.__oplManagedSlot = managedSlot;
+    child.__oplMarkedHealthy = false;
+    const slotLease = managedSlot && child.pid
+      ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
+      : null;
     this.process = child;
     child.once("error", (error) => {
-      if (this.process !== null && this.process !== child) return;
-      this.#clearPendingServerRequests("app_server_unavailable");
-      this.#failAll(new AppServerTransportError(
-        "app_server_unavailable",
-        `Unable to start codex app-server: ${error.message}`
-      ));
+      slotLease?.releaseSync();
+      if (child.__oplHealthyTimer) clearTimeout(child.__oplHealthyTimer);
+      void (async () => {
+        if (managedSlot && generation === this.stopGeneration && !this.disposed) {
+          await recordManagedEngineLaunchFailure({
+            ...managedSlot,
+            elapsedMs: Date.now() - launchedAtMs
+          }).catch(() => {});
+        }
+        if (this.process !== null && this.process !== child) return;
+        this.#clearPendingServerRequests("app_server_unavailable");
+        this.#failAll(new AppServerTransportError(
+          "app_server_unavailable",
+          `Unable to start codex app-server: ${error.message}`
+        ));
+      })();
     });
     child.once("exit", (code, signal) => {
-      if (this.process !== null && this.process !== child) return;
-      this.initialized = false;
-      this.process = null;
-      this.#clearPendingServerRequests("app_server_exited");
-      this.#failAll(new AppServerTransportError(
-        "app_server_exited",
-        `codex app-server exited (${signal ?? code ?? "unknown"})`,
-        { code, signal, stderr: this.stderrTail }
-      ));
-      this.emit("availability", { available: false, code, signal });
+      slotLease?.releaseSync();
+      if (child.__oplHealthyTimer) clearTimeout(child.__oplHealthyTimer);
+      const intentionalStop = generation !== this.stopGeneration || this.disposed;
+      void (async () => {
+        if (managedSlot && !intentionalStop && code !== 0) {
+          await recordManagedEngineLaunchFailure({
+            ...managedSlot,
+            elapsedMs: Date.now() - launchedAtMs
+          }).catch(() => {});
+        }
+        if (this.process !== null && this.process !== child) return;
+        this.initialized = false;
+        this.process = null;
+        this.#clearPendingServerRequests("app_server_exited");
+        this.#failAll(new AppServerTransportError(
+          "app_server_exited",
+          `codex app-server exited (${signal ?? code ?? "unknown"})`,
+          { code, signal, stderr: this.stderrTail }
+        ));
+        this.emit("availability", { available: false, code, signal });
+      })();
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
@@ -700,6 +757,9 @@ export class CodexAppServerTransport extends EventEmitter {
           { method: pending.method, error: message.error }
         ));
       } else {
+        if (this.initialized && pending.method !== "initialize") {
+          this.#markManagedChildHealthyOnce(child);
+        }
         const turn = message.result?.turn;
         if (pending.method === "turn/start" && turn?.id) {
           this.turnLifecycle.recordStart(turn.id, pending.threadId);

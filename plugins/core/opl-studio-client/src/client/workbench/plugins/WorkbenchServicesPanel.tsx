@@ -1,5 +1,6 @@
 import "./WorkbenchServicesPanel.css";
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsActionRequest } from '../settingsActions';
 import { TaskManagerPage, createEditorStore, scheduleManagerEn, scheduleManagerZh } from '../../integrations/deepseek-harness/scheduleComponents.mjs';
@@ -63,9 +64,9 @@ function useRead(client: WorkbenchServicesClient, operation: string, revision?: 
   const [busy, setBusy] = useState(false);
   const serial = useRef(0);
   const [observedAt, setObservedAt] = useState<Date | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (input?: Record<string, unknown>) => {
     const id = ++serial.current; setBusy(true); setError('');
-    try { const value = await client.read(operation); if (id === serial.current) { setData(record(value)); setObservedAt(new Date()); } }
+    try { const value = await client.read(operation, input); if (id === serial.current) { setData(record(value)); setObservedAt(new Date()); } }
     catch (error) { if (id === serial.current) { setError(String(error)); } }
     finally { if (id === serial.current) setBusy(false); }
   }, [client, operation]);
@@ -80,7 +81,7 @@ function action(props: Props, operation: string, input: Record<string, unknown>,
 function ReadStatus({ value, zh }: { value: ReturnType<typeof useRead>; zh: boolean }) {
   const presentation = value.error ? presentWorkbenchError(value.error, zh ? 'zh' : 'en') : null;
   return <>
-    {value.busy ? <p className="settings-inline-note" role="status">{zh ? '正在读取最新内容…' : 'Loading latest content…'}</p> : null}
+    {value.busy ? <p className="settings-inline-note" role="status">{zh ? '正在盘点存储占用…' : 'Scanning local storage…'}</p> : null}
     {value.error && value.data ? <p className="settings-inline-note">{zh ? '保留上次成功结果；涉及更改的操作暂时停用。' : 'Showing the last successful result; changes are temporarily disabled.'}</p> : null}
     {presentation && <div className="workbench-service-error" role="alert">
       <strong>{presentation.title}</strong>
@@ -99,24 +100,109 @@ function formatBytes(value: unknown, locale: string, fallback: string): string {
     size /= 1024;
     unit += 1;
   }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(size)} ${units[unit]}`;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(size)} ${units[unit]}`;
 }
 
-function categoryLabel(category: Record<string, any>, zh: boolean): string {
+function categoryMeta(category: Record<string, any>, zh: boolean): { title: string; description: string } {
   const id = String(category.id ?? '');
-  if (id === 'codex_logs') return zh ? 'Codex 日志' : 'Codex logs';
-  if (id === 'app_logs') return zh ? 'App 日志' : 'App logs';
-  if (id === 'app_cache') return zh ? 'App 缓存' : 'App cache';
-  return id || (zh ? '其他数据' : 'Other data');
+  if (id === 'engine_old_versions') {
+    return {
+      title: zh ? '旧版引擎与临时文件' : 'Old engine versions & staging',
+      description: zh
+        ? '非当前使用的旧版 Codex / AGY 槽位（含可提前释放的回滚备份）及残留安装暂存目录；正在运行会话的槽位受 PID 租约自动跳过保护。'
+        : 'Inactive Codex / AGY version slots (including rollback backups) and orphan staging files. Active sessions remain protected by PID leases.'
+    };
+  }
+  if (id === 'package_cache') {
+    return {
+      title: zh ? '智能体与扩展包缓存' : 'Agent & package download cache',
+      description: zh
+        ? '安装包下载归档缓存，清理后不影响任何已安装的智能体与技能。'
+        : 'Downloaded package archives. Clearing this cache does not affect installed agents or skills.'
+    };
+  }
+  if (id === 'app_cache') {
+    return {
+      title: zh ? 'App 缓存' : 'App cache',
+      description: zh
+        ? '界面与渲染器本地缓存，清理后会在需要时自动重建。'
+        : 'Renderer and UI cache files, automatically rebuilt on demand.'
+    };
+  }
+  if (id === 'codex_logs') {
+    return {
+      title: zh ? 'Codex 运行日志' : 'Codex runtime logs',
+      description: zh
+        ? '非当前活跃写入的历史运行日志，清理不影响对话记录。'
+        : 'Historical Codex runtime logs not currently in active use.'
+    };
+  }
+  if (id === 'app_logs') {
+    return {
+      title: zh ? 'App 与后台服务日志' : 'App & service logs',
+      description: zh
+        ? '非当前活跃写入的宿主与守护进程诊断日志。'
+        : 'Historical host and background service diagnostic logs.'
+    };
+  }
+  return {
+    title: id || (zh ? '其他缓存数据' : 'Other cached data'),
+    description: zh ? '未被当前会话占用的缓存或日志文件。' : 'Cached or log files not currently in use.'
+  };
 }
 
-function protectedCategoryLabel(category: Record<string, any>, zh: boolean): string {
+function protectedCategoryMeta(category: Record<string, any>, zh: boolean): { title: string; subtitle: string } {
   const id = String(category.id ?? '');
-  if (id === 'app_data') return zh ? 'App 数据' : 'App data';
-  if (id === 'runtime_substrate') return zh ? '运行环境' : 'Runtime';
-  if (id === 'codex_home') return zh ? 'Codex Home' : 'Codex Home';
-  return id || (zh ? '受保护数据' : 'Protected data');
+  const version = typeof category.version === 'string' && category.version ? ` v${category.version.replace(/^v/i, '')}` : '';
+  if (id === 'active_engine_codex') {
+    return {
+      title: zh ? `当前活跃引擎 · Codex CLI${version}` : `Active engine · Codex CLI${version}`,
+      subtitle: zh ? '当前会话正在使用的受管 Codex 运行槽位' : 'Active OPL-managed Codex execution slot'
+    };
+  }
+  if (id === 'active_engine_agy') {
+    return {
+      title: zh ? `当前活跃引擎 · AGY CLI${version}` : `Active engine · AGY CLI${version}`,
+      subtitle: zh ? '当前会话正在使用的受管 Antigravity 运行槽位' : 'Active OPL-managed Antigravity execution slot'
+    };
+  }
+  if (id === 'installed_agents') {
+    return {
+      title: zh ? '已安装智能体与能力包' : 'Installed agents & packages',
+      subtitle: zh ? '本地已安装的领域智能体、插件与工作流包' : 'Installed domain agents, extensions, and workflow packages'
+    };
+  }
+  if (id === 'codex_home') {
+    return {
+      title: zh ? '对话记录与长期记忆 ($CODEX_HOME)' : 'Conversations & memory ($CODEX_HOME)',
+      subtitle: zh ? '历史对话线程、长期记忆、技能与认证配置（严禁误删）' : 'Conversation history, long-term memory, skills, and auth config (always retained)'
+    };
+  }
+  if (id === 'app_data') {
+    return {
+      title: zh ? 'App 核心数据与工作区索引' : 'App core data & workspace state',
+      subtitle: zh ? '工作区数据库、计划任务与连接授权记录' : 'Workspace database, scheduled tasks, and connection grants'
+    };
+  }
+  if (id === 'runtime_substrate') {
+    return {
+      title: zh ? '共享运行环境与工具链' : 'Shared runtime & toolchain',
+      subtitle: zh ? '内置 Node / Python / 离线运行底座' : 'Managed Node / Python / runtime substrate'
+    };
+  }
+  return {
+    title: id || (zh ? '受保护核心数据' : 'Protected core data'),
+    subtitle: zh ? '应用正常运行所需的数据' : 'Retained application data'
+  };
 }
+
+const SEGMENT_DEFS: Array<{ id: string; colorClass: string; zh: string; en: string }> = [
+  { id: 'engines_runtime', colorClass: 'seg-engines', zh: '活跃引擎与底座', en: 'Active engines & runtime' },
+  { id: 'installed_agents', colorClass: 'seg-agents', zh: '智能体与扩展', en: 'Installed agents' },
+  { id: 'conversations_memory', colorClass: 'seg-memory', zh: '对话与记忆', en: 'Chats & memory' },
+  { id: 'app_data', colorClass: 'seg-appdata', zh: 'App 核心数据', en: 'App core data' },
+  { id: 'reclaimable', colorClass: 'seg-reclaimable', zh: '可清理空间', en: 'Reclaimable' }
+];
 
 export function remainingStorageBytes(total: unknown, selected: number): number | undefined {
   return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? Math.max(0, total - selected) : undefined;
@@ -259,11 +345,14 @@ export function MemoryManagerPanel(props: Props) {
 }
 
 export function StorageCleanupPanel(props: Props) {
-  const zh = props.locale === 'zh'; const inventory = useRead(props.client, 'inventory', props.revision);
+  const zh = props.locale === 'zh';
+  const inventory = useRead(props.client, 'inventory', props.revision);
   const [selection, setSelection] = useState<string[]>([]);
   useEffect(() => { setSelection([]); }, [inventory.data]);
+
   const categories = rows(inventory.data?.categories);
   const protectedCategories = rows(inventory.data?.protectedCategories);
+  const rawSegments = rows(inventory.data?.segments);
   const eligibleFiles = categories.flatMap(category => rows(category.files));
   const selectedBytes = eligibleFiles.filter(file => selection.includes(file.id)).reduce((total, file) => total + (typeof file.bytes === 'number' ? file.bytes : 0), 0);
   const reclaimableBytes = !inventory.data ? undefined : typeof inventory.data?.reclaimable_bytes === 'number'
@@ -275,68 +364,219 @@ export function StorageCleanupPanel(props: Props) {
   const observedLabel = observedAt && !Number.isNaN(observedAt.getTime())
     ? observedAt.toLocaleString(props.locale)
     : inventory.data
-      ? (zh ? '已完成（时间未提供）' : 'Complete (timestamp unavailable)')
-      : (zh ? '尚未完成盘点' : 'Not inventoried yet');
+      ? (zh ? '已完成' : 'Complete')
+      : (zh ? '尚未统计' : 'Not scanned yet');
+
+  const segmentMap = new Map<string, number>();
+  for (const s of rawSegments) {
+    if (typeof s.id === 'string' && typeof s.bytes === 'number' && Number.isFinite(s.bytes)) {
+      segmentMap.set(s.id, Math.max(0, s.bytes));
+    }
+  }
+  if (!segmentMap.size && inventory.data) {
+    const codexHomeBytes = protectedCategories.find(c => c.id === 'codex_home')?.bytes ?? 0;
+    const appDataBytes = protectedCategories.find(c => c.id === 'app_data')?.bytes ?? 0;
+    const runtimeBytes = protectedCategories.filter(c => ['runtime_substrate', 'active_engine_codex', 'active_engine_agy'].includes(String(c.id))).reduce((sum, c) => sum + (Number(c.bytes) || 0), 0);
+    const agentBytes = protectedCategories.find(c => c.id === 'installed_agents')?.bytes ?? 0;
+    segmentMap.set('engines_runtime', runtimeBytes);
+    segmentMap.set('installed_agents', agentBytes);
+    segmentMap.set('conversations_memory', codexHomeBytes);
+    segmentMap.set('app_data', appDataBytes);
+    segmentMap.set('reclaimable', reclaimableBytes ?? 0);
+  }
+
+  const barTotal = Math.max(1, [...segmentMap.values()].reduce((a, b) => a + b, 0));
   const selectAll = () => setSelection(selectedAll ? [] : eligibleFiles.map(file => file.id));
-  const clearLabel = selectedBytes > 0
-    ? (zh ? `预览并释放 ${formatBytes(selectedBytes, props.locale, '0 B')}` : `Preview and release ${formatBytes(selectedBytes, props.locale, '0 B')}`)
-    : (zh ? '预览清理' : 'Preview cleanup');
+  const controlsDisabled = props.busy || inventory.busy || Boolean(inventory.error);
+
+  const handleOneClickCleanAll = () => {
+    const allIds = eligibleFiles.map(file => file.id);
+    if (!allIds.length) return;
+    setSelection(allIds);
+    action(props, 'cleanup', { ids: allIds }, zh ? '一键清理可释放空间' : 'Clean all reclaimable space');
+  };
+
+  const handleCleanSelected = () => {
+    if (!selection.length) return;
+    action(props, 'cleanup', { ids: selection }, zh ? '清理所选存储项' : 'Clean selected storage items');
+  };
+
   return <section className="feature-status-panel workbench-services storage-center" data-testid="opl-storage-cleanup">
     <div className="storage-center-heading">
-      <div>
-        <h3>{zh ? '释放空间' : 'Release space'}</h3>
-        <p>{zh ? '清理过期日志和缓存。先预览、再确认；对话、项目和记忆会保留。' : 'Preview and confirm cleanup of old logs and caches. Conversations, projects and memory are retained.'}</p>
+      <div className="storage-center-title-row">
+        <div>
+          <h3>{zh ? '存储空间管理' : 'Storage Management'}</h3>
+          <p>{zh ? '直观查看各模块占用，一键清理旧版引擎、安装包缓存与历史日志；对话记录、项目与长期记忆始终完整保留。' : 'Inspect storage usage by module and safely clean old engine slots, package caches, and logs while keeping conversations and memory intact.'}</p>
+        </div>
+        <div className="storage-heading-meta">
+          <span className="storage-freshness">{zh ? `更新于 ${observedLabel}` : `Updated ${observedLabel}`}</span>
+          <Button variant="ghost" size="sm" type="button" disabled={props.busy || inventory.busy} onClick={() => void inventory.refresh({ refresh: true })}>
+            <RefreshCw size={12} aria-hidden="true" />
+            {zh ? '重新统计' : 'Rescan'}
+          </Button>
+        </div>
       </div>
-      <span className="storage-freshness">{zh ? `读取时间：${observedLabel}` : `Read at: ${observedLabel}`}</span>
     </div>
     <ReadStatus value={inventory} zh={zh} />
 
-    <div className="storage-intent-summary" aria-label={zh ? '存储状态摘要' : 'Storage status summary'}>
-      <div className="storage-intent-stat"><span>{zh ? '已确认占用' : 'Confirmed usage'}</span><strong>{formatBytes(totalBytes, props.locale, zh ? '未统计' : 'Not measured')}</strong><small>{zh ? '只包含本次盘点覆盖的数据' : 'Only data covered by this inventory'}</small></div>
-      <div className="storage-intent-stat"><span>{zh ? '现在可释放' : 'Available to release'}</span><strong>{formatBytes(reclaimableBytes, props.locale, zh ? '未统计' : 'Not measured')}</strong><small>{zh ? '超过保留期的日志和缓存' : 'Logs and caches past the retention window'}</small></div>
-      <div className="storage-intent-stat"><span>{zh ? '本次选择' : 'This selection'}</span><strong>{formatBytes(selectedBytes, props.locale, '0 B')}</strong><small>{selectedBytes > 0 ? (zh ? `预计释放后保留 ${formatBytes(remainingStorageBytes(totalBytes, selectedBytes), props.locale, '未统计')}` : `Expected remaining ${formatBytes(remainingStorageBytes(totalBytes, selectedBytes), props.locale, 'not measured')}`) : (zh ? '尚未选择' : 'Nothing selected')}</small></div>
-    </div>
-
-    <div className="storage-next-step" role="status">
-      <div>
-        <strong>{selectedBytes > 0 ? (zh ? '下一步：确认释放' : 'Next: confirm release') : (zh ? '建议操作：先选择要释放的内容' : 'Suggested action: choose what to release')}</strong>
-        <p>{selectedBytes > 0
-          ? (zh ? '下一步会先显示详细预览；确认后才会删除。此类清理不可恢复。' : 'The next step shows a detailed preview first; deletion happens only after confirmation. This cleanup cannot be restored.')
-          : (zh ? '选择下方类别或具体文件，再预览清理结果。' : 'Select categories or files below, then preview the cleanup.')}</p>
+    <div className="storage-wechat-hero" aria-label={zh ? '存储空间总览' : 'Storage usage overview'}>
+      <div className="storage-hero-top">
+        <div className="storage-hero-metric">
+          <span className="storage-hero-caption">{zh ? 'OPL 本地已用空间' : 'OPL Local Storage Used'}</span>
+          <strong className="storage-hero-total" data-testid="opl-storage-total-bytes">
+            {formatBytes(totalBytes, props.locale, zh ? '统计中…' : 'Measuring…')}
+          </strong>
+          <small>
+            {typeof reclaimableBytes === 'number' && reclaimableBytes > 0
+              ? (zh ? `其中 ${formatBytes(reclaimableBytes, props.locale, '0 B')} 可安全释放` : `${formatBytes(reclaimableBytes, props.locale, '0 B')} safely reclaimable`)
+              : (zh ? '当前存储非常干净，无冗余旧引擎或缓存堆积' : 'Storage is clean with no redundant engine slots or cache bloat')}
+          </small>
+        </div>
+        <div className="storage-hero-actions">
+          {selection.length > 0 ? (
+            <Button
+              variant="primary"
+              size="sm"
+              type="button"
+              data-testid="opl-storage-clean-selected"
+              disabled={controlsDisabled || !inventory.data}
+              onClick={handleCleanSelected}
+            >
+              {zh ? `清理已选 (${formatBytes(selectedBytes, props.locale, '0 B')})` : `Clean selected (${formatBytes(selectedBytes, props.locale, '0 B')})`}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              type="button"
+              data-testid="opl-storage-one-click-clean"
+              disabled={controlsDisabled || !eligibleFiles.length || !inventory.data}
+              onClick={handleOneClickCleanAll}
+            >
+              {eligibleFiles.length > 0
+                ? (zh ? `一键清理 (${formatBytes(reclaimableBytes, props.locale, '0 B')})` : `Clean now (${formatBytes(reclaimableBytes, props.locale, '0 B')})`)
+                : (zh ? '暂无可清理项' : 'Nothing to clean')}
+            </Button>
+          )}
+          {eligibleFiles.length > 0 ? (
+            <Button variant="outline" size="sm" type="button" disabled={controlsDisabled} onClick={selectAll}>
+              {selectedAll ? (zh ? '取消全选' : 'Clear selection') : (zh ? '全选明细' : 'Select all')}
+            </Button>
+          ) : null}
+        </div>
       </div>
-      <div className="storage-next-step-actions">
-        <Button variant="outline" size="sm" type="button" disabled={props.busy || inventory.busy || Boolean(inventory.error) || !eligibleFiles.length} onClick={selectAll}>{selectedAll ? (zh ? '取消全选' : 'Clear all') : (zh ? '全选' : 'Select all')}</Button>
-        <Button variant="outline" size="sm" type="button" disabled={props.busy || inventory.busy || Boolean(inventory.error) || !selection.length || !inventory.data} onClick={() => action(props, 'cleanup', { ids: selection }, zh ? '预览并释放空间' : 'Preview and release space')}>{clearLabel}</Button>
+
+      <div className="storage-wechat-bar" role="img" aria-label={zh ? '存储空间分类占比条' : 'Storage breakdown bar'}>
+        {SEGMENT_DEFS.map(seg => {
+          const val = segmentMap.get(seg.id) ?? 0;
+          if (val <= 0) return null;
+          const pct = Math.max(1.5, (val / barTotal) * 100);
+          return <div
+            key={seg.id}
+            className={`storage-bar-segment ${seg.colorClass}`}
+            style={{ width: `${pct}%` }}
+            title={`${zh ? seg.zh : seg.en}: ${formatBytes(val, props.locale, '0 B')}`}
+          />;
+        })}
+      </div>
+
+      <div className="storage-wechat-legend">
+        {SEGMENT_DEFS.map(seg => {
+          const val = segmentMap.get(seg.id) ?? 0;
+          return <div key={seg.id} className="storage-legend-item">
+            <span className={`storage-legend-dot ${seg.colorClass}`} aria-hidden="true" />
+            <span className="storage-legend-name">{zh ? seg.zh : seg.en}</span>
+            <strong className="storage-legend-size">{formatBytes(val, props.locale, '0 B')}</strong>
+          </div>;
+        })}
       </div>
     </div>
 
     <section className="storage-intent-section" aria-labelledby="storage-safe-release-title">
-      <h4 id="storage-safe-release-title">{zh ? '可安全释放的内容' : 'Safe to release'}</h4>
+      <div className="storage-section-header-row">
+        <h4 id="storage-safe-release-title">{zh ? '可安全清理（不影响对话与已装智能体）' : 'Safe to clean (preserves chats & installed agents)'}</h4>
+        {selection.length > 0 ? (
+          <small className="storage-selection-hint">
+            {zh
+              ? `已选 ${formatBytes(selectedBytes, props.locale, '0 B')} · 清理后预计占用 ${formatBytes(remainingStorageBytes(totalBytes, selectedBytes), props.locale, '--')}`
+              : `Selected ${formatBytes(selectedBytes, props.locale, '0 B')} · Remaining ${formatBytes(remainingStorageBytes(totalBytes, selectedBytes), props.locale, '--')}`}
+          </small>
+        ) : null}
+      </div>
       {categories.length ? categories.map(category => {
         const files = rows(category.files);
+        const meta = categoryMeta(category, zh);
         const categorySelected = files.filter(file => selection.includes(file.id)).length;
         const allCategorySelected = files.length > 0 && categorySelected === files.length;
-        return <article key={category.id} className="storage-category-row">
+        return <article key={category.id} className="storage-category-row" data-testid={`storage-category-${category.id}`}>
           <div className="storage-category-header">
-            <label><input type="checkbox" checked={allCategorySelected} disabled={!files.length || props.busy || inventory.busy || Boolean(inventory.error)} onChange={event => setSelection(current => event.target.checked
-              ? [...new Set([...current, ...files.map(file => file.id)])]
-              : current.filter(id => !files.some(file => file.id === id)))} /><strong>{categoryLabel(category, zh)}</strong></label>
-            <span>{formatBytes(category.reclaimableBytes, props.locale, '0 B')} {zh ? '可释放' : 'reclaimable'}</span>
-          </div>
-          <p>{zh ? '只包含超过保留期且未被当前使用的文件。' : 'Only files past the retention window and not currently in use.'}</p>
-          <details>
-            <summary>{zh ? `查看明细（已选 ${categorySelected}/${files.length}）` : `View details (${categorySelected}/${files.length} selected)`}</summary>
-            <div className="storage-detail-list">
-              {files.length ? files.map(file => <label key={file.id}><input type="checkbox" checked={selection.includes(file.id)} disabled={props.busy || inventory.busy || Boolean(inventory.error)} onChange={event => setSelection(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))} /><span>{file.name}</span><small>{formatBytes(file.bytes, props.locale, '0 B')}</small></label>) : <p>{zh ? '当前没有符合条件的文件。' : 'No files currently match the criteria.'}</p>}
+            <label>
+              <input
+                type="checkbox"
+                checked={allCategorySelected}
+                disabled={!files.length || controlsDisabled}
+                onChange={event => setSelection(current => event.target.checked
+                  ? [...new Set([...current, ...files.map(file => file.id)])]
+                  : current.filter(id => !files.some(file => file.id === id)))}
+              />
+              <strong>{meta.title}</strong>
+            </label>
+            <div className="storage-category-actions">
+              <span className="storage-category-bytes">{formatBytes(category.reclaimableBytes, props.locale, '0 B')}</span>
+              {files.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  disabled={controlsDisabled}
+                  onClick={() => action(props, 'cleanup', { ids: files.map(f => f.id) }, `${zh ? '清理' : 'Clean'} ${meta.title}`)}
+                >
+                  {zh ? '清理' : 'Clean'}
+                </Button>
+              ) : null}
             </div>
-          </details>
+          </div>
+          <p>{meta.description}</p>
+          {files.length > 0 ? (
+            <details>
+              <summary>{zh ? `展开明细（共 ${files.length} 项，已选 ${categorySelected} 项）` : `View items (${categorySelected}/${files.length} selected)`}</summary>
+              <div className="storage-detail-list">
+                {files.map(file => <label key={file.id}>
+                  <input
+                    type="checkbox"
+                    checked={selection.includes(file.id)}
+                    disabled={controlsDisabled}
+                    onChange={event => setSelection(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))}
+                  />
+                  <span>{file.name}</span>
+                  <small>{formatBytes(file.bytes, props.locale, '0 B')}</small>
+                </label>)}
+              </div>
+            </details>
+          ) : null}
         </article>;
-      }) : <p className="storage-muted">{zh ? '当前没有已确认可释放的内容。' : 'No reclaimable content is currently confirmed.'}</p>}
+      }) : <p className="storage-muted">{zh ? '当前没有可清理的旧版引擎、缓存或过期日志。' : 'No old engine slots, caches, or stale logs to clean right now.'}</p>}
     </section>
 
-    <details className="storage-protected"><summary>{zh ? '哪些数据会被保留' : 'What stays protected'}</summary>
-      <p>{zh ? '以下内容不参与本次清理。' : 'The following content is excluded from this cleanup.'}</p>
-      {protectedCategories.length ? protectedCategories.map(category => <div key={category.id}><strong>{protectedCategoryLabel(category, zh)}</strong><span>{category.bytes === null || category.bytes === undefined ? (zh ? '未取得用量' : 'Usage unavailable') : formatBytes(category.bytes, props.locale, '0 B')} · {category.truncated ? (zh ? '部分统计' : 'Partial inventory') : (zh ? '保留' : 'Retained')}</span></div>) : <p className="storage-muted">{zh ? '当前没有额外的受保护数据统计。' : 'No additional protected data was reported.'}</p>}
-    </details>
+    <section className="storage-retained-section" aria-labelledby="storage-retained-title">
+      <h4 id="storage-retained-title">{zh ? '保留的核心数据（不会被清理）' : 'Retained Core Data (Protected)'}</h4>
+      {protectedCategories.length ? (
+        <div className="storage-retained-list">
+          {protectedCategories.map(category => {
+            const meta = protectedCategoryMeta(category, zh);
+            return <div key={category.id} className="storage-retained-row" data-testid={`storage-protected-${category.id}`}>
+              <div className="storage-retained-info">
+                <strong>{meta.title}</strong>
+                <small>{meta.subtitle}</small>
+              </div>
+              <div className="storage-retained-size">
+                <strong>{category.bytes === null || category.bytes === undefined ? (zh ? '未取得用量' : 'Unavailable') : formatBytes(category.bytes, props.locale, '0 B')}</strong>
+                <span className="storage-retained-badge">{zh ? '已保护' : 'Protected'}</span>
+              </div>
+            </div>;
+          })}
+        </div>
+      ) : <p className="storage-muted">{zh ? '正在等待核心目录用量读数。' : 'Waiting for core directory usage readback.'}</p>}
+    </section>
   </section>;
 }

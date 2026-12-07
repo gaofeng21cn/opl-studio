@@ -123,6 +123,7 @@ export function deriveWorkbenchModelFromState(state: unknown, fallback: Workbenc
 
   const core = asRecord(appState.core);
   const coreCodex = asRecord(core?.codex);
+  const coreAgy = asRecord(core?.agy);
   const runtimeSource = asRecord(appState.runtime_source);
   const operator = asRecord(appState.operator);
   const workbench = asRecord(operator?.workbench);
@@ -139,6 +140,7 @@ export function deriveWorkbenchModelFromState(state: unknown, fallback: Workbenc
   const codexPersonalization = asRecord(appState.codex_personalization);
   const { gatewayAccount, settingsProjection } = deriveWorkbenchSettingsProjection({
     coreCodex,
+    coreAgy,
     settingsControlCenter,
     codexPersonalization,
     connections: appState.connections,

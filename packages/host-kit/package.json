@@ -9,6 +9,7 @@
     "./dsh-plugin-catalog": "./dsh-plugin-catalog.mjs",
     "./app-server-protocol": "./app-server-protocol.mjs",
     "./host-mcp-topology": "./host-mcp-topology.mjs",
+    "./engine-slot-lifecycle": "./engine-slot-lifecycle.mjs",
     "./codex-model-access": "./codex-model-access.mjs",
     "./staged-inputs": "./staged-inputs.mjs",
     "./webui-auth": "./webui-auth.mjs",

@@ -46,8 +46,13 @@ export type WorkbenchSettingsProjection = {
   codex: {
     installed: boolean | null;
     version?: string;
+    managedVersion?: string;
     versionStatus?: string;
     binaryPath?: string;
+    managedBinaryPath?: string;
+    source?: string;
+    engineSourcePreference?: "managed" | "external";
+    autoUpdateEngines?: boolean;
     model?: string;
     reasoningEffort?: string;
     providerName?: string;
@@ -57,6 +62,19 @@ export type WorkbenchSettingsProjection = {
     configPath?: string;
     apiKeyPresent: boolean | null;
     updateAvailable: boolean | null;
+  };
+  agy?: {
+    installed: boolean | null;
+    version?: string;
+    managedVersion?: string;
+    binaryPath?: string;
+    managedBinaryPath?: string;
+    source?: string;
+    modelAccessReady?: boolean;
+  };
+  engineActions?: {
+    setPreferences?: RuntimeMaintenanceActionRef;
+    checkUpdates?: RuntimeMaintenanceActionRef;
   };
   statusSummary: {
     runtimeSourceHealth?: string;
@@ -69,6 +87,8 @@ export type WorkbenchSettingsProjection = {
     runtimeSourcesRoot?: string;
     logsDir?: string;
     releaseChannel?: string;
+    engineSource?: "managed" | "external";
+    autoUpdateEngines?: boolean;
   };
   workspace: {
     selectedPath?: string;
