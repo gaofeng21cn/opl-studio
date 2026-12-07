@@ -280,6 +280,16 @@ test('Windows guest Host materialization omits electron-builder VCS markers insi
   assert.equal(isPackagerExcludedNodeModulesEntry('node_modules/pkg/.DS_Store'), true);
   assert.equal(isPackagerExcludedNodeModulesEntry('package-lock.json'), false);
   assert.equal(isPackagerExcludedNodeModulesEntry('node_modules/pkg/index.js'), false);
+  for (const packagePath of [
+    'node_modules/@deepseek-ai/libreoffice-kit/index.js',
+    'node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/bin/lo',
+    'node_modules/sherpa-onnx-node/index.js',
+    'node_modules/sherpa-onnx-darwin-arm64/lib/sherpa.dylib',
+    'node_modules/@napi-rs/canvas/index.js',
+    'node_modules/@napi-rs/canvas-darwin-arm64/skia.node',
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(packagePath), true);
+  }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-host-filter-'));
   try {
     const src = path.join(root, 'src');
