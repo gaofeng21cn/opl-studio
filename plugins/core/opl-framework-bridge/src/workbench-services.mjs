@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const RETENTION_MS = 24 * 60 * 60 * 1000;
-const MAX_RECLAIM_FILES_PER_CATEGORY = 400;
-const MAX_PROTECTED_SCAN_ENTRIES = 2000;
+const LOG_ACTIVE_WINDOW_MS = 60 * 60 * 1000;
+const CACHE_ACTIVE_WINDOW_MS = 60 * 1000;
+const STAGING_ORPHAN_WINDOW_MS = 10 * 60 * 1000;
+const MAX_RECLAIM_FILES_PER_CATEGORY = 600;
+const SCAN_YIELD_EVERY = 500;
 const MEMORY_EXTENSIONS = new Set([".md", ".markdown", ".txt", ".json", ".jsonl", ".yaml", ".yml"]);
 
 function errReq(message, code = "invalid_request") {
@@ -17,7 +20,7 @@ function isRecord(value) {
 }
 
 function resolveHomeDir(env) {
-  return env.HOME || env.USERPROFILE || os.homedir();
+  return env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
 }
 
 function resolveCodexHome(env) {
@@ -28,6 +31,9 @@ function resolveCodexHome(env) {
 }
 
 function resolveDefaultOplStateDir(env) {
+  if (env.OPL_STATE_DIR?.trim()) {
+    return path.resolve(env.OPL_STATE_DIR.trim());
+  }
   if (env.OPL_DATA_DIR?.trim()) {
     return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
   }
@@ -41,6 +47,29 @@ function resolveDefaultOplStateDir(env) {
   }
   const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
   return path.join(xdgState, "opl");
+}
+
+function resolveDefaultRuntimeRoot(env) {
+  if (env.OPL_RUNTIME_ROOT?.trim()) {
+    return path.resolve(env.OPL_RUNTIME_ROOT.trim());
+  }
+  const home = resolveHomeDir(env);
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "OPL", "runtime");
+  }
+  if (process.platform === "win32") {
+    const appData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return path.join(appData, "OPL", "runtime");
+  }
+  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return path.join(xdgState, "opl", "runtime");
+}
+
+function resolveOplHomeDir(env) {
+  if (env.OPL_HOME?.trim()) {
+    return path.resolve(env.OPL_HOME.trim());
+  }
+  return path.join(resolveHomeDir(env), ".opl");
 }
 
 function resolveWorkbenchStateFile(env) {
@@ -78,6 +107,16 @@ function writeJsonAtomic(filePath, value) {
 
 function sha256Short(text) {
   return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+}
+
+function isPidAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
 }
 
 function calendarPartsInZone(date, timeZone) {
@@ -219,97 +258,338 @@ function mapRunwayTaskStatus(status) {
   return "pending";
 }
 
-function scanSafeCategory(categoryId, dirPath, cutoffMs) {
+function readSymlinkVersionSegment(pointerPath) {
+  try {
+    const st = fs.lstatSync(pointerPath);
+    if (!st.isSymbolicLink()) return null;
+    const target = fs.readlinkSync(pointerPath).replace(/\\/g, "/").replace(/\/+$/, "");
+    const parts = target.split("/");
+    const idx = parts.lastIndexOf("versions");
+    if (idx >= 0 && parts[idx + 1]) return parts[idx + 1];
+    return path.basename(target) || null;
+  } catch {
+    return null;
+  }
+}
+
+function readLiveLeasedEngineVersions(runtimeRoot) {
+  const byEngine = { codex: new Set(), agy: new Set() };
+  const leaseDir = path.join(runtimeRoot, "active-leases");
+  if (!fs.existsSync(leaseDir)) return byEngine;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(leaseDir, { withFileTypes: true });
+  } catch {
+    return byEngine;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".lease")) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(leaseDir, entry.name), "utf8"));
+      const pid = Number(parsed?.pid);
+      const engineId = parsed?.engine_id;
+      const version = parsed?.version;
+      if ((engineId === "codex" || engineId === "agy") && typeof version === "string" && version && isPidAlive(pid)) {
+        byEngine[engineId].add(version);
+      }
+    } catch {}
+  }
+  return byEngine;
+}
+
+async function measureDirectoryAsync(dirPath, { excludedSubdirs = [], seenInodes = new Set(), counter = { ops: 0 } } = {}) {
   if (typeof dirPath !== "string" || !dirPath.trim()) {
-    return { id: categoryId, reclaimableBytes: 0, files: [], totalBytes: 0 };
+    return { exists: false, bytes: 0, fileCount: 0 };
   }
   const root = path.resolve(dirPath);
-  if (!fs.existsSync(root)) {
-    return { id: categoryId, reclaimableBytes: 0, files: [], totalBytes: 0 };
+  let rootStat;
+  try {
+    rootStat = await fsp.lstat(root);
+  } catch {
+    return { exists: false, bytes: 0, fileCount: 0 };
   }
-  const files = [];
-  let reclaimableBytes = 0;
-  let totalBytes = 0;
+  if (rootStat.isSymbolicLink()) {
+    return { exists: false, bytes: 0, fileCount: 0 };
+  }
+  if (rootStat.isFile()) {
+    const inodeKey = rootStat.dev && rootStat.ino ? `${rootStat.dev}:${rootStat.ino}` : null;
+    if (inodeKey && seenInodes.has(inodeKey)) {
+      return { exists: true, bytes: 0, fileCount: 0 };
+    }
+    if (inodeKey) seenInodes.add(inodeKey);
+    return { exists: true, bytes: rootStat.size, fileCount: 1 };
+  }
+  if (!rootStat.isDirectory()) {
+    return { exists: false, bytes: 0, fileCount: 0 };
+  }
+
+  const excluded = new Set(excludedSubdirs.filter(Boolean).map((p) => path.resolve(p)));
+  let bytes = 0;
+  let fileCount = 0;
   const stack = [root];
+
   while (stack.length > 0) {
     const current = stack.pop();
-    let entries;
+    if (excluded.has(current)) continue;
+    let dir;
     try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
+      dir = await fsp.opendir(current);
     } catch {
       continue;
     }
-    for (const entry of entries) {
+    for await (const entry of dir) {
+      counter.ops += 1;
+      if (counter.ops % SCAN_YIELD_EVERY === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
       if (entry.isSymbolicLink()) continue;
       const fullPath = path.join(current, entry.name);
+      if (excluded.has(fullPath)) continue;
       if (entry.isDirectory()) {
         stack.push(fullPath);
         continue;
       }
       if (!entry.isFile()) continue;
-      let stat;
       try {
-        stat = fs.statSync(fullPath);
+        const st = await fsp.lstat(fullPath);
+        if (st.isSymbolicLink() || !st.isFile()) continue;
+        const inodeKey = st.dev && st.ino ? `${st.dev}:${st.ino}` : null;
+        if (inodeKey) {
+          if (seenInodes.has(inodeKey)) continue;
+          seenInodes.add(inodeKey);
+        }
+        bytes += st.size;
+        fileCount += 1;
+      } catch {}
+    }
+  }
+  return { exists: true, bytes, fileCount };
+}
+
+async function scanSafeFileCategoryAsync(categoryId, rootsInput, { cutoffMs = Infinity, seenInodes = new Set(), counter = { ops: 0 } } = {}) {
+  const rootList = (Array.isArray(rootsInput) ? rootsInput : [rootsInput])
+    .filter((item) => typeof item === "string" && item.trim())
+    .map((item, idx) => ({ index: idx, path: path.resolve(item.trim()) }));
+
+  const uniqueRoots = [];
+  const seenRootSet = new Set();
+  for (const item of rootList) {
+    if (seenRootSet.has(item.path)) continue;
+    seenRootSet.add(item.path);
+    uniqueRoots.push(item);
+  }
+
+  const files = [];
+  let reclaimableBytes = 0;
+  let totalBytes = 0;
+  const multiRoot = uniqueRoots.length > 1;
+
+  for (let rIdx = 0; rIdx < uniqueRoots.length; rIdx += 1) {
+    const root = uniqueRoots[rIdx].path;
+    if (!fs.existsSync(root)) continue;
+    const stack = [root];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      let dir;
+      try {
+        dir = await fsp.opendir(current);
       } catch {
         continue;
       }
-      totalBytes += stat.size;
-      const lower = entry.name.toLowerCase();
-      if (lower.endsWith(".lock") || lower === "host-failure.json") continue;
-      if (stat.mtimeMs > cutoffMs) continue;
-      const rel = path.relative(root, fullPath).split(path.sep).join("/");
-      if (!rel || rel.startsWith("..")) continue;
-      reclaimableBytes += stat.size;
-      if (files.length < MAX_RECLAIM_FILES_PER_CATEGORY) {
-        files.push({
-          id: `${categoryId}:${rel}`,
-          name: rel,
-          bytes: stat.size
-        });
+      for await (const entry of dir) {
+        counter.ops += 1;
+        if (counter.ops % SCAN_YIELD_EVERY === 0) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        if (entry.isSymbolicLink()) continue;
+        const fullPath = path.join(current, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(fullPath);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        let st;
+        try {
+          st = await fsp.lstat(fullPath);
+        } catch {
+          continue;
+        }
+        if (st.isSymbolicLink() || !st.isFile()) continue;
+        const inodeKey = st.dev && st.ino ? `${st.dev}:${st.ino}` : null;
+        if (inodeKey) {
+          if (seenInodes.has(inodeKey)) continue;
+          seenInodes.add(inodeKey);
+        }
+        totalBytes += st.size;
+        const lower = entry.name.toLowerCase();
+        if (
+          lower.endsWith(".lock")
+          || lower.endsWith(".tmp")
+          || lower.endsWith(".part")
+          || lower === "host-failure.json"
+        ) {
+          continue;
+        }
+        if (st.mtimeMs > cutoffMs) continue;
+        const rel = path.relative(root, fullPath).split(path.sep).join("/");
+        if (!rel || rel.startsWith("..")) continue;
+        reclaimableBytes += st.size;
+        if (files.length < MAX_RECLAIM_FILES_PER_CATEGORY) {
+          const itemKey = multiRoot ? `${rIdx}/${rel}` : rel;
+          files.push({
+            id: `${categoryId}:${itemKey}`,
+            name: rel,
+            bytes: st.size
+          });
+        }
       }
     }
   }
+
   files.sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
   return { id: categoryId, reclaimableBytes, files, totalBytes };
 }
 
-function measureProtectedRoot(id, dirPath, excludedSubdirs = []) {
-  if (typeof dirPath !== "string" || !dirPath.trim()) return null;
-  const root = path.resolve(dirPath);
-  if (!fs.existsSync(root)) return null;
-  const excluded = new Set(excludedSubdirs.filter(Boolean).map((p) => path.resolve(p)));
-  let bytes = 0;
-  let scanned = 0;
-  let truncated = false;
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (excluded.has(current)) continue;
-    let entries;
-    try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
-      scanned += 1;
-      if (scanned > MAX_PROTECTED_SCAN_ENTRIES) {
-        truncated = true;
-        return { id, bytes, truncated };
+async function scanOldEngineVersionsAsync(runtimeRoot, { seenInodes = new Set(), counter = { ops: 0 } } = {}) {
+  const categoryId = "engine_old_versions";
+  if (!runtimeRoot || !fs.existsSync(runtimeRoot)) {
+    return {
+      id: categoryId,
+      reclaimableBytes: 0,
+      totalBytes: 0,
+      files: [],
+      activeEngines: { codex: null, agy: null }
+    };
+  }
+
+  const leased = readLiveLeasedEngineVersions(runtimeRoot);
+  const files = [];
+  let reclaimableBytes = 0;
+  const activeEngines = { codex: null, agy: null };
+
+  for (const engineId of ["codex", "agy"]) {
+    const engineRoot = path.join(runtimeRoot, "engines", engineId);
+    const versionsDir = path.join(engineRoot, "versions");
+    const currentVer = readSymlinkVersionSegment(path.join(engineRoot, "current"));
+    const previousVer = readSymlinkVersionSegment(path.join(engineRoot, "previous"));
+
+    if (currentVer) {
+      const currentDir = path.join(versionsDir, currentVer);
+      const measuredCurrent = await measureDirectoryAsync(currentDir, { seenInodes, counter });
+      if (measuredCurrent.exists) {
+        activeEngines[engineId] = {
+          version: currentVer,
+          bytes: measuredCurrent.bytes,
+          path: currentDir
+        };
       }
-      const fullPath = path.join(current, entry.name);
-      if (excluded.has(fullPath)) continue;
-      if (entry.isDirectory()) {
-        stack.push(fullPath);
-      } else if (entry.isFile()) {
-        try {
-          bytes += fs.statSync(fullPath).size;
-        } catch {}
+    }
+
+    if (fs.existsSync(versionsDir)) {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(versionsDir, { withFileTypes: true });
+      } catch {}
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+        const ver = entry.name;
+        if (ver === currentVer || leased[engineId].has(ver)) continue;
+        const slotDir = path.join(versionsDir, ver);
+        const measured = await measureDirectoryAsync(slotDir, { seenInodes, counter });
+        if (!measured.exists || measured.bytes <= 0) continue;
+        reclaimableBytes += measured.bytes;
+        const rel = `engines/${engineId}/versions/${ver}`;
+        const labelPrefix = engineId === "codex" ? "Codex CLI" : "Antigravity CLI";
+        const suffix = ver === previousVer ? " (rollback slot)" : "";
+        files.push({
+          id: `${categoryId}:${rel}`,
+          name: `${labelPrefix} ${ver}${suffix}`,
+          bytes: measured.bytes,
+          kind: "directory"
+        });
       }
     }
   }
-  return { id, bytes, truncated };
+
+  // Legacy Codex generations (runtime/generations/codex-*) not backing current/bin/codex
+  let activeCodexReal = null;
+  try {
+    const compatCodex = path.join(runtimeRoot, "current", "bin", process.platform === "win32" ? "codex.exe" : "codex");
+    if (fs.existsSync(compatCodex)) {
+      activeCodexReal = fs.realpathSync(compatCodex);
+    }
+  } catch {}
+
+  const legacyGenRoot = path.join(runtimeRoot, "generations");
+  if (fs.existsSync(legacyGenRoot)) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(legacyGenRoot, { withFileTypes: true });
+    } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !entry.name.startsWith("codex-")) continue;
+      const fullGen = path.join(legacyGenRoot, entry.name);
+      let realGen = fullGen;
+      try {
+        realGen = fs.realpathSync(fullGen);
+      } catch {}
+      if (activeCodexReal && (activeCodexReal === realGen || activeCodexReal.startsWith(`${realGen}${path.sep}`))) {
+        if (!activeEngines.codex) {
+          const measuredActiveLegacy = await measureDirectoryAsync(fullGen, { seenInodes, counter });
+          activeEngines.codex = { version: "legacy", bytes: measuredActiveLegacy.bytes, path: fullGen };
+        }
+        continue;
+      }
+      const measured = await measureDirectoryAsync(fullGen, { seenInodes, counter });
+      if (!measured.exists || measured.bytes <= 0) continue;
+      reclaimableBytes += measured.bytes;
+      files.push({
+        id: `${categoryId}:generations/${entry.name}`,
+        name: `Codex legacy generation (${entry.name.slice(0, 14)})`,
+        bytes: measured.bytes,
+        kind: "directory"
+      });
+    }
+  }
+
+  // Orphan staging directories older than 10 minutes
+  const stagingRoot = path.join(runtimeRoot, "staging");
+  const stagingCutoff = Date.now() - STAGING_ORPHAN_WINDOW_MS;
+  if (fs.existsSync(stagingRoot)) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(stagingRoot, { withFileTypes: true });
+    } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const fullStage = path.join(stagingRoot, entry.name);
+      let st;
+      try {
+        st = fs.lstatSync(fullStage);
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink() || st.mtimeMs > stagingCutoff) continue;
+      const measured = await measureDirectoryAsync(fullStage, { seenInodes, counter });
+      if (!measured.exists || measured.bytes <= 0) continue;
+      reclaimableBytes += measured.bytes;
+      files.push({
+        id: `${categoryId}:staging/${entry.name}`,
+        name: `Staging temp (${entry.name})`,
+        bytes: measured.bytes,
+        kind: "directory"
+      });
+    }
+  }
+
+  files.sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
+  return {
+    id: categoryId,
+    reclaimableBytes,
+    totalBytes: reclaimableBytes,
+    files,
+    activeEngines
+  };
 }
 
 function isSafeRelativePath(rel) {
@@ -350,6 +630,7 @@ function resolveInsideRoot(rootDir, rel) {
 
 export function createWorkbenchServicesAdapter({ client, env = process.env, defaultCwd } = {}) {
   const historyFile = () => resolveWorkbenchStateFile(env);
+  let inventoryCache = null;
 
   function readHistoryStore() {
     const data = readJsonSafe(historyFile(), { runs: [] });
@@ -410,7 +691,6 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
         .filter((t) => t?.status === "active" || t?.status === "awaiting_human")
         .map((t) => t.task_id)
     );
-    const nowMs = Date.now();
     const items = [];
 
     for (const row of schedules) {
@@ -548,41 +828,229 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
     return { status: "available", items };
   }
 
-  function readInventory() {
+  function resolvePackageCacheRoots() {
+    const stateDir = resolveDefaultOplStateDir(env);
+    const oplHome = resolveOplHomeDir(env);
+    const candidates = [
+      path.join(stateDir, "cache"),
+      path.join(oplHome, "cache")
+    ];
+    const unique = [];
+    const seen = new Set();
+    for (const dir of candidates) {
+      const resolved = path.resolve(dir);
+      if (seen.has(resolved)) continue;
+      seen.add(resolved);
+      unique.push(resolved);
+    }
+    return unique;
+  }
+
+  async function readInventory(input = {}) {
+    const nowMs = Date.now();
+    if (!input?.refresh && inventoryCache && nowMs - inventoryCache.atMs < 8_000) {
+      return inventoryCache.payload;
+    }
+
+    const seenInodes = new Set();
+    const counter = { ops: 0 };
     const codexHome = resolveCodexHome(env);
     const codexLogsDir = path.join(codexHome, "log");
-    const appLogsDir = env.OPL_STUDIO_LOG_ROOT || "";
+    const stateDir = resolveDefaultOplStateDir(env);
+    const stateLogsDir = path.join(stateDir, "logs");
+    const appLogsRoots = [env.OPL_STUDIO_LOG_ROOT || "", stateLogsDir].filter(Boolean);
     const appCacheDir = env.OPL_STUDIO_CACHE_ROOT || "";
-    const cutoffMs = Date.now() - RETENTION_MS;
+    const packageCacheRoots = resolvePackageCacheRoots();
+    const runtimeRoot = resolveDefaultRuntimeRoot(env);
+    const oplHome = resolveOplHomeDir(env);
+
+    const logCutoffMs = nowMs - LOG_ACTIVE_WINDOW_MS;
+    const cacheCutoffMs = nowMs - CACHE_ACTIVE_WINDOW_MS;
+
+    const oldEnginesScan = await scanOldEngineVersionsAsync(runtimeRoot, { seenInodes, counter });
+    const packageCacheScan = await scanSafeFileCategoryAsync("package_cache", packageCacheRoots, {
+      cutoffMs: Infinity,
+      seenInodes,
+      counter
+    });
+    const appCacheScan = await scanSafeFileCategoryAsync("app_cache", appCacheDir, {
+      cutoffMs: cacheCutoffMs,
+      seenInodes,
+      counter
+    });
+    const codexLogsScan = await scanSafeFileCategoryAsync("codex_logs", codexLogsDir, {
+      cutoffMs: logCutoffMs,
+      seenInodes,
+      counter
+    });
+    const appLogsScan = await scanSafeFileCategoryAsync("app_logs", appLogsRoots, {
+      cutoffMs: logCutoffMs,
+      seenInodes,
+      counter
+    });
 
     const scanned = [
-      scanSafeCategory("codex_logs", codexLogsDir, cutoffMs),
-      scanSafeCategory("app_logs", appLogsDir, cutoffMs),
-      scanSafeCategory("app_cache", appCacheDir, cutoffMs)
+      oldEnginesScan,
+      packageCacheScan,
+      appCacheScan,
+      codexLogsScan,
+      appLogsScan
     ];
 
     const categories = scanned
       .filter((cat) => cat.files.length > 0 || cat.totalBytes > 0)
-      .map(({ id, reclaimableBytes, files }) => ({ id, reclaimableBytes, files }));
+      .map(({ id, reclaimableBytes, totalBytes, files }) => ({
+        id,
+        reclaimableBytes,
+        totalBytes,
+        files
+      }));
 
-    const protectedCategories = [
-      measureProtectedRoot("codex_home", codexHome, [codexLogsDir]),
-      measureProtectedRoot("app_data", env.OPL_STUDIO_DATA_ROOT || "", [appCacheDir]),
-      measureProtectedRoot("runtime_substrate", env.OPL_FULL_RUNTIME_HOME || env.OPL_STATE_DIR || "")
-    ].filter(Boolean);
+    // Measure protected core categories with zero truncation & shared hardlink deduplication
+    const agentDirs = [
+      path.join(stateDir, "packages"),
+      path.join(oplHome, "packages"),
+      path.join(oplHome, "carriers", "codex-marketplace")
+    ];
+    let installedAgentsBytes = 0;
+    let hasAgentsDir = false;
+    for (const d of agentDirs) {
+      const m = await measureDirectoryAsync(d, { seenInodes, counter });
+      if (m.exists) {
+        hasAgentsDir = true;
+        installedAgentsBytes += m.bytes;
+      }
+    }
+
+    const codexHomeMeasured = await measureDirectoryAsync(codexHome, {
+      excludedSubdirs: [codexLogsDir],
+      seenInodes,
+      counter
+    });
+
+    const appDataRoots = [...new Set([
+      env.OPL_STUDIO_DATA_ROOT ? path.resolve(env.OPL_STUDIO_DATA_ROOT) : "",
+      path.resolve(stateDir)
+    ].filter(Boolean))];
+    let appDataBytes = 0;
+    let hasAppData = false;
+    for (const d of appDataRoots) {
+      const m = await measureDirectoryAsync(d, {
+        excludedSubdirs: [
+          appCacheDir,
+          stateLogsDir,
+          ...packageCacheRoots,
+          ...agentDirs
+        ],
+        seenInodes,
+        counter
+      });
+      if (m.exists) {
+        hasAppData = true;
+        appDataBytes += m.bytes;
+      }
+    }
+
+    const runtimeSubstrateRoots = [...new Set([
+      runtimeRoot,
+      env.OPL_FULL_RUNTIME_HOME ? path.resolve(env.OPL_FULL_RUNTIME_HOME) : ""
+    ].filter(Boolean))];
+    let runtimeSubstrateBytes = 0;
+    let hasRuntimeSubstrate = false;
+    for (const d of runtimeSubstrateRoots) {
+      const m = await measureDirectoryAsync(d, {
+        excludedSubdirs: [
+          path.join(runtimeRoot, "engines"),
+          path.join(runtimeRoot, "generations"),
+          path.join(runtimeRoot, "staging")
+        ],
+        seenInodes,
+        counter
+      });
+      if (m.exists) {
+        hasRuntimeSubstrate = true;
+        runtimeSubstrateBytes += m.bytes;
+      }
+    }
+
+    const protectedCategories = [];
+    if (oldEnginesScan.activeEngines.codex) {
+      protectedCategories.push({
+        id: "active_engine_codex",
+        bytes: oldEnginesScan.activeEngines.codex.bytes,
+        version: oldEnginesScan.activeEngines.codex.version,
+        truncated: false
+      });
+    }
+    if (oldEnginesScan.activeEngines.agy) {
+      protectedCategories.push({
+        id: "active_engine_agy",
+        bytes: oldEnginesScan.activeEngines.agy.bytes,
+        version: oldEnginesScan.activeEngines.agy.version,
+        truncated: false
+      });
+    }
+    if (hasAgentsDir) {
+      protectedCategories.push({
+        id: "installed_agents",
+        bytes: installedAgentsBytes,
+        truncated: false
+      });
+    }
+    if (codexHomeMeasured.exists) {
+      protectedCategories.push({
+        id: "codex_home",
+        bytes: codexHomeMeasured.bytes,
+        truncated: false
+      });
+    }
+    if (hasAppData) {
+      protectedCategories.push({
+        id: "app_data",
+        bytes: appDataBytes,
+        truncated: false
+      });
+    }
+    if (hasRuntimeSubstrate && runtimeSubstrateBytes > 0) {
+      protectedCategories.push({
+        id: "runtime_substrate",
+        bytes: runtimeSubstrateBytes,
+        truncated: false
+      });
+    }
 
     const reclaimableBytes = scanned.reduce((sum, cat) => sum + cat.reclaimableBytes, 0);
+    const activeNonReclaimableLogCacheBytes = scanned.reduce(
+      (sum, cat) => sum + Math.max(0, cat.totalBytes - cat.reclaimableBytes),
+      0
+    );
     const protectedBytes = protectedCategories.reduce((sum, cat) => sum + (cat.bytes ?? 0), 0);
-    const totalBytes = scanned.reduce((sum, cat) => sum + cat.totalBytes, 0) + protectedBytes;
+    const totalBytes = reclaimableBytes + activeNonReclaimableLogCacheBytes + protectedBytes;
 
-    return {
+    const activeEnginesTotal =
+      (oldEnginesScan.activeEngines.codex?.bytes ?? 0)
+      + (oldEnginesScan.activeEngines.agy?.bytes ?? 0)
+      + runtimeSubstrateBytes;
+
+    const segments = [
+      { id: "engines_runtime", bytes: activeEnginesTotal },
+      { id: "installed_agents", bytes: installedAgentsBytes },
+      { id: "conversations_memory", bytes: codexHomeMeasured.bytes },
+      { id: "app_data", bytes: appDataBytes + activeNonReclaimableLogCacheBytes },
+      { id: "reclaimable", bytes: reclaimableBytes }
+    ];
+
+    const payload = {
       schema: "opl_local_data_lifecycle_inventory.v1",
       observed_at: new Date().toISOString(),
       total_bytes: totalBytes,
       reclaimable_bytes: reclaimableBytes,
+      segments,
       categories,
       protectedCategories
     };
+    inventoryCache = { atMs: Date.now(), payload };
+    return payload;
   }
 
   function listMemories() {
@@ -684,6 +1152,21 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
     return rows.find((item) => item?.schedule_id === scheduleId) ?? null;
   }
 
+  function pruneEmptyParents(filePath, stopRoot) {
+    const realStop = path.resolve(stopRoot);
+    let cursor = path.dirname(path.resolve(filePath));
+    while (cursor.startsWith(`${realStop}${path.sep}`) && cursor !== realStop) {
+      try {
+        const entries = fs.readdirSync(cursor);
+        if (entries.length > 0) break;
+        fs.rmdirSync(cursor);
+        cursor = path.dirname(cursor);
+      } catch {
+        break;
+      }
+    }
+  }
+
   return {
     async read(ref, input = {}) {
       const op = String(ref ?? "").replace(/^workbench#/, "");
@@ -693,7 +1176,7 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
         case "history":
           return readHistory(input);
         case "inventory":
-          return readInventory();
+          return readInventory(input);
         case "memory":
           return listMemories();
         case "memory_read":
@@ -895,35 +1378,154 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
       }
 
       if (op === "cleanup") {
+        inventoryCache = null;
         const ids = Array.isArray(input.ids) ? input.ids.filter((v) => typeof v === "string") : [];
-        const roots = {
-          codex_logs: path.join(resolveCodexHome(env), "log"),
-          app_logs: env.OPL_STUDIO_LOG_ROOT || "",
-          app_cache: env.OPL_STUDIO_CACHE_ROOT || ""
+        const stateDir = resolveDefaultOplStateDir(env);
+        const runtimeRoot = resolveDefaultRuntimeRoot(env);
+        const packageCacheRoots = resolvePackageCacheRoots();
+        const appLogsRoots = [env.OPL_STUDIO_LOG_ROOT || "", path.join(stateDir, "logs")].filter(Boolean);
+        const singleFileRoots = {
+          codex_logs: [path.join(resolveCodexHome(env), "log")],
+          app_logs: appLogsRoots,
+          app_cache: [env.OPL_STUDIO_CACHE_ROOT || ""].filter(Boolean),
+          package_cache: packageCacheRoots
         };
-        const cutoffMs = Date.now() - RETENTION_MS;
+        const cutoffs = {
+          codex_logs: Date.now() - LOG_ACTIVE_WINDOW_MS,
+          app_logs: Date.now() - LOG_ACTIVE_WINDOW_MS,
+          app_cache: Date.now() - CACHE_ACTIVE_WINDOW_MS,
+          package_cache: Infinity
+        };
+        const leasedVersions = readLiveLeasedEngineVersions(runtimeRoot);
+        let activeCodexReal = null;
+        try {
+          const compatCodex = path.join(runtimeRoot, "current", "bin", process.platform === "win32" ? "codex.exe" : "codex");
+          if (fs.existsSync(compatCodex)) activeCodexReal = fs.realpathSync(compatCodex);
+        } catch {}
+
         let deletedCount = 0;
         let freedBytes = 0;
+        const removed = [];
+
         for (const rawId of ids) {
           const sep = rawId.indexOf(":");
           if (sep <= 0) continue;
           const category = rawId.slice(0, sep);
-          const rel = rawId.slice(sep + 1);
-          const rootDir = roots[category];
+          const relSpec = rawId.slice(sep + 1);
+
+          if (category === "engine_old_versions") {
+            const target = resolveInsideRoot(runtimeRoot, relSpec);
+            if (!target || !fs.existsSync(target)) continue;
+            const normalizedRel = relSpec.replaceAll("\\", "/");
+            let allowed = false;
+
+            const slotMatch = /^engines\/(codex|agy)\/versions\/([^/]+)$/.exec(normalizedRel);
+            if (slotMatch) {
+              const [, engineId, ver] = slotMatch;
+              const engineRoot = path.join(runtimeRoot, "engines", engineId);
+              const currentVer = readSymlinkVersionSegment(path.join(engineRoot, "current"));
+              const previousVer = readSymlinkVersionSegment(path.join(engineRoot, "previous"));
+              if (ver !== currentVer && !leasedVersions[engineId].has(ver)) {
+                allowed = true;
+                if (ver === previousVer) {
+                  try {
+                    fs.rmSync(path.join(engineRoot, "previous"), { force: true });
+                  } catch {}
+                }
+              }
+            } else if (/^generations\/codex-[^/]+$/.test(normalizedRel)) {
+              let realGen = target;
+              try {
+                realGen = fs.realpathSync(target);
+              } catch {}
+              if (!activeCodexReal || (activeCodexReal !== realGen && !activeCodexReal.startsWith(`${realGen}${path.sep}`))) {
+                allowed = true;
+              }
+            } else if (/^staging\/[^/]+$/.test(normalizedRel)) {
+              try {
+                const st = fs.lstatSync(target);
+                if (!st.isSymbolicLink() && st.mtimeMs <= Date.now() - STAGING_ORPHAN_WINDOW_MS) {
+                  allowed = true;
+                }
+              } catch {}
+            }
+
+            if (!allowed) continue;
+            try {
+              const measured = await measureDirectoryAsync(target);
+              await fsp.rm(target, { recursive: true, force: true });
+              deletedCount += 1;
+              freedBytes += measured.bytes;
+              removed.push(rawId);
+            } catch {}
+            continue;
+          }
+
+          const rootList = singleFileRoots[category];
+          if (!rootList?.length) continue;
+          let rootDir = rootList[0];
+          let relPath = relSpec;
+          if (rootList.length > 1) {
+            const idxMatch = /^(\d+)\/(.+)$/.exec(relSpec);
+            if (idxMatch) {
+              const rIdx = Number.parseInt(idxMatch[1], 10);
+              if (rIdx >= 0 && rIdx < rootList.length) {
+                rootDir = rootList[rIdx];
+                relPath = idxMatch[2];
+              } else {
+                continue;
+              }
+            }
+          }
           if (!rootDir) continue;
-          const target = resolveInsideRoot(rootDir, rel);
+          const target = resolveInsideRoot(rootDir, relPath);
           if (!target || !fs.existsSync(target)) continue;
           try {
             const lstat = fs.lstatSync(target);
             if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
             const lower = path.basename(target).toLowerCase();
-            if (lower.endsWith(".lock") || lower === "host-failure.json" || lstat.mtimeMs > cutoffMs) continue;
+            if (
+              lower.endsWith(".lock")
+              || lower.endsWith(".tmp")
+              || lower.endsWith(".part")
+              || lower === "host-failure.json"
+              || lstat.mtimeMs > cutoffs[category]
+            ) {
+              continue;
+            }
             fs.unlinkSync(target);
+            pruneEmptyParents(target, rootDir);
             deletedCount += 1;
             freedBytes += lstat.size;
+            removed.push(rawId);
           } catch {}
         }
-        return { status: "executed", receipt_id: receiptId, result: { deletedCount, freedBytes } };
+
+        const receiptRef = `opl-cleanup-receipt:${receiptId}`;
+        try {
+          const receiptPath = path.join(stateDir, "receipts", "workbench-cleanup", `${receiptId}.json`);
+          writeJsonAtomic(receiptPath, {
+            schema: "opl_workbench_cleanup_receipt.v1",
+            receipt_id: receiptId,
+            receipt_ref: receiptRef,
+            executed_at: new Date().toISOString(),
+            removed_count: deletedCount,
+            freed_bytes: freedBytes,
+            removed
+          });
+        } catch {}
+
+        return {
+          status: "executed",
+          receipt_id: receiptId,
+          result: {
+            status: "executed",
+            receipt_ref: receiptRef,
+            removed,
+            deletedCount,
+            freedBytes
+          }
+        };
       }
 
       if (op === "memory_correct") {

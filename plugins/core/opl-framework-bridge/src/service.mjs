@@ -147,7 +147,8 @@ export function createOplPassthrough(options = {}) {
         const ownerPayload = isCodexInstall ? { ...payload, full_runtime_root: env.OPL_FULL_RUNTIME_HOME || null } : payload;
         // Framework owns the download's idle timeout. A slow download may keep
         // making progress beyond any fixed RPC deadline.
-        const timeoutMs = isCodexInstall && !isDry ? null : undefined;
+        const isEngineDownloadAction = ["codex_install", "agy_install", "agy_import", "engines_check_updates"].includes(actionId);
+        const timeoutMs = isEngineDownloadAction && !isDry ? null : undefined;
         const value = await client.call("app.action.execute", { action_id: actionId, payload: ownerPayload, dry_run: isDry, ...(mode ? { mode } : {}), ...(packageId ? { package_id: packageId } : {}) }, timeoutMs);
         return actionOwnerReceipt(command, value, request);
       } catch (error) {

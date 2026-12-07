@@ -1,5 +1,4 @@
 import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client";
-import { useEffect, useState } from "react";
 import type { WorkbenchSettings } from "../../settingsModel";
 
 import { codexModelPolicy, modelLabel } from "../../modelPolicy";
@@ -9,7 +8,15 @@ import { SettingRow, SettingsGroup, StatusValue } from "../primitives";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
 
-export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged, setPermissionConfirmation, zh, unavailableFixedModel, settings, displayedModelId, modelOptions, renderSettingControl, modelAccessState, projection, navigate, billionContext, onOpenSoftwareCenter, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "onSettingChange" | "setPermissionAcknowledged" | "setPermissionConfirmation" | "zh" | "unavailableFixedModel" | "settings" | "displayedModelId" | "modelOptions" | "renderSettingControl" | "modelAccessState" | "projection" | "navigate" | "billionContext" | "onOpenSoftwareCenter" | "renderSettingsContributions" | "renderSettingsGroupSlot">) {
+export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged, setPermissionConfirmation, zh, unavailableFixedModel, settings, displayedModelId, modelOptions, renderSettingControl, modelAccessState, projection, navigate, billionContext, onOpenSoftwareCenter, onAction, actionBusyKey, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "onSettingChange" | "setPermissionAcknowledged" | "setPermissionConfirmation" | "zh" | "unavailableFixedModel" | "settings" | "displayedModelId" | "modelOptions" | "renderSettingControl" | "modelAccessState" | "projection" | "navigate" | "billionContext" | "onOpenSoftwareCenter" | "renderSettingsContributions" | "renderSettingsGroupSlot"> & Partial<Pick<SettingsPageContext, "onAction" | "actionBusyKey">>) {
+      const engineSourceMode = projection?.codex.engineSourcePreference ?? projection?.localEnvironment.engineSource ?? "managed";
+      const externalCliEnabled = engineSourceMode === "external";
+      const canSetEnginePrefs = Boolean(onAction && projection?.engineActions?.setPreferences);
+      const activeSourceBadge = projection?.codex.source === "runtime"
+        ? (zh ? `当前生效：OPL 受管引擎${projection.codex.version ? ` (${projection.codex.version})` : ""}` : `Active: OPL Managed${projection.codex.version ? ` (${projection.codex.version})` : ""}`)
+        : projection?.codex.source
+          ? (zh ? `当前生效：外部 CLI${projection.codex.binaryPath ? ` (${projection.codex.binaryPath})` : ""}` : `Active: External CLI${projection.codex.binaryPath ? ` (${projection.codex.binaryPath})` : ""}`)
+          : undefined;
 
       return <>
         <p className="settings-inline-note">{zh ? "与输入框中的模型选择同步，作用于之后发送的消息和新任务；不会改变正在执行的消息。" : "Shared with the composer. Applies to subsequent messages and new tasks, without changing a running turn."}</p>
@@ -22,6 +29,34 @@ export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged,
             <summary>{zh ? "高级模型选项" : "Advanced model options"}</summary>
             <SettingRow label={codexModelPolicy.customModelAccess.label[settings.locale]} detail={codexModelPolicy.customModelAccess.description[settings.locale]}>
               <Switch label={codexModelPolicy.customModelAccess.label[settings.locale]} checked={settings.customModelAccessEnabled} onChange={value => onSettingChange("customModelAccessEnabled", value)} />
+            </SettingRow>
+            <SettingRow
+              label={zh ? "使用本机外部 CLI" : "Use external local CLI"}
+              detail={[
+                zh
+                  ? "默认优先使用 OPL 受管并直通上游自动更新的 Codex / AGY 引擎；开启后优先调用本机 PATH 中的外部 CLI。两种模式均 100% 共享复用现有 $CODEX_HOME、~/.gemini 与网关配置。"
+                  : "By default OPL prioritizes its managed, auto-updated Codex / AGY engines. Enable to prefer external CLIs from your system PATH while sharing the exact same $CODEX_HOME, ~/.gemini, and Gateway credentials.",
+                activeSourceBadge
+              ].filter(Boolean).join(" · ")}
+            >
+              <Switch
+                label={zh ? "使用本机外部 CLI" : "Use external local CLI"}
+                checked={externalCliEnabled}
+                disabled={!canSetEnginePrefs || actionBusyKey !== null}
+                onChange={(nextExternal) => {
+                  if (!onAction) return;
+                  onAction({
+                    key: "engine:preferences_source",
+                    actionId: "engine_preferences_set",
+                    label: nextExternal
+                      ? (zh ? "切换为本机外部 CLI 优先" : "Prefer external local CLI")
+                      : (zh ? "切换为 OPL 受管引擎优先" : "Prefer OPL managed engines"),
+                    payload: { engine_source: nextExternal ? "external" : "managed" },
+                    confirmationRequired: false,
+                    dryRunSupported: true
+                  });
+                }}
+              />
             </SettingRow>
             {renderSettingsGroupSlot
               ? renderSettingsGroupSlot("models")

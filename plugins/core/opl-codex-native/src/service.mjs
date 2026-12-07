@@ -1,5 +1,6 @@
 import { sharedAppsMcpArgs } from "./shared-apps-mcp.mjs";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CHANNEL_CALLBACK_SCHEMA, CodexAppServerTransport } from "./app-server-transport.mjs";
@@ -58,16 +59,103 @@ function defaultChannelBindingFile(env) {
     ?? path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "channel-transport-bindings.json");
 }
 
-function codexLaunchEnvironment(env) {
-  if (env.OPL_CODEX_BIN || env.CODEX_APP_SERVER_COMMAND) return env;
+function resolveDefaultStateDir(home, env, explicitStateDir) {
+  if (typeof explicitStateDir === "string" && explicitStateDir.trim()) {
+    return path.resolve(explicitStateDir.trim());
+  }
+  if (env.OPL_STATE_DIR?.trim()) {
+    return path.resolve(env.OPL_STATE_DIR.trim());
+  }
+  if (env.OPL_DATA_DIR?.trim()) {
+    return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
+  }
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "OPL", "state");
+  }
+  if (process.platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return path.join(localAppData, "OPL", "state");
+  }
+  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return path.join(xdgState, "opl");
+}
+
+function readCodexEngineSourcePreference(env, stateDir) {
+  const envOverride = env.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
+  if (envOverride === "external" || envOverride === "managed") return envOverride;
   const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
-  const runtimeRoot = env.OPL_RUNTIME_ROOT?.trim() || path.join(home, "Library", "Application Support", "OPL", "runtime");
-  const managedBin = path.resolve(runtimeRoot, "current", "bin");
+  const prefFile = path.join(resolveDefaultStateDir(home, env, stateDir), "engine-preferences.json");
+  try {
+    const st = fs.lstatSync(prefFile);
+    if (!st.isSymbolicLink() && st.isFile()) {
+      const parsed = JSON.parse(fs.readFileSync(prefFile, "utf8"));
+      if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
+        return parsed.engine_source;
+      }
+    }
+  } catch {
+    // Default to Managed-First when preferences file does not exist yet.
+  }
+  return "managed";
+}
+
+function isSameDir(dirA, dirB) {
+  const normA = path.resolve(dirA);
+  const normB = path.resolve(dirB);
+  return process.platform === "win32"
+    ? normA.toLowerCase() === normB.toLowerCase()
+    : normA === normB;
+}
+
+function isDesktopAutoPinnedCodex(env) {
+  return env?.OPL_CODEX_RUNTIME_SOURCE === "opl_managed_current"
+    || env?.OPL_CODEX_RUNTIME_SOURCE === "opl_desktop_discovered";
+}
+
+function collectManagedRuntimeBins(home, env) {
+  const bins = [];
+  if (env.OPL_RUNTIME_ROOT?.trim()) {
+    bins.push(path.resolve(env.OPL_RUNTIME_ROOT.trim(), "current", "bin"));
+  }
+  if (process.platform === "darwin") {
+    bins.push(
+      path.resolve(home, "Library", "Application Support", "OPL", "runtime", "current", "bin"),
+      path.resolve(home, "Library", "Application Support", "opl-studio", "runtime", "current", "bin")
+    );
+  } else if (process.platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    bins.push(path.resolve(localAppData, "OPL", "runtime", "current", "bin"));
+  } else {
+    const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+    bins.push(path.resolve(xdgState, "opl", "runtime", "current", "bin"));
+  }
+  const unique = [];
+  for (const b of bins) {
+    if (!unique.some((u) => isSameDir(u, b))) unique.push(b);
+  }
+  return unique;
+}
+
+export function codexLaunchEnvironment(env, stateDir) {
+  if ((env.OPL_CODEX_BIN && !isDesktopAutoPinnedCodex(env)) || env.CODEX_APP_SERVER_COMMAND) return env;
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  const managedBins = collectManagedRuntimeBins(home, env);
   const pathKey = process.platform === "win32" ? Object.keys(env).find(key => key.toUpperCase() === "PATH") ?? "PATH" : "PATH";
   const searchPath = env[pathKey] ?? (process.platform === "win32" ? process.env.PATH ?? "" : "/usr/bin:/bin");
-  if (searchPath.split(path.delimiter).includes(managedBin)) return env;
-  // Keep external commands first. A later first-run install creates this directory while the Host stays open.
-  return { ...env, [pathKey]: searchPath + path.delimiter + managedBin };
+  const externalParts = searchPath
+    .split(path.delimiter)
+    .map((p) => p.trim())
+    .filter((p) => Boolean(p) && !managedBins.some((mb) => isSameDir(p, mb)));
+  const mode = readCodexEngineSourcePreference(env, stateDir);
+  // Managed-First puts OPL managed current/bin ahead of external PATH; external mode keeps external PATH first.
+  const orderedParts = mode === "external"
+    ? [...externalParts, ...managedBins]
+    : [...managedBins, ...externalParts];
+  const nextEnv = { ...env, [pathKey]: orderedParts.join(path.delimiter) };
+  if (isDesktopAutoPinnedCodex(env)) {
+    delete nextEnv.OPL_CODEX_BIN;
+  }
+  return nextEnv;
 }
 
 export class OplCodexNative extends EventEmitter {
@@ -93,7 +181,9 @@ export class OplCodexNative extends EventEmitter {
       filePath: channelBindingFile ?? defaultChannelBindingFile(env)
     });
     const connection = dshToolMcp?.codexConnection?.();
-    const launchEnv = codexLaunchEnvironment(env);
+    this.baseSourceEnv = env;
+    this.hostStateDir = stateDir;
+    const launchEnv = codexLaunchEnvironment(env, stateDir);
     const childEnv = connection
       ? { ...launchEnv, [connection.bearerTokenEnvVar]: connection.bearerToken }
       : launchEnv;
@@ -120,17 +210,24 @@ export class OplCodexNative extends EventEmitter {
     this.computerUseTransportLaunch = null;
     this.transportStarting = false;
     this.computerUseWriteChain = Promise.resolve();
+    const effectiveCommand = (!isDesktopAutoPinnedCodex(env) ? env.OPL_CODEX_BIN : undefined)
+      ?? env.CODEX_APP_SERVER_COMMAND
+      ?? "codex";
     this.transport = transport ?? new CodexAppServerTransport({
+      command: effectiveCommand,
       cwd: workspaceRoot,
-      unboundCwd: () => ensureManagedUnboundWorkspace(stateDir, launchEnv),
+      unboundCwd: () => ensureManagedUnboundWorkspace(stateDir, codexLaunchEnvironment(this.baseSourceEnv, this.hostStateDir)),
       env: childEnv,
       args: this.#buildCodexArgs(),
       // Explicit app-server arguments can select a non-Codex protocol fixture
       // or a caller-managed configuration.
-      extraLaunchArgs: !env.CODEX_APP_SERVER_ARGS ? () => sharedAppsMcpArgs({
-        command: env.OPL_CODEX_BIN ?? env.CODEX_APP_SERVER_COMMAND ?? "codex",
-        cwd: workspaceRoot, env: launchEnv, stateDir
-      }) : undefined,
+      extraLaunchArgs: !env.CODEX_APP_SERVER_ARGS ? () => {
+        const refreshedEnv = codexLaunchEnvironment(this.baseSourceEnv, this.hostStateDir);
+        return sharedAppsMcpArgs({
+          command: effectiveCommand,
+          cwd: workspaceRoot, env: refreshedEnv, stateDir
+        });
+      } : undefined,
       prepareLaunch: () => this.#prepareTransportLaunch(),
       channelBindingStore,
       ...(canonicalThreadHost ? { host: canonicalThreadHost } : {})
@@ -278,6 +375,25 @@ export class OplCodexNative extends EventEmitter {
     });
   }
 
+  #refreshTransportLaunchEnvironment() {
+    if (this.hasExplicitTransport) return;
+    const refreshedLaunchEnv = codexLaunchEnvironment(this.baseSourceEnv, this.hostStateDir);
+    const refreshedChildEnv = this.dshToolMcpConnection
+      ? { ...refreshedLaunchEnv, [this.dshToolMcpConnection.bearerTokenEnvVar]: this.dshToolMcpConnection.bearerToken }
+      : refreshedLaunchEnv;
+    if (this.contextLaunch) {
+      this.contextLaunch.env = refreshedChildEnv;
+      this.transport.env = {
+        ...refreshedChildEnv,
+        BILI_CLIENT_BIN: this.contextLaunch.command,
+        ACP_AUTO_UPDATE: "0",
+        BILI_ADVISORY_CHECK: "0"
+      };
+    } else {
+      this.transport.env = refreshedChildEnv;
+    }
+  }
+
   #applyCodexArgs() {
     if (this.hasExplicitTransport) return;
     if (this.contextLaunch) {
@@ -287,6 +403,7 @@ export class OplCodexNative extends EventEmitter {
       });
       this.contextLaunch = null;
     }
+    this.#refreshTransportLaunchEnvironment();
     this.transport.args = this.#buildCodexArgs();
   }
 
@@ -299,6 +416,7 @@ export class OplCodexNative extends EventEmitter {
   }
 
   #prepareTransportLaunch() {
+    this.#refreshTransportLaunchEnvironment();
     if (this.configuredComputerUseRevision !== this.computerUseConfigRevision) {
       const useContextLauncher = this.contextLaunch !== null;
       this.#applyCodexArgs();
@@ -327,6 +445,8 @@ export class OplCodexNative extends EventEmitter {
   async #startTransport() {
     if (this.configuredComputerUseRevision !== this.computerUseConfigRevision) {
       this.#applyCodexArgs();
+    } else {
+      this.#refreshTransportLaunchEnvironment();
     }
     this.#prepareContextLauncher();
     const launch = this.#configuredComputerUseLaunch();

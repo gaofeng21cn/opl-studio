@@ -21,6 +21,7 @@ import {
 
 export type WorkbenchSettingsProjectionInput = {
   coreCodex: Record<string, unknown> | null;
+  coreAgy?: Record<string, unknown> | null;
   settingsControlCenter: Record<string, unknown> | null;
   codexPersonalization: Record<string, unknown> | null;
   connections?: unknown;
@@ -191,11 +192,22 @@ function deriveCodexProjection(
         ? "unavailable"
         : undefined);
   const binaryPath = firstString(coreCodex, ["binary_path", "runtime_binary_path", "managed_binary_path"]);
+  const managedBinaryPath = firstString(coreCodex, ["managed_binary_path"]);
+  const managedVersion = firstString(coreCodex, ["managed_version"]);
+  const source = firstString(coreCodex, ["source"]);
+  const rawPref = firstString(coreCodex, ["engine_source_preference"]);
+  const engineSourcePreference = rawPref === "external" || rawPref === "managed" ? rawPref : undefined;
+  const autoUpdateEngines = asOptionalBoolean(coreCodex?.auto_update_engines) ?? undefined;
   return {
     installed,
     ...(version ? { version } : {}),
+    ...(managedVersion ? { managedVersion } : {}),
     ...(versionStatus ? { versionStatus } : {}),
     ...(binaryPath ? { binaryPath } : {}),
+    ...(managedBinaryPath ? { managedBinaryPath } : {}),
+    ...(source ? { source } : {}),
+    ...(engineSourcePreference ? { engineSourcePreference } : {}),
+    ...(autoUpdateEngines !== undefined ? { autoUpdateEngines } : {}),
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(providerName ? { providerName } : {}),
@@ -232,7 +244,9 @@ function deriveLocalEnvironment(
     ...(asString(localEnvironment?.state_dir) ? { stateDir: asString(localEnvironment?.state_dir) as string } : {}),
     ...(runtimeSourcesRoot ? { runtimeSourcesRoot } : {}),
     ...(asString(localEnvironment?.logs_dir) ? { logsDir: asString(localEnvironment?.logs_dir) as string } : {}),
-    ...(asString(localEnvironment?.release_channel) ? { releaseChannel: asString(localEnvironment?.release_channel) as string } : {})
+    ...(asString(localEnvironment?.release_channel) ? { releaseChannel: asString(localEnvironment?.release_channel) as string } : {}),
+    ...(localEnvironment?.engine_source === "external" || localEnvironment?.engine_source === "managed" ? { engineSource: localEnvironment.engine_source } : {}),
+    ...(typeof localEnvironment?.auto_update_engines === "boolean" ? { autoUpdateEngines: localEnvironment.auto_update_engines } : {})
   };
 }
 
@@ -540,8 +554,31 @@ function deriveStorage(
   };
 }
 
+function deriveAgyProjection(coreAgy: Record<string, unknown> | null | undefined): WorkbenchSettingsProjection["agy"] {
+  if (!coreAgy) return undefined;
+  const executableStatus = asString(coreAgy.executable_status);
+  const startupReady = asOptionalBoolean(coreAgy.startup_ready);
+  const installed = executableStatus === "executable" ? true : executableStatus === "unavailable" ? false : startupReady;
+  const version = firstString(coreAgy, ["parsed_version", "selected_version", "installed_version"]);
+  const managedVersion = firstString(coreAgy, ["managed_version"]);
+  const binaryPath = firstString(coreAgy, ["runtime_binary_path", "managed_binary_path"]);
+  const managedBinaryPath = firstString(coreAgy, ["managed_binary_path"]);
+  const source = firstString(coreAgy, ["source"]);
+  const modelAccessReady = asOptionalBoolean(coreAgy.model_access_ready) ?? undefined;
+  return {
+    installed,
+    ...(version ? { version } : {}),
+    ...(managedVersion ? { managedVersion } : {}),
+    ...(binaryPath ? { binaryPath } : {}),
+    ...(managedBinaryPath ? { managedBinaryPath } : {}),
+    ...(source ? { source } : {}),
+    ...(modelAccessReady !== undefined ? { modelAccessReady } : {})
+  };
+}
+
 export function deriveWorkbenchSettingsProjection({
   coreCodex,
+  coreAgy,
   settingsControlCenter,
   codexPersonalization,
   connections,
@@ -558,6 +595,11 @@ export function deriveWorkbenchSettingsProjection({
         sourceRef: "app_state.settings_control_center.app_settings_read_model",
         gatewayConnectionMode: gateway.gatewayConnectionMode,
         codex: deriveCodexProjection(coreCodex, codexModelPolicy),
+        ...(coreAgy ? { agy: deriveAgyProjection(coreAgy) } : {}),
+        engineActions: {
+          ...(projectedMaintenanceAction(actionRecords, "engine_preferences_set") ? { setPreferences: projectedMaintenanceAction(actionRecords, "engine_preferences_set") } : {}),
+          ...(projectedMaintenanceAction(actionRecords, "engines_check_updates") ? { checkUpdates: projectedMaintenanceAction(actionRecords, "engines_check_updates") } : {})
+        },
         statusSummary: deriveStatusSummary(statusSummary, localEnvironment),
         localEnvironment: deriveLocalEnvironment(localEnvironment),
         workspace: deriveWorkspace(workspaceServices),

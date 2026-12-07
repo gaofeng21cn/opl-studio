@@ -264,6 +264,14 @@ export class OplHostCore extends EventEmitter {
     this.onFrameworkEvent = (event) => {
       if (event.method === "event.pack.catalog.changed") {
         this.emit("event", { method: "host/app-state-changed", params: { source: "package_catalog" } });
+      } else if (event.method === "event.engines.updated") {
+        this.router?.clearModelCache?.();
+        void this.#reloadCodexConfiguration({ deferredReasonCode: "engine_fast_lane_refresh_deferred" });
+        this.emit("event", { method: "host/app-state-changed", params: { source: "engines_updated" } });
+      } else if (event.method === "event.connect.changed") {
+        this.router?.clearModelCache?.();
+        void this.agy?.reloadConfiguration?.().catch(() => {});
+        this.emit("event", { method: "host/app-state-changed", params: { source: "connect_changed" } });
       }
     };
     this.framework.on?.("event", this.onFrameworkEvent);
@@ -515,9 +523,17 @@ export class OplHostCore extends EventEmitter {
     const receipt = await this.opl.executeAction(payload);
     const codexConfigGatewayActions = new Set([
       "gateway_account_use_for_model_access",
+      "gateway_account_refresh",
       "gateway_account_repair",
       "gateway_account_complete_setup",
       "gateway_account_disconnect"
+    ]);
+    const engineHotReloadActions = new Set([
+      "engine_preferences_set",
+      "engines_check_updates",
+      "codex_install",
+      "agy_install",
+      "agy_import"
     ]);
     if (
       codexConfigGatewayActions.has(payload?.actionId)
@@ -530,6 +546,14 @@ export class OplHostCore extends EventEmitter {
       if (payload.actionId !== "gateway_account_disconnect") {
         this.syncLinkWithGatewayAccount().catch(() => {});
       }
+    } else if (
+      engineHotReloadActions.has(payload?.actionId)
+      && payload?.dryRun === false
+      && receipt?.status === "executed"
+      && receipt?.exitCode === 0
+    ) {
+      await this.#reloadCodexConfiguration({ deferredReasonCode: "engine_preference_refresh_deferred" });
+      this.router?.clearModelCache?.();
     }
     if (payload?.dryRun === false && payload.actionId === "gateway_account_disconnect") {
       this.syncLinkWithGatewayAccount({ reset: true }).catch(() => {});
