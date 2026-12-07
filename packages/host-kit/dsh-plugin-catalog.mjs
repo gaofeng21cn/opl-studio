@@ -17,6 +17,23 @@ const NPM_PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
  */
 export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
   {
+    pluginId: "libreoffice-kit",
+    packageName: "@deepseek-ai/libreoffice-kit",
+    tier: "external_plugin",
+    origin: "external",
+    intentCategory: "extension",
+    canToggle: true,
+    canInstall: true,
+    canUninstall: true,
+    settingsDestination: "capabilities",
+    upstreamUrl: "https://github.com/deepseek-ai/dsh-libreoffice-kit",
+    labelI18n: { zh: "Office 高保真预览引擎", en: "Office Document Preview Engine" },
+    descriptionI18n: {
+      zh: "按需下载 LibreOffice Kit，免重启启用 Word 和 PowerPoint 高保真预览。卸载可释放约 160 MB。",
+      en: "Download LibreOffice Kit to preview Word and PowerPoint without restarting. Uninstall to reclaim about 160 MB."
+    }
+  },
+  {
     pluginId: "opl-team-bots",
     packageName: "@gaofeng21cn/opl-team-bots",
     tier: "optional_product",

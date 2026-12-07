@@ -10,6 +10,7 @@ export class CodexThreadScope implements SlotScopeAdapter {
   private binding: StandardSourceBinding = absent;
   private fiber?: Fiber;
   private readonly listeners = new Set<() => void>();
+  private readonly previewBindings = new Map<string, ScopedStandardSourceBinding>();
   private readonly targets = new Map<string, HostObservable<StandardSourceBinding>>();
   readonly current: HostObservable<StandardSourceBinding> = {
     getSnapshot: () => this.binding,
@@ -18,7 +19,7 @@ export class CodexThreadScope implements SlotScopeAdapter {
   private readonly missing: HostObservable<StandardSourceBinding> = { getSnapshot: () => absent, subscribe: () => () => {} };
 
   constructor(private readonly ctx: Context) {
-    ctx.effect(() => () => { this.listeners.clear(); this.targets.clear(); });
+    ctx.effect(() => () => { this.listeners.clear(); this.targets.clear(); this.previewBindings.clear(); });
   }
 
   select(threadId: string | undefined): void {
@@ -31,13 +32,25 @@ export class CodexThreadScope implements SlotScopeAdapter {
     void previous?.dispose();
   }
 
+  retainPreview(key: string) {
+    const fiber = this.ctx.plugin({ name: "opl-workspace-preview-view", apply() {} });
+    this.previewBindings.set(key, { key, ctx: fiber.ctx, hooks: {}, keyedHooks: {}, props: {} });
+    for (const listener of this.listeners) listener();
+    return () => {
+      this.previewBindings.delete(key);
+      this.targets.delete(key);
+      for (const listener of this.listeners) listener();
+      void fiber.dispose();
+    };
+  }
+
   bindingSource(target: unknown): HostObservable<StandardSourceBinding> {
     // Only the selected canonical thread has a mounted view. Unknown targets
     // remain absent instead of creating sessions by id.
     if (typeof target !== "string") return this.missing;
     let source = this.targets.get(target);
     if (!source) {
-      source = { getSnapshot: () => this.binding.key === target ? this.binding : absent, subscribe: this.current.subscribe };
+      source = { getSnapshot: () => this.previewBindings.get(target) ?? (this.binding.key === target ? this.binding : absent), subscribe: this.current.subscribe };
       this.targets.set(target, source);
     }
     return source;

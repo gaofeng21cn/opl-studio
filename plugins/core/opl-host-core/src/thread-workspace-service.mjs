@@ -7,6 +7,7 @@ import {
   listContainedDirectory,
   normalizeLimit,
   readContainedFileBytes,
+  openContainedPreviewDescriptor,
   readContainedTextFile,
   requiredString,
   resolveContainedAccess,
@@ -96,6 +97,11 @@ export function createThreadWorkspaceService({
     return { threadId, ...file };
   }
 
+  async function openPreview(request) {
+    const root = await resolveWorkspace(requiredString(request.threadId, "threadId"));
+    return openContainedPreviewDescriptor(root, request, downloadLimit);
+  }
+
   async function readBytes(request = {}) {
     assertRequestObject(request, "readBytes");
     const threadId = requiredString(request.threadId, "threadId");
@@ -126,7 +132,7 @@ export function createThreadWorkspaceService({
     return readWorkspaceGit(await resolveWorkspace(threadId), threadId);
   }
 
-  return Object.freeze({ list, read, search, resolveAccess, download, readBytes, git });
+  return Object.freeze({ list, read, search, resolveAccess, download, readBytes, openPreview, git });
 }
 
 export default createThreadWorkspaceService;

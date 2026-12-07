@@ -1,3 +1,5 @@
+import { WorkspacePreviewOutlet, type WorkspaceFilePreviewProps } from "@gaofeng21cn/opl-dsh-adapters/workspace-preview";
+import { documentPreviewChildren, installDocumentPreview, OfficialWorkspacePreview } from "./documentPreview";
 import { useCallback, useEffect, useRef } from "react";
 import {
   bindDocumentViewport,
@@ -125,9 +127,11 @@ function CodexScopedFrame({
 function OplStudioRoot({
   renderSlot,
   contributions,
-  slotHost
+  slotHost,
+  SessionProvider
 }: {
   renderSlot: any;
+  SessionProvider: import("@deepseek-ai/dsh-client-ui-slots/client").SessionProviderComponent;
   contributions: OplClientContributionsService;
   slotHost: OplStudioDshSlotHost;
 }) {
@@ -152,19 +156,25 @@ function OplStudioRoot({
     slotHost.clearProjection();
   }, [contributions, slotHost]);
 
+  const previewOutlet = useCallback((preview: WorkspaceFilePreviewProps) => (
+    <OfficialWorkspacePreview key={JSON.stringify([preview.sessionId, preview.relativePath])} preview={preview}
+      scope={slotHost.threadScope} renderSlot={renderSlot} SessionProvider={SessionProvider} />
+  ), [slotHost, renderSlot, SessionProvider]);
   return (
-    <ClientContext.Provider value={slotHost.ctx}>
-      <SlotCoreContext.Provider value={slotHost.core}>
-        <App
-          detailTabs={contributions.detailsTabs}
-          renderShell={(surface) => <CodexScopedFrame surface={surface} renderSlot={renderSlot} scope={slotHost.threadScope} shellStore={slotHost.shellStore} />}
-          renderContributionSlot={(slot, owner, options) => renderSlot(slot, owner, options)}
-          renderSettingsGroupSlot={(destination: OplSettingsGroupDestination, owner: OplSettingsGroupOwner) => renderSlot(oplSettingsGroupSlotName(destination), owner)}
-          onHostStateChange={updateHostState}
-          onHostStateDispose={clearHostState}
-        />
-      </SlotCoreContext.Provider>
-    </ClientContext.Provider>
+    <WorkspacePreviewOutlet.Provider value={previewOutlet}>
+      <ClientContext.Provider value={slotHost.ctx}>
+        <SlotCoreContext.Provider value={slotHost.core}>
+          <App
+            detailTabs={contributions.detailsTabs}
+            renderShell={(surface) => <CodexScopedFrame surface={surface} renderSlot={renderSlot} scope={slotHost.threadScope} shellStore={slotHost.shellStore} />}
+            renderContributionSlot={(slot, owner, options) => renderSlot(slot, owner, options)}
+            renderSettingsGroupSlot={(destination: OplSettingsGroupDestination, owner: OplSettingsGroupOwner) => renderSlot(oplSettingsGroupSlotName(destination), owner)}
+            onHostStateChange={updateHostState}
+            onHostStateDispose={clearHostState}
+          />
+        </SlotCoreContext.Provider>
+      </ClientContext.Provider>
+    </WorkspacePreviewOutlet.Provider>
   );
 }
 
@@ -224,7 +234,10 @@ export class OplStudioDshSlotHost {
     ctx.effect(() => this.core.onEntryError((key, entry, error) => console.error("OPL Studio UI slot failed", { slot: key, registrant: entry.registrant, error })));
     this.registerStaticSlots();
     installIconSprite(ctx, undefined);
-    try { installStudioMenus(ctx); }
+    try {
+      installStudioMenus(ctx);
+      installDocumentPreview(ctx, this.core);
+    }
     catch (error) { console.error("OPL Studio context menu installation failed", error); throw error; }
     ctx.effect(() => () => this.clearProjection());
   }
@@ -233,7 +246,7 @@ export class OplStudioDshSlotHost {
     const fileIntake = createComposerFileIntake();
     const register = (spec: Record<string, unknown>, component: unknown) => this.core.register(spec as any, component as any);
     const registerFactory = (spec: Record<string, unknown>, component: unknown) => this.core.registerFactory(spec as any, component as any);
-    register({ name: "root", registrant: "opl-studio", inject: () => ({ slotHost: this, contributions: this.contributions }), children: { sidebar: { kind: "single", scope: "root" }, main: { kind: "keyed", scope: "root" }, rightbar: { kind: "single", scope: "root" }, "shell.bottom": { kind: "single", scope: "root" }, "shell.overlay": { kind: "list", scope: "root" }, "shell.leading": { kind: "single", scope: "root" }, "composer.palette": { kind: "list", scope: "root" }, "runtime.detail": { kind: "list", scope: "root" }, "settings.section": { kind: "list", scope: "root" }, "settings.group.models": { kind: "list", scope: "root" }, "settings.group.resources": { kind: "list", scope: "root" }, "settings.group.workspace": { kind: "list", scope: "root" }, "settings.group.capabilities": { kind: "list", scope: "root" }, "settings.group.services": { kind: "list", scope: "root" }, "settings.group.preferences": { kind: "list", scope: "root" } } }, OplStudioRoot);
+    register({ name: "root", registrant: "opl-studio", inject: () => ({ slotHost: this, contributions: this.contributions }), children: { ...documentPreviewChildren, sidebar: { kind: "single", scope: "root" }, main: { kind: "keyed", scope: "root" }, rightbar: { kind: "single", scope: "root" }, "shell.bottom": { kind: "single", scope: "root" }, "shell.overlay": { kind: "list", scope: "root" }, "shell.leading": { kind: "single", scope: "root" }, "composer.palette": { kind: "list", scope: "root" }, "runtime.detail": { kind: "list", scope: "root" }, "settings.section": { kind: "list", scope: "root" }, "settings.group.models": { kind: "list", scope: "root" }, "settings.group.resources": { kind: "list", scope: "root" }, "settings.group.workspace": { kind: "list", scope: "root" }, "settings.group.capabilities": { kind: "list", scope: "root" }, "settings.group.services": { kind: "list", scope: "root" }, "settings.group.preferences": { kind: "list", scope: "root" } } }, OplStudioRoot);
     registerBillionContextSettingsSlot(this.core);
     registerComputerUseSettingsSlot(this.core);
     register({ name: "sidebar", registrant: "dsh-ui-sidebar", children: { "sidebar.brand.mark": { kind: "single", scope: "root" }, "sidebar.brand.name": { kind: "single", scope: "root" }, "sidebar.workspaces": { kind: "single", scope: "root", inject: { hooks: { sectionScroller: (_standard: unknown, hookContext: any) => hookContext.useSectionScroller } } }, "sidebar.session.action": { kind: "hoc", scope: "root" }, "sidebar.settings": { kind: "single", scope: "root" }, "sidebar.footer.action": { kind: "list", scope: "root" }, "sidebar.panellist.actions": { kind: "list", scope: "root" }, "sidebar.toggle.badge": { kind: "single", scope: "root" } } }, SidebarSlot);

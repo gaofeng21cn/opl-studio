@@ -9,7 +9,7 @@ Studio 的通用能力优先复用 DSH 官方及社区插件。OPL 保留 Codex 
 | DSH OnboardingModal | npm `@deepseek-ai/dsh-client-ui-settings-models@0.2.3-alpha.3`，MIT | 直接导入官方首启容器、样式和焦点生命周期；仅注入 OPL 本机准备与状态内容，不装载其模型或凭据 controller |
 | DSH Client Modules | 与 Studio DSH cohort 同步，MIT | Host 扫描启用包的 `dsh.client` 声明生成 graph，由官方 `AppWebEntry` 装载与挂载（Electron 经受限桥接转发） |
 | DSH FilesBody | 与 Studio DSH source ref 同步，MIT | 直接复用官方文件树、store 与 face；通过 canonical thread 文件桥浏览与刷新目录 |
-| DSH `ui-sidebar-documentpreview` | 固定 DSH cohort 的 MIT 官方源码 | 预览 UI 源码与 OPL workspace 适配器（`EcosystemFilePreview`）编入 `opl-studio-client`；完整 `apply()` 待官方 Remote/Resource/Sidebar/Session 运行时齐备后切换；Office/Excel/PDF 当前返回不可用 |
+| DSH `ui-sidebar-documentpreview` | 固定 DSH cohort 的 MIT 官方包 | 主 profile 加载官方客户端，打开文件时按需加载 Excel、PDF、Frontmatter。Word 和 PowerPoint 的 LibreOffice Kit 可从设置或预览面板即时启用。 |
 | [dsh-settings-search](https://github.com/objectivex666/dsh-settings-search) | npm 1.14.1，GPL-3.0 | 经 SHA-256 校验的 `settings-search-studio.patch` 编入 `opl-studio-client`，保留搜索/快捷键/日志（`createLogStore`），关闭第二套模型与凭据读写 |
 | [AKS1st/dock-git](https://github.com/AKS1st/dock-git) | MIT（仅评估候选） | 依赖 `dock-base` 与另一组 Cordis/React peer，尚未集成或验收 |
 

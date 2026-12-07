@@ -68,3 +68,8 @@ export {
   isMobileDevice,
   MenuItemButton
 } from "@deepseek-ai/dsh-client-ui-primitives/client";
+
+export { ResourceRegistry } from "../../vendor/deepseek-harness/packages/client/resources/src/client/resources.ts";
+export declare class SidebarRightTabRegistry {
+  constructor(ctx: import("@deepseek-ai/cordis").Context);
+}

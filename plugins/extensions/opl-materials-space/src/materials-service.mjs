@@ -9,6 +9,7 @@ import {
   listContainedDirectory,
   normalizeLimit,
   readContainedFileBytes,
+  openContainedPreviewDescriptor,
   requiredString,
   resolveContainedAccess,
   resolveRootDirectory,
@@ -607,6 +608,11 @@ export function createMaterialsSpaceService({
     };
   }
 
+  async function openPreview(request) {
+    const root = (await resolveProject(requiredString(request.projectId, "projectId"))).root;
+    return openContainedPreviewDescriptor(root, request, downloadLimit);
+  }
+
   async function readBytes(request = {}) {
     assertRequestObject(request, "readBytes");
     const projectId = requiredString(request.projectId, "projectId");
@@ -641,6 +647,7 @@ export function createMaterialsSpaceService({
     listWorkspace,
     searchWorkspace,
     readBytes,
+    openPreview,
     resolveAccess,
     download
   });

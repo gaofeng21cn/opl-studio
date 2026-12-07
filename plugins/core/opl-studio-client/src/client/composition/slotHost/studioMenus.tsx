@@ -24,8 +24,8 @@ function createStudioMenus(ctx: Context) {
   const locale = createEcosystemLocale(() => surface?.locale ?? "en");
   // The native menu service owns only window-local presentation. These isolated
   // projections supply its copy and current shortcut catalog, never DSH sessions.
-  const menuScope = ctx.isolate("locale").isolate("shortcuts");
-  menuScope.provide("locale", locale);
+  ctx.provide("locale", locale);
+  const menuScope = ctx.isolate("shortcuts");
   menuScope.provide("shortcuts", { catalog: createSnapshotStore([]) });
   applyContextMenus(menuScope, { resolutionTimeoutMs: 1000 });
   // Both services are already provided by this same constructing fiber; its

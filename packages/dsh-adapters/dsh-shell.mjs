@@ -36,3 +36,6 @@ export {
   isMobileDevice,
   MenuItemButton
 } from "../../vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts";
+
+export { ResourceRegistry } from "../../vendor/deepseek-harness/packages/client/resources/src/client/resources.ts";
+export { SidebarRightTabRegistry } from "../../vendor/deepseek-harness/packages/client/ui-sidebar-right/src/client/tab-registry.ts";

@@ -370,14 +370,6 @@ export function MaterialsSpacePanel({
         truncated: "Result limit reached; refine your search query."
       };
 
-  const readPreviewBytes = useCallback(
-    (req: { relativePath: string; offset?: number; length?: number }) => {
-      if (!selectedProject) throw new Error("No project selected");
-      return bridge.readProjectWorkspaceBytes({ projectId: selectedProject.projectId, ...req });
-    },
-    [bridge, selectedProject]
-  );
-
   const accessPreviewFile = useCallback(
     (action: "open" | "reveal" | "download") => {
       if (!selectedProject || !selectedFile) throw new Error("No file selected");
@@ -840,13 +832,11 @@ export function MaterialsSpacePanel({
         <section className="materials-preview-pane" aria-label={zh ? "材料预览" : "Material preview"}>
           {selectedProject && selectedFile ? (
             <WorkspaceFilePreview
-              sourceKey={selectedProject.projectId}
+              sessionId={`materials:${selectedProject.projectId}`}
               relativePath={selectedFile.relativePath}
               title={selectedFile.name}
               subtitle={selectedFile.workItemTitle ? `${selectedFile.workItemTitle} · ${selectedFile.relativePath}` : selectedFile.relativePath}
-              sizeBytes={selectedFile.sizeBytes}
               nativeFileAccess={bridge.nativeFileAccess}
-              readBytes={readPreviewBytes}
               accessFile={accessPreviewFile}
               locale={locale}
               onCopyPath={handleCopyPath}

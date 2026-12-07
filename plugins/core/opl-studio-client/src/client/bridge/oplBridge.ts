@@ -190,6 +190,11 @@ export function createBrowserBridge(): OplBridge {
       if (!candidate?.readThreadWorkspaceGit) return Promise.reject(new Error("Git preview is unavailable in this host"));
       return candidate.readThreadWorkspaceGit(request);
     },
+    statWorkspacePreviewFile: (request) => candidate!.statWorkspacePreviewFile(request),
+    readWorkspacePreviewTextPage: (request) => candidate!.readWorkspacePreviewTextPage(request),
+    readWorkspacePreviewBytes: (request) => candidate!.readWorkspacePreviewBytes(request),
+    renderWorkspaceOfficePreview: (request) => candidate!.renderWorkspaceOfficePreview(request),
+    readOfficePreviewEngineStatus: (request) => candidate!.readOfficePreviewEngineStatus(request),
     readThreadWorkspaceBytes(request) {
       if (!candidate?.readThreadWorkspaceBytes) return Promise.reject(new Error("Workspace byte access is unavailable in this host"));
       return candidate.readThreadWorkspaceBytes(request);

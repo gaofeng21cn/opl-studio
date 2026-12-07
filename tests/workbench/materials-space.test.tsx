@@ -1,3 +1,4 @@
+import { WorkspacePreviewOutlet } from "../../packages/dsh-adapters/workspace-preview";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -179,7 +180,7 @@ test("createMaterialsSpaceService discovers projects, curates deliverables while
   }
 });
 
-test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes, and renders deliverables, CSV, Markdown, HTML preview, and semantic breadcrumbs", async () => {
+test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes, and opens deliverables through the scoped preview outlet", async () => {
   const ctx = new Context();
   const registry = new SlotRegistry(ctx);
   registry.register(
@@ -213,12 +214,6 @@ test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes,
       workItems: [{ workItemId: "study-1", title: "Study 1", status: "delivered_auto_paused", relativeRoot: "studies/study-1" }]
     }]
   };
-
-  const files = new Map<string, string>([
-    ["studies/study-1/deliveries/summary.md", "# Deliverable Heading\nSummary text"],
-    ["studies/study-1/deliveries/results.csv", "col1,col2\nalpha,42\nbeta,99\n"],
-    ["studies/study-1/deliveries/report.html", "<div>HTML View</div>"]
-  ]);
 
   const bridge: MaterialsSpaceBridge = {
     nativeFileAccess: false,
@@ -300,17 +295,8 @@ test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes,
         truncated: false
       };
     },
-    async readProjectWorkspaceBytes({ relativePath }) {
-      const content = files.get(relativePath) ?? "";
-      return {
-        relativePath,
-        etag: `"${relativePath}"`,
-        sizeBytes: Buffer.byteLength(content),
-        totalBytes: Buffer.byteLength(content),
-        offset: 0,
-        eof: true,
-        data: Buffer.from(content, "utf8").toString("base64")
-      };
+    async readProjectWorkspaceBytes() {
+      throw new Error("Deliverable bytes belong to the shared preview service");
     },
     async accessProjectWorkspace() {
       return { accepted: true };
@@ -319,22 +305,27 @@ test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes,
 
   await act(async () => {
     root.render(
+      <WorkspacePreviewOutlet.Provider value={file => (
+        <output data-preview-scope={file.sessionId} data-preview-path={file.relativePath}>{file.relativePath}</output>
+      )}>
       <MaterialsSpacePanel
         locale="zh"
         bridge={bridge}
         panelFocus={{ agentId: "mas", projectId: "mas:dm", workItemId: "study-1" }}
       />
+      </WorkspacePreviewOutlet.Provider>
     );
   });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
   });
 
-  // Auto-selected Markdown deliverable renders
-  expect(document.body.textContent).toContain("Deliverable Heading");
+  const preview = () => document.querySelector("output[data-preview-scope]");
+  expect(preview()?.getAttribute("data-preview-scope")).toBe("materials:mas:dm");
+  expect(preview()?.getAttribute("data-preview-path")).toBe("studies/study-1/deliveries/summary.md");
   expect(document.body.textContent).toContain("summary.md");
 
-  // Click CSV deliverable and verify table preview
+  // Open the spreadsheet in the same preview outlet.
   const csvRow = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".materials-entry-row")).find((btn) =>
     btn.textContent?.includes("results.csv")
   );
@@ -344,10 +335,9 @@ test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes,
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
   });
-  expect(document.body.querySelector("table")).not.toBeNull();
-  expect(document.body.textContent).toContain("alpha");
+  expect(preview()?.getAttribute("data-preview-path")).toBe("studies/study-1/deliveries/results.csv");
 
-  // Click HTML deliverable and verify sandboxed iframe
+  // Open HTML in the same preview outlet.
   const htmlRow = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".materials-entry-row")).find((btn) =>
     btn.textContent?.includes("report.html")
   );
@@ -357,8 +347,7 @@ test("materialsSpaceClientPlugin registers sidebar/main slots, isolates crashes,
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
   });
-  const iframe = document.body.querySelector<HTMLIFrameElement>("iframe[sandbox='']");
-  expect(iframe).not.toBeNull();
+  expect(preview()?.getAttribute("data-preview-path")).toBe("studies/study-1/deliveries/report.html");
 
   // Switch to All Files tab and inspect semantic breadcrumbs (<nav aria-label><ol><li><a aria-current="page">)
   const tabs = Array.from(document.body.querySelectorAll<HTMLButtonElement>("[role='tab']"));

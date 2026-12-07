@@ -70,7 +70,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const value = await response.json() as T & {
     error?: { code?: string; message?: string; details?: Record<string, unknown> };
   };
-  if (!response.ok || value.error) {
+  const previewResult = url.startsWith("/api/workspace/preview/") && "ok" in value;
+  if (!response.ok || (value.error && !previewResult)) {
     throw new WebTransportError(
       value.error?.code ?? "web_transport_error",
       value.error?.message ?? `Web transport failed with HTTP ${response.status}`,
@@ -265,6 +266,11 @@ export function installWebTransport(): void {
     },
     listThreadWorkspace: (request) => postJson("/api/threads/workspace/list", request),
     readThreadWorkspaceGit: (request) => postJson("/api/threads/workspace/git", request),
+    statWorkspacePreviewFile: (request) => postJson("/api/workspace/preview/stat", request ?? {}),
+    readWorkspacePreviewTextPage: (request) => postJson("/api/workspace/preview/text", request ?? {}),
+    readWorkspacePreviewBytes: (request) => postJson("/api/workspace/preview/bytes", request ?? {}),
+    renderWorkspaceOfficePreview: (request) => postJson("/api/workspace/preview/office", request ?? {}),
+    readOfficePreviewEngineStatus: (request) => postJson("/api/workspace/preview/engine", request ?? {}),
     readThreadWorkspaceBytes: (request) => postJson("/api/threads/workspace/bytes", request),
     readThreadWorkspaceFile: (request) => postJson("/api/threads/workspace/read", request),
     accessThreadWorkspace: (request) => downloadWorkspaceEndpoint("/api/threads/workspace/download", request),

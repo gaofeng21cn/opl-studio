@@ -191,12 +191,10 @@ export function McpAppFrame({ session, bridge: host, locale, onContext, onMessag
   return <div className={`${expanded ? "opl-mcp-app-expanded" : "opl-mcp-app-frame"}${fillHeight ? " opl-mcp-app-fill" : ""}`}>
     {!ready && !error ? <p role="status">{locale === "zh" ? "正在加载工作台…" : "Loading workbench…"}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
-    {artifact && host.readThreadWorkspaceBytes && host.accessThreadWorkspace && host.listThreadWorkspace ? <EcosystemFilePreview
+    {artifact && host.accessThreadWorkspace ? <EcosystemFilePreview
       threadId={session.threadId} relativePath={artifact.path} locale={locale}
       startSeconds={artifact.startSeconds} endSeconds={artifact.endSeconds}
       nativeFileAccess={host.platformCapabilities?.nativeWorkspaceFileAccess === true}
-      readBytes={(request) => host.readThreadWorkspaceBytes!({ ...request, threadId: session.threadId })}
-      listWorkspace={(request) => host.listThreadWorkspace!({ ...request, threadId: session.threadId })}
       accessWorkspace={(request) => host.accessThreadWorkspace!({ ...request, threadId: session.threadId })}
       onClose={() => setArtifact(null)} /> : null}
     {link ? <p><a href={link} target="_blank" rel="noopener noreferrer">{locale === "zh" ? "打开外部链接" : "Open external link"}</a></p> : null}

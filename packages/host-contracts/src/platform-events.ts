@@ -56,6 +56,18 @@ import type {
   ThreadSteerResult
 } from "./threads";
 
+export type WorkspacePreviewRequest = { sessionId: string; path: string; baseFile?: string };
+export type WorkspacePreviewStat = { absolutePath: string; version: string; bytes: number; type: "file" };
+export type WorkspacePreviewText = WorkspacePreviewStat & { text: string; lines: number; offset: number; eof: boolean };
+export type WorkspacePreviewBytes = WorkspacePreviewStat & { offset: number; eof: boolean; data: string };
+export type WorkspaceOfficePreview = WorkspacePreviewBytes & { missingFonts: string[]; generation: string };
+export type OfficePreviewEngineStatus = {
+  installed: boolean; enabled: boolean; generation: string; version: string | null;
+  engineState: "enabled" | "not_installed" | "disabled";
+};
+export type WorkspacePreviewResult<T> = { ok: true; value: T }
+  | { ok: false; error: { code: string; message: string; details: Record<string, unknown> } };
+
 export type OplPlatformCapabilities = {
   workspaceRootSelection: boolean;
   nativeWorkspaceFileAccess?: boolean;
@@ -271,7 +283,7 @@ export type DshPluginManageRequest = {
 
 export type OplStudioSurface = Pick<
   OplBridge,
-  keyof McpAppsBridge | "readSuperagent" | "executeSuperagent" | "readTeamBots" | "executeTeamBot" | "requestSettingsSearchLog" | "platformCapabilities" | "beginWindowDrag" | "readState" | "readInitialize" | "readFullDrilldown" | "readContribution" | "readDomainDetailView" | "executeAction" | "readCodexModels" | "readCodexCapabilities" | "readCodexPermissionProfiles" | "listPendingServerRequests" | "respondToServerRequest" | "pickFiles" | "pickDirectory" | "revealLocalPath" | "resolveDroppedInputs" | "releaseInputs" | "notifyCompletion" | "listThreadWorkspace" | "readThreadWorkspaceFile" | "readThreadWorkspaceGit" | "readThreadWorkspaceBytes" | "searchThreadWorkspace" | "accessThreadWorkspace" | "openLogDirectory" | "setLogDirectory" | "sendMessage" | "steerTurn" | "interruptTurn" | "loginGatewayAccount" | "configureCodexApiKey" | "approveConnectionAccess" | "readNativeAppUpdateStatus" | "checkNativeAppUpdate" | "applyNativeAppUpdate" | "restartNativeApp" | "subscribeEvents"
+  keyof McpAppsBridge | "readSuperagent" | "executeSuperagent" | "readTeamBots" | "executeTeamBot" | "requestSettingsSearchLog" | "platformCapabilities" | "beginWindowDrag" | "readState" | "readInitialize" | "readFullDrilldown" | "readContribution" | "readDomainDetailView" | "executeAction" | "readCodexModels" | "readCodexCapabilities" | "readCodexPermissionProfiles" | "listPendingServerRequests" | "respondToServerRequest" | "pickFiles" | "pickDirectory" | "revealLocalPath" | "resolveDroppedInputs" | "releaseInputs" | "notifyCompletion" | "statWorkspacePreviewFile" | "readWorkspacePreviewTextPage" | "readWorkspacePreviewBytes" | "renderWorkspaceOfficePreview" | "readOfficePreviewEngineStatus" | "listThreadWorkspace" | "readThreadWorkspaceFile" | "readThreadWorkspaceGit" | "readThreadWorkspaceBytes" | "searchThreadWorkspace" | "accessThreadWorkspace" | "openLogDirectory" | "setLogDirectory" | "sendMessage" | "steerTurn" | "interruptTurn" | "loginGatewayAccount" | "configureCodexApiKey" | "approveConnectionAccess" | "readNativeAppUpdateStatus" | "checkNativeAppUpdate" | "applyNativeAppUpdate" | "restartNativeApp" | "subscribeEvents"
 > & Partial<CodexThreadAdapterBridge> & {
   readBillionContext?: () => Promise<BillionContextPreference>;
   setBillionContext?: (request: { enabled: boolean }) => Promise<BillionContextPreference>;
@@ -387,6 +399,11 @@ export type OplBridge = CodexThreadAdapterBridge & McpAppsBridge & {
   notifyCompletion(request: { threadId: string; turnId: string; title: string; body: string }): Promise<void>;
   listThreadWorkspace(request: { threadId: string; relativePath?: string }): Promise<ThreadWorkspaceListing>;
   readThreadWorkspaceGit(request: { threadId: string }): Promise<ThreadWorkspaceGit>;
+  statWorkspacePreviewFile(request: WorkspacePreviewRequest): Promise<WorkspacePreviewResult<WorkspacePreviewStat>>;
+  readWorkspacePreviewTextPage(request: WorkspacePreviewRequest & { range?: { offset?: number; limit?: number } }): Promise<WorkspacePreviewResult<WorkspacePreviewText>>;
+  readWorkspacePreviewBytes(request: WorkspacePreviewRequest & { range?: { offset?: number; length?: number } }): Promise<WorkspacePreviewResult<WorkspacePreviewBytes>>;
+  renderWorkspaceOfficePreview(request: WorkspacePreviewRequest): Promise<WorkspacePreviewResult<WorkspaceOfficePreview>>;
+  readOfficePreviewEngineStatus(request?: Record<string, never>): Promise<OfficePreviewEngineStatus>;
   readThreadWorkspaceBytes(request: { threadId: string; relativePath: string; offset?: number; length?: number }): Promise<ThreadWorkspaceBytes>;
   readThreadWorkspaceFile(request: { threadId: string; relativePath: string }): Promise<ThreadWorkspaceFile>;
   accessThreadWorkspace(request: ThreadWorkspaceAccessRequest): Promise<{ accepted: boolean }>;
