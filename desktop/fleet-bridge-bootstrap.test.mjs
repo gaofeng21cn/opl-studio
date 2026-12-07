@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { constants, zstdCompressSync } from "node:zlib";
 import { ensureBundledFleetBridge } from "./runtime-bootstrap.mjs";
 
 async function fixture(t, { build = 200, current, running = false, corrupted = false, unsigned = false } = {}) {
@@ -16,22 +18,26 @@ async function fixture(t, { build = 200, current, running = false, corrupted = f
   const target = path.join(applicationsDir, appName);
   const receipt = path.join(root, "state", "fleet-bridge-bootstrap-receipt.json");
   const calls = [];
-  const payload = "fixture archive";
   await mkdir(resources, { recursive: true });
   await mkdir(applicationsDir);
+  async function stageApp(app, version) {
+    await mkdir(path.join(app, "Contents"), { recursive: true });
+    await writeFile(path.join(app, "Contents", "Info.plist"), String(version));
+  }
+  await stageApp(path.join(root, appName), build);
+  const tar = execFileSync("/usr/bin/tar", ["-cf", "-", "-C", root, appName]);
+  // Padded blocks after EOF exercise draining the full compressed frame.
+  const payload = zstdCompressSync(Buffer.concat([tar, Buffer.alloc(4 * 1024 * 1024)]), {
+    params: { [constants.ZSTD_c_checksumFlag]: 1 }
+  });
   await writeFile(path.join(resources, "OPL-Fleet-Bridge-Embedded.tar.zst"), payload);
   await writeFile(path.join(resources, "manifest.json"), JSON.stringify({
     schema: "opl_fleet_bridge_embedded_bundle.v1", build: String(build), size_bytes: payload.length,
     sha256: createHash("sha256").update(corrupted ? "bad" : payload).digest("hex")
   }));
-  async function stageApp(app, version) {
-    await mkdir(path.join(app, "Contents"), { recursive: true });
-    await writeFile(path.join(app, "Contents", "Info.plist"), String(version));
-  }
   if (current !== undefined) await stageApp(target, current);
   const runCommand = async (command, args) => {
     calls.push([command, ...args]);
-    if (command === "/usr/bin/tar") await stageApp(path.join(args[3], appName), build);
     if (command === "/usr/bin/codesign" && unsigned) throw new Error("invalid signature");
     if (command === "/usr/libexec/PlistBuddy") return { stdout: await readFile(args.at(-1), "utf8") };
     if (command === "/usr/bin/osascript") return { stdout: String(running) };
@@ -43,7 +49,7 @@ async function fixture(t, { build = 200, current, running = false, corrupted = f
     isPackaged: true, platform: "darwin", runCommand }, receipt, calls, target };
 }
 
-test("packaged cold start verifies bytes and signature, delegates first install, and honors subsequent removal", async t => {
+test("packaged cold start verifies bytes and signature, delegates first install, and honors subsequent removal", { skip: process.platform === "win32" }, async t => {
   const { options, receipt, calls, target } = await fixture(t);
   assert.deepEqual(await ensureBundledFleetBridge(options), { status: "installed" });
   assert.equal(JSON.parse(await readFile(receipt, "utf8")).build, "200");
@@ -60,7 +66,7 @@ test("packaged cold start verifies bytes and signature, delegates first install,
   assert.deepEqual(await ensureBundledFleetBridge({ ...options, userRequested: true }), { status: "installed" });
 });
 
-test("upgrade keeps a stopped Fleet Bridge stopped and leaves newer Sparkle builds in place", async t => {
+test("upgrade keeps a stopped Fleet Bridge stopped and leaves newer Sparkle builds in place", { skip: process.platform === "win32" }, async t => {
   const dormant = await fixture(t, { current: 100 });
   assert.deepEqual(await ensureBundledFleetBridge(dormant.options), { status: "upgraded" });
   assert.equal(await readFile(path.join(dormant.target, "Contents", "Info.plist"), "utf8"), "200");
@@ -73,7 +79,7 @@ test("upgrade keeps a stopped Fleet Bridge stopped and leaves newer Sparkle buil
   assert.deepEqual(newer.calls.map(([command]) => command), ["/usr/libexec/PlistBuddy"]);
 });
 
-test("missing resources, development and non-macOS are quiet and invalid payloads never run the installer", async t => {
+test("missing resources, development and non-macOS are quiet and invalid payloads never run the installer", { skip: process.platform === "win32" }, async t => {
   const { options, calls } = await fixture(t, { corrupted: true });
   for (const override of [{ isPackaged: false }, { platform: "linux" }, { resourcesPath: options.homeDir }]) {
     assert.deepEqual(await ensureBundledFleetBridge({ ...options, ...override }), { status: "skipped" });

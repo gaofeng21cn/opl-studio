@@ -5,6 +5,7 @@ import { lstat, mkdtemp, readFile, mkdir, rename, rm, writeFile } from "node:fs/
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { extractZstdTar } from "./extract-zstd-tar.mjs";
 import { officialProfileStateDirectory } from "../packages/host-kit/official-profile.mjs";
 
 const appName = "OPL Fleet Bridge.app";
@@ -101,7 +102,7 @@ export async function ensureBundledFleetBridge({
         || await digest(archive) !== sha256.replace(/^sha256:/i, "").toLowerCase()) {
         throw new Error("Fleet Bridge archive integrity check failed");
       }
-      await run("/usr/bin/tar", ["-xf", archive, "-C", stage]);
+      await extractZstdTar(archive, stage, { tarCommand: "/usr/bin/tar" });
     } else {
       const embedded = path.join(resources, appName);
       if (!(await fileInfo(embedded))?.isDirectory()) return { status: "skipped" };

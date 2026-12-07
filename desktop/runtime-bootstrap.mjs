@@ -3,8 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { pipeline } from "node:stream/promises";
-import zlib from "node:zlib";
+import { extractZstdTar } from "./extract-zstd-tar.mjs";
 import { resolveHostNode } from "./node-host-runtime.mjs";
 import { agyOfflineSeedEnvironment } from "./agy-offline-seed.mjs";
 import { codexOfflineSeedEnvironment } from "./codex-offline-seed.mjs";
@@ -55,56 +54,6 @@ async function sha256FileStream(filePath) {
 
 function validSha256(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/i.test(value);
-}
-
-async function extractOfflineSeedArchive(archivePath, targetDir) {
-  await fs.promises.mkdir(targetDir, { recursive: true });
-  const tarChild = spawn("tar", ["-xf", "-", "-C", targetDir], { stdio: ["pipe", "ignore", "pipe"] });
-  let stderr = "";
-  tarChild.stderr.setEncoding("utf8");
-  tarChild.stderr.on("data", (chunk) => { stderr += chunk; });
-  const exitPromise = new Promise((resolve, reject) => {
-    tarChild.once("error", reject);
-    tarChild.once("close", (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new Error(`Studio Full offline seed tar extraction failed (${signal ?? `exit ${code}`}): ${stderr.trim() || "corrupt archive"}`));
-    });
-  });
-  const ignoreStdinError = () => {};
-  tarChild.stdin.on("error", ignoreStdinError);
-  const decode = new AbortController();
-  const extraction = pipeline(fs.createReadStream(archivePath), zlib.createZstdDecompress(), async (chunks) => {
-    // Tar can finish at its end marker before all padded blocks have been
-    // decoded. Drain the full input so a corrupt compressed frame still fails.
-    let tarReading = true;
-    for await (const chunk of chunks) {
-      if (!tarReading) continue;
-      try {
-        await new Promise((resolve, reject) => {
-          tarChild.stdin.write(chunk, (error) => {
-            if (error) reject(error);
-            else resolve();
-          });
-        });
-      } catch (error) {
-        if (error.code !== "EPIPE" && error.code !== "ERR_STREAM_DESTROYED") throw error;
-        tarReading = false;
-      }
-    }
-    if (tarReading) tarChild.stdin.end();
-  }, { signal: decode.signal });
-  try {
-    await Promise.all([exitPromise, extraction]);
-  } catch (error) {
-    decode.abort();
-    if (tarChild.exitCode === null && tarChild.signalCode === null) {
-      tarChild.kill("SIGKILL");
-    }
-    await Promise.allSettled([exitPromise, extraction]);
-    throw error;
-  } finally {
-    tarChild.stdin.off("error", ignoreStdinError);
-  }
 }
 
 function uniquePathEntries(values) {
@@ -337,7 +286,7 @@ async function installPayload({ payload, target, platform }) {
   try {
     let incomingRoot;
     if (payload.kind === "offline_seed_archive") {
-      await extractOfflineSeedArchive(payload.archivePath, temporary);
+      await extractZstdTar(payload.archivePath, temporary);
       if (!isUsableRuntime(temporary)) {
         throw new Error("Studio Full runtime offline seed payload is incomplete");
       }

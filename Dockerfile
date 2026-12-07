@@ -12,7 +12,7 @@ RUN apt-get update \
 
 FROM source-builder-base AS framework-builder
 ARG OPL_FRAMEWORK_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab.git
-ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e
+ARG OPL_FRAMEWORK_REF=e29b70942d5278af6c1d52f36e92acb843a3b263
 WORKDIR /src/opl-framework
 
 RUN git init \
@@ -176,7 +176,7 @@ COPY --from=agy-builder /opt/agy /opt/agy
 COPY --from=uv-builder /uv /uvx /usr/local/bin/
 COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
-ARG OPL_FRAMEWORK_REF=4a1056466eef45df38431659a462fe9b85e6f44e
+ARG OPL_FRAMEWORK_REF=e29b70942d5278af6c1d52f36e92acb843a3b263
 ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000
 ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
