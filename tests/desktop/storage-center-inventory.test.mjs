@@ -256,10 +256,22 @@ test("Interactive Studio CodexAppServerTransport & AgyStreamTransport hold PID l
   const leaseFilesWhileRunning = fs.readdirSync(path.join(runtimeRoot, "active-leases")).filter((f) => f.startsWith("codex-0.175.0-"));
   assert.equal(leaseFilesWhileRunning.length, 1, "Interactive Codex App Server must hold a live PID lease while running");
 
+  const waitForCondition = async (predicate, timeoutMs = 3_000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return predicate();
+  };
+
   const models = await transport.listModels();
   assert.equal(models.data.length, 1);
-  await new Promise((r) => setTimeout(r, 80));
-  assert.equal(fs.existsSync(path.join(codexRoot, "versions", "0.174.0")), false, "Unleased previous Codex slot must be pruned automatically after healthy interactive RPC");
+  assert.equal(
+    await waitForCondition(() => !fs.existsSync(path.join(codexRoot, "versions", "0.174.0"))),
+    true,
+    "Unleased previous Codex slot must be pruned automatically after healthy interactive RPC"
+  );
   assert.equal(fs.lstatSync(path.join(codexRoot, "previous"), { throwIfNoEntry: false }), undefined);
 
   await transport.close();

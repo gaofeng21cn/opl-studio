@@ -256,39 +256,43 @@ export class CodexAppServerTransport extends EventEmitter {
     child.once("error", (error) => {
       slotLease?.releaseSync();
       if (child.__oplHealthyTimer) clearTimeout(child.__oplHealthyTimer);
-      if (managedSlot && generation === this.stopGeneration && !this.disposed) {
-        void recordManagedEngineLaunchFailure({
-          ...managedSlot,
-          elapsedMs: Date.now() - launchedAtMs
-        }).catch(() => {});
-      }
-      if (this.process !== null && this.process !== child) return;
-      this.#clearPendingServerRequests("app_server_unavailable");
-      this.#failAll(new AppServerTransportError(
-        "app_server_unavailable",
-        `Unable to start codex app-server: ${error.message}`
-      ));
+      void (async () => {
+        if (managedSlot && generation === this.stopGeneration && !this.disposed) {
+          await recordManagedEngineLaunchFailure({
+            ...managedSlot,
+            elapsedMs: Date.now() - launchedAtMs
+          }).catch(() => {});
+        }
+        if (this.process !== null && this.process !== child) return;
+        this.#clearPendingServerRequests("app_server_unavailable");
+        this.#failAll(new AppServerTransportError(
+          "app_server_unavailable",
+          `Unable to start codex app-server: ${error.message}`
+        ));
+      })();
     });
     child.once("exit", (code, signal) => {
       slotLease?.releaseSync();
       if (child.__oplHealthyTimer) clearTimeout(child.__oplHealthyTimer);
       const intentionalStop = generation !== this.stopGeneration || this.disposed;
-      if (managedSlot && !intentionalStop && code !== 0) {
-        void recordManagedEngineLaunchFailure({
-          ...managedSlot,
-          elapsedMs: Date.now() - launchedAtMs
-        }).catch(() => {});
-      }
-      if (this.process !== null && this.process !== child) return;
-      this.initialized = false;
-      this.process = null;
-      this.#clearPendingServerRequests("app_server_exited");
-      this.#failAll(new AppServerTransportError(
-        "app_server_exited",
-        `codex app-server exited (${signal ?? code ?? "unknown"})`,
-        { code, signal, stderr: this.stderrTail }
-      ));
-      this.emit("availability", { available: false, code, signal });
+      void (async () => {
+        if (managedSlot && !intentionalStop && code !== 0) {
+          await recordManagedEngineLaunchFailure({
+            ...managedSlot,
+            elapsedMs: Date.now() - launchedAtMs
+          }).catch(() => {});
+        }
+        if (this.process !== null && this.process !== child) return;
+        this.initialized = false;
+        this.process = null;
+        this.#clearPendingServerRequests("app_server_exited");
+        this.#failAll(new AppServerTransportError(
+          "app_server_exited",
+          `codex app-server exited (${signal ?? code ?? "unknown"})`,
+          { code, signal, stderr: this.stderrTail }
+        ));
+        this.emit("availability", { available: false, code, signal });
+      })();
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {

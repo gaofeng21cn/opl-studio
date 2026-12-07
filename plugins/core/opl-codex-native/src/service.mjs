@@ -112,11 +112,8 @@ function isDesktopAutoPinnedCodex(env) {
     || env?.OPL_CODEX_RUNTIME_SOURCE === "opl_desktop_discovered";
 }
 
-function collectManagedRuntimeBins(home, env) {
+function defaultPlatformManagedRuntimeBins(home, env) {
   const bins = [];
-  if (env.OPL_RUNTIME_ROOT?.trim()) {
-    bins.push(path.resolve(env.OPL_RUNTIME_ROOT.trim(), "current", "bin"));
-  }
   if (process.platform === "darwin") {
     bins.push(
       path.resolve(home, "Library", "Application Support", "OPL", "runtime", "current", "bin"),
@@ -127,7 +124,10 @@ function collectManagedRuntimeBins(home, env) {
     bins.push(path.resolve(localAppData, "OPL", "runtime", "current", "bin"));
   } else {
     const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
-    bins.push(path.resolve(xdgState, "opl", "runtime", "current", "bin"));
+    bins.push(
+      path.resolve(xdgState, "opl", "runtime", "current", "bin"),
+      path.resolve(home, "Library", "Application Support", "OPL", "runtime", "current", "bin")
+    );
   }
   const unique = [];
   for (const b of bins) {
@@ -136,16 +136,24 @@ function collectManagedRuntimeBins(home, env) {
   return unique;
 }
 
+function collectManagedRuntimeBins(home, env) {
+  if (env.OPL_RUNTIME_ROOT?.trim()) {
+    return [path.resolve(env.OPL_RUNTIME_ROOT.trim(), "current", "bin")];
+  }
+  return defaultPlatformManagedRuntimeBins(home, env);
+}
+
 export function codexLaunchEnvironment(env, stateDir) {
   if ((env.OPL_CODEX_BIN && !isDesktopAutoPinnedCodex(env)) || env.CODEX_APP_SERVER_COMMAND) return env;
   const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
   const managedBins = collectManagedRuntimeBins(home, env);
+  const strippedManagedBins = [...managedBins, ...defaultPlatformManagedRuntimeBins(home, env)];
   const pathKey = process.platform === "win32" ? Object.keys(env).find(key => key.toUpperCase() === "PATH") ?? "PATH" : "PATH";
   const searchPath = env[pathKey] ?? (process.platform === "win32" ? process.env.PATH ?? "" : "/usr/bin:/bin");
   const externalParts = searchPath
     .split(path.delimiter)
     .map((p) => p.trim())
-    .filter((p) => Boolean(p) && !managedBins.some((mb) => isSameDir(p, mb)));
+    .filter((p) => Boolean(p) && !strippedManagedBins.some((mb) => isSameDir(p, mb)));
   const mode = readCodexEngineSourcePreference(env, stateDir);
   // Managed-First puts OPL managed current/bin ahead of external PATH; external mode keeps external PATH first.
   const orderedParts = mode === "external"

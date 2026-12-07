@@ -26,13 +26,16 @@ test("a running native Host finds a new managed Codex for the catalog and app se
     const root = custom ? path.join(home, "custom") : path.join(home, "Library", "Application Support", "OPL", "runtime");
     const runtimeBin = path.join(root, "current", "bin");
     const pathBin = path.join(root, "external");
+    const stateDir = path.join(root, "state");
     const log = path.join(root, "calls.jsonl");
-    const env = { HOME: home, PATH: pathBin, ...(custom ? { OPL_RUNTIME_ROOT: root } : {}) };
-    const host = new OplCodexNative({ env, workspaceRoot: home, channelBindingFile: path.join(home, "bindings.json") });
+    const env = { HOME: home, PATH: pathBin, OPL_STATE_DIR: stateDir, ...(custom ? { OPL_RUNTIME_ROOT: root } : {}) };
+    const host = new OplCodexNative({ env, stateDir, workspaceRoot: home, channelBindingFile: path.join(home, "bindings.json") });
     try {
       await host.start();
       assert.equal(host.capabilities().available, false);
-      for (const directory of [runtimeBin, pathBin]) {
+      // Managed-First: external PATH acts as cold-boot fallback until managed current/bin is installed,
+      // after which managed current/bin takes priority; toggling engine_source="external" switches back cleanly.
+      for (const directory of [pathBin, runtimeBin]) {
         await mkdir(directory, { recursive: true });
         const codexPath = path.join(directory, "codex");
         await writeFakeCodexWrapper(codexPath, path.join(directory, "codex.cjs"), `const { appendFileSync } = require("node:fs");
@@ -48,6 +51,19 @@ else if (mode === "app-server") import(${JSON.stringify(fixture)});
         ]);
         await host.transport.stop();
       }
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(path.join(stateDir, "engine-preferences.json"), JSON.stringify({
+        schema: "opl_engine_preferences.v1",
+        engine_source: "external",
+        auto_update_engines: false
+      }));
+      await host.start();
+      assert.equal(host.capabilities().available, true);
+      const externalCodexPath = path.join(pathBin, "codex");
+      assert.deepEqual((await readFile(log, "utf8")).trim().split("\n").slice(-2).map(line => JSON.parse(line)), [
+        [externalCodexPath, "mcp"], [externalCodexPath, "app-server"],
+      ]);
+      await host.transport.stop();
     } finally {
       await host.close();
     }

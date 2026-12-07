@@ -310,9 +310,9 @@ export class AgyStreamTransport extends EventEmitter {
   #resolveExecutable() {
     if (this.explicitCommand === "") return null;
     if (typeof this.explicitCommand === "string" && this.explicitCommand.trim()) {
-      return resolveAgyExecutable({ ...this.env, OPL_AGY_BIN: this.explicitCommand.trim() });
+      return resolveAgyExecutable({ ...this.env, OPL_AGY_BIN: this.explicitCommand.trim() }, this.stateDir);
     }
-    return resolveAgyExecutable(this.env);
+    return resolveAgyExecutable(this.env, this.stateDir);
   }
 
   isConfigured() {
@@ -876,13 +876,15 @@ export class AgyStreamTransport extends EventEmitter {
           });
           child.once("error", (err) => {
             turnLease?.releaseSync();
-            if (managedSlot && !activeState.interrupted) {
-              void recordManagedEngineLaunchFailure({
-                ...managedSlot,
-                elapsedMs: Date.now() - launchedAtMs
-              }).catch(() => {});
-            }
-            reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
+            void (async () => {
+              if (managedSlot && !activeState.interrupted) {
+                await recordManagedEngineLaunchFailure({
+                  ...managedSlot,
+                  elapsedMs: Date.now() - launchedAtMs
+                }).catch(() => {});
+              }
+              reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
+            })();
           });
           child.once("exit", (code, signal) => {
             turnLease?.releaseSync();
@@ -892,16 +894,18 @@ export class AgyStreamTransport extends EventEmitter {
               return;
             }
             if (code !== 0 && !accumulatedText && explicitResultText === null) {
-              if (managedSlot) {
-                void recordManagedEngineLaunchFailure({
-                  ...managedSlot,
-                  elapsedMs: Date.now() - launchedAtMs
-                }).catch(() => {});
-              }
-              reject(new AppServerTransportError(
-                "agy_execution_failed",
-                `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
-              ));
+              void (async () => {
+                if (managedSlot) {
+                  await recordManagedEngineLaunchFailure({
+                    ...managedSlot,
+                    elapsedMs: Date.now() - launchedAtMs
+                  }).catch(() => {});
+                }
+                reject(new AppServerTransportError(
+                  "agy_execution_failed",
+                  `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
+                ));
+              })();
               return;
             }
             if (managedSlot && code === 0) {

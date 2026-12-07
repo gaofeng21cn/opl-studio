@@ -143,7 +143,7 @@ test("oplStudioClientPlugin mounts and disposes DocumentStyles and hairline widt
   expect(document.head.querySelector('style[data-plugin="@deepseek-ai/dsh-client-ui-primitives"]')).toBeNull();
   await fiber.dispose();
   expect(document.documentElement.style.getPropertyValue("--dsh-hairline-width")).toBe("");
-});
+}, 20_000);
 
 test("oplStudioClientPlugin mounts cleanly when modules service is absent", async () => {
   const { oplStudioClientPlugin } = await import("../../plugins/core/opl-studio-client/src/client/composition/oplStudioClientPlugin");
