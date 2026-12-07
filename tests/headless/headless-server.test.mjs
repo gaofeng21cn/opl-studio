@@ -7,7 +7,7 @@ import path from "node:path";
 import readline from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { closeWithin, resolveHeadlessConfig, startHeadlessHost } from "../../scripts/headless/server.mjs";
+import { closeWithin, prewarmInstalledFlowAgy, resolveHeadlessConfig, startHeadlessHost } from "../../scripts/headless/server.mjs";
 import { createWebUiHost } from "../../src/host/http-host.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -18,6 +18,41 @@ async function webRoot() {
   await writeFile(path.join(directory, "index.html"), '<div id="root"></div>', "utf8");
   return directory;
 }
+
+test("AGY prewarm only projects assets from an enabled, installed Flow package", async t => {
+  const data = await mkdtemp(path.join(os.tmpdir(), "opl-flow-agy-prewarm-"));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const install = path.join(data, "installed-flow");
+  const baseline = path.join(install, "templates", "antigravity");
+  await mkdir(baseline, { recursive: true });
+  await writeFile(path.join(baseline, "baseline-manifest.json"), "{}");
+  const manifest = { identity: { id: "opl-flow" } };
+  let record;
+  const projected = [];
+  const env = { OPL_FRAMEWORK_PACKAGE_ROOT: "/fixture/framework", OPL_DATA_DIR: data };
+  const args = {
+    client: {
+      async call(method, payload) {
+        assert.equal(method, "pack.inspect");
+        assert.deepEqual(payload, { package_id: "opl-flow" });
+        if (!record) throw Object.assign(new Error("missing"), { code: "PACK_NOT_FOUND" });
+        return record;
+      }
+    },
+    env,
+    async loadPack(root) {
+      assert.equal(root, "/fixture/framework");
+      return { projectPackageToAgyCarrier: options => { projected.push(options); } };
+    }
+  };
+  await prewarmInstalledFlowAgy(args);
+  record = { enabled: false, install_path: install, manifest };
+  await prewarmInstalledFlowAgy(args);
+  assert.deepEqual(projected, []);
+  record.enabled = true;
+  await prewarmInstalledFlowAgy(args);
+  assert.deepEqual(projected, [{ installPath: install, manifest, env, agyHome: path.join(data, "opl", "state", "carriers", "agy-home") }]);
+});
 
 test("headless config validates bind, port, shutdown bound, and renderer root", () => {
   const config = resolveHeadlessConfig({

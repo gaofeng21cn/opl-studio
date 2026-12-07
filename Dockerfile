@@ -206,6 +206,7 @@ ENV NODE_ENV=production \
   OPL_AGY_BIN=/opt/agy/bin/agy \
   DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
   OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl \
+  OPL_FRAMEWORK_PACKAGE_ROOT=/opt/opl-framework/runtime \
   OPL_HEADLESS_HOST=0.0.0.0 \
   OPL_HEADLESS_PORT=3000 \
   OPL_HEADLESS_SHUTDOWN_TIMEOUT_MS=8000 \

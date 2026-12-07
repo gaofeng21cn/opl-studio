@@ -1,8 +1,11 @@
 import { access } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createWebUiHost } from "../../src/host/http-host.mjs";
+
+import { resolveAgyManagedHomeDir } from "../../packages/host-kit/host-mcp-topology.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -33,6 +36,32 @@ export function resolveHeadlessConfig(env = process.env) {
   };
 }
 
+export async function prewarmInstalledFlowAgy({ client, env, loadPack = async root => {
+  const require = createRequire(path.join(root, "package.json"));
+  return import(pathToFileURL(require.resolve("@opl/pack")).href);
+} }) {
+  const root = env.OPL_FRAMEWORK_PACKAGE_ROOT;
+  if (!root || !client) return;
+  let installed;
+  try {
+    installed = await client.call("pack.inspect", { package_id: "opl-flow" }, 5_000);
+  } catch (error) {
+    if (error.code === "PACK_NOT_FOUND") return;
+    throw error;
+  }
+  if (!installed?.enabled || installed.origin === "external" || !installed.install_path
+    || installed.manifest?.identity?.id !== "opl-flow") return;
+  const baseline = path.join(installed.install_path, "templates", "antigravity", "baseline-manifest.json");
+  if (!await access(baseline).then(() => true, () => false)) return;
+  const { projectPackageToAgyCarrier } = await loadPack(root);
+  // Use the local projector directly. The lifecycle sync can invoke the native
+  // marketplace CLI, which is outside container prewarm's offline boundary.
+  await projectPackageToAgyCarrier({
+    manifest: installed.manifest, installPath: installed.install_path,
+    agyHome: resolveAgyManagedHomeDir(undefined, env), env
+  });
+}
+
 export async function startHeadlessHost({
   config = resolveHeadlessConfig(),
   createHost = createWebUiHost,
@@ -55,6 +84,9 @@ export async function startHeadlessHost({
     webPort: config.port,
     channelBindingFile: env.OPL_STUDIO_CHANNEL_BINDINGS_FILE
       ?? path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "channel-transport-bindings.json")
+  });
+  await prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch(error => {
+    process.stderr.write(`[OPL:agy-prewarm] ${error.code ?? error.message}\n`);
   });
   if (official) {
     const options = { admission: official.admission, resourcesPath, env,

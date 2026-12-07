@@ -8,7 +8,9 @@ import zlib from "node:zlib";
 import { resolveHostNode } from "./node-host-runtime.mjs";
 import { agyOfflineSeedEnvironment } from "./agy-offline-seed.mjs";
 import { codexOfflineSeedEnvironment } from "./codex-offline-seed.mjs";
-import { safeDesktopErrorMessage } from "../packages/host-kit/official-profile.mjs";
+import { officialProfileStateDirectory, safeDesktopErrorMessage } from "../packages/host-kit/official-profile.mjs";
+
+export { ensureBundledFleetBridge } from "./fleet-bridge-bootstrap.mjs";
 
 const FULL_RUNTIME_RESOURCE_DIR = "opl-studio-full-runtime";
 const FULL_RUNTIME_MANIFEST = "full-package-manifest.json";
@@ -457,14 +459,6 @@ function installedFrameworkIdentity(homeDir) {
   return readJsonRecord(path.join(root, ".opl-framework-installed-source-identity.json"));
 }
 
-function officialProfileStateDirectory(homeDir, env) {
-  if (env.OPL_STATE_DIR?.trim()) return path.resolve(env.OPL_STATE_DIR);
-  const data = env.OPL_DATA_DIR?.trim();
-  return data
-    ? path.join(path.resolve(data), "opl", "state")
-    : path.join(homeDir, "Library", "Application Support", "OPL", "state");
-}
-
 /**
  * The Standard installer creates the Framework runtime before the packaged
  * App can capture its first-install admission. Persist the admission before
@@ -473,7 +467,7 @@ function officialProfileStateDirectory(homeDir, env) {
  */
 export function captureStableOfficialProfileIntent({ homeDir = os.homedir(), env = process.env, platform = process.platform } = {}) {
   if (platform !== "darwin") return { status: "skipped", reason: "non_macos" };
-  const stateDir = officialProfileStateDirectory(homeDir, env);
+  const stateDir = officialProfileStateDirectory({ homeDir, env });
   const completePath = path.join(stateDir, OFFICIAL_PROFILE_COMPLETE);
   const attemptPath = path.join(stateDir, OFFICIAL_PROFILE_ATTEMPT);
   const intentPath = path.join(stateDir, OFFICIAL_PROFILE_INTENT);

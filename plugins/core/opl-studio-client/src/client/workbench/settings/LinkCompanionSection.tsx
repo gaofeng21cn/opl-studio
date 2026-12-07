@@ -193,7 +193,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     catch (err) {
       const code = typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code ?? "") : "";
       if (code === "link_standalone_unavailable") {
-        setError(zh ? "尚未检测到 OPL Link 独立菜单栏程序。请先启动一次 OPL Link，或安装后再开启。" : "OPL Link standalone assistant was not found. Install or open OPL Link once to enable background access.");
+        setError(zh ? "请安装 OPL Fleet Bridge 后重试。" : "Install OPL Fleet Bridge, then try again.");
       } else {
         setError(zh ? "操作未完成。请查看连接状态后重试。" : "Could not complete the action. Check the connection status and try again.");
       }
@@ -214,8 +214,17 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
   const primaryDetail = standaloneActive
     ? (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。当前由独立后台托管，退出 OPL App 后手机仍可保持在线。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Managed by the standalone background host so phone access stays online after OPL App closes.")
     : (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。电脑需保持联网并运行 OPL App。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Keep this computer online with OPL App running.");
+  const fleetBridge = state?.fleetBridge;
+  const showFleetBridge = Boolean(fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
+  const fleetBridgeStatus = !fleetBridge?.installed
+    ? (zh ? "舰桥未安装" : "Fleet Bridge is missing")
+    : !fleetBridge.fleetLinkEnabled
+      ? (zh ? "手机远控插件已关闭" : "Phone access plugin is off")
+      : !fleetBridge.running
+        ? (zh ? "舰桥已退出" : "Fleet Bridge is stopped")
+        : (zh ? "舰桥运行中" : "Fleet Bridge is running");
   return <><SettingsGroup title="OPL Link">
-    <SettingRow label={zh ? "在 iPhone 或 iPad 上继续" : "Continue on iPhone or iPad"} detail={primaryDetail}>
+    <SettingRow label={zh ? "在 iPhone 或 iPad 上继续" : "Continue on iPhone or iPad"} detail={showFleetBridge && !standaloneActive ? (zh ? "通过 OPL Fleet Bridge 开启此电脑的手机远控。" : "Start phone access for this computer with OPL Fleet Bridge.") : primaryDetail}>
       {remoteEnabled ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => {
         setPairing(null);
         if (bridge.disableInternet) {
@@ -227,7 +236,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         updateState(next);
         if (receipt?.status !== "executed" || next.internet?.status !== "disabled") throw new Error("Phone access could not be turned off");
       })}>{zh ? "关闭手机访问" : "Turn off phone access"}</button> :
-        <button className="settings-action-button" type="button" disabled={busy || !connection} onClick={() => void run(async () => {
+        <button className="settings-action-button" type="button" disabled={busy || !connection || (showFleetBridge && !standaloneActive)} onClick={() => void run(async () => {
           updateStatus(await bridge.enableInternet());
         })}><Smartphone size={14} aria-hidden="true" />{zh ? "开启手机访问" : "Enable phone access"}</button>}
     </SettingRow>
@@ -241,13 +250,19 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
       {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL 账号" : "Open OPL account"}</button> : null}
       {(connectionReplaced || needsRecovery(state?.internet)) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { recoveryAttempt.current = 0; updateStatus(await bridge.reconnectInternet()); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "立即重连" : "Reconnect now"}</button> : null}
     </SettingRow>
-    {showBackgroundControls ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用本机对话与智能体工具。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
+    {showFleetBridge ? <SettingRow label="OPL Fleet Bridge">
+      <span className="settings-status" role="status">{fleetBridgeStatus}</span>
+      {fleetBridge?.installed && bridge.openMenuBar ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { await bridge.openMenuBar!(); await refresh(); })}>{zh ? "打开舰桥面板" : "Open Fleet Bridge"}</button> : null}
+      {bridge.setBackgroundService && (!standaloneActive || !fleetBridge?.fleetLinkEnabled) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: true })); })}>{fleetBridge?.installed ? (zh ? "启用手机远控" : "Start phone access") : (zh ? "安装舰桥" : "Install Fleet Bridge")}</button> : null}
+      {standaloneActive && fleetBridge?.fleetLinkEnabled && bridge.setBackgroundService ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: false })); })}>{zh ? "停用远控插件" : "Disable phone access plugin"}</button> : null}
+    </SettingRow> : null}
+    {showBackgroundControls && !showFleetBridge ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用本机对话与智能体工具。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
       <Switch label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} checked={standaloneActive} disabled={busy || !bridge.setBackgroundService} onChange={next => {
         if (!bridge.setBackgroundService) return;
         void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: next })); });
       }} />
     </SettingRow> : null}
-    {standaloneActive && (bridge.setPreferences || (bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active))) ? <SettingRow label={zh ? "右上角状态栏协同" : "Menu bar icon cooperation"} detail={state?.menuBar?.active ? (zh ? "已与 OPL Link 合并为单个右上角状态栏图标；关闭共用或隐藏菜单栏时将自动恢复 OPL 托盘。" : "Sharing one status bar icon with OPL Link; OPL App tray restores automatically if hidden or stopped.") : (zh ? "打开原生菜单栏助手，可直接切换开关、弹出扫码与快捷操控 OPL App。" : "Open the native menu bar assistant to toggle access, show pairing QR, or control OPL App.")}>
+    {!showFleetBridge && standaloneActive && (bridge.setPreferences || (bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active))) ? <SettingRow label={zh ? "右上角状态栏协同" : "Menu bar icon cooperation"} detail={state?.menuBar?.active ? (zh ? "已与 OPL Link 合并为单个右上角状态栏图标；关闭共用或隐藏菜单栏时将自动恢复 OPL 托盘。" : "Sharing one status bar icon with OPL Link; OPL App tray restores automatically if hidden or stopped.") : (zh ? "打开原生菜单栏助手，可直接切换开关、弹出扫码与快捷操控 OPL App。" : "Open the native menu bar assistant to toggle access, show pairing QR, or control OPL App.")}>
       <span className="runtime-setting-control">
         {bridge.setPreferences ? <Switch label={zh ? "共用单个状态栏图标" : "Single shared menu bar icon"} checked={state?.menuBar?.singleIconCooperation ?? true} disabled={busy} onChange={next => {
           void run(async () => {
