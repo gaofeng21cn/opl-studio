@@ -147,6 +147,8 @@ export type DshProfileBootRecovery = {
 export type DshPluginUpdateProjection = {
   schema: "opl_dsh_plugin_updates.v1";
   profile: string;
+  channel?: "stable" | "canary";
+  snapshotId?: string | null;
   checkedAt: string;
   plugins: Record<string, { installed: string | null; available: string | null; state: "current" | "update_available" | "unavailable"; reason?: string }>;
   profileBootRecovery?: DshProfileBootRecovery | null;
@@ -275,14 +277,14 @@ export type OplStudioSurface = Pick<
   readComputerUse?: () => Promise<ComputerUseState>;
   setComputerUse?: (request: { enabled?: boolean; consentMode?: ComputerUseConsentMode }) => Promise<ComputerUseState>;
   performComputerUseAction?: (request: ComputerUseActionRequest) => Promise<ComputerUseState>;
-  readDshPluginCatalog?: (request?: { includeUpdates?: boolean }) => Promise<DshPluginCatalogProjection>;
+  readDshPluginCatalog?: (request?: { includeUpdates?: boolean; channel?: "stable" | "canary" }) => Promise<DshPluginCatalogProjection>;
   manageDshPlugin?: (request: DshPluginManageRequest) => Promise<DshPluginCatalogProjection>;
   linkCompanion?: LinkCompanionManagement;
   eventSourceUrl?: string;
   readClientModuleGraph?: () => Promise<DshClientModuleGraph>;
   readClientModuleBoot?: () => Promise<import("@deepseek-ai/dsh-host-webserver").IndexInjection[]>;
-  readDshPluginUpdates?: () => Promise<DshPluginUpdateProjection>;
-  updateDshPlugins?: (request: { all?: boolean; packages?: string[] }) => Promise<DshPluginUpdateResult>;
+  readDshPluginUpdates?: (request?: { channel?: "stable" | "canary" }) => Promise<DshPluginUpdateProjection>;
+  updateDshPlugins?: (request: { all?: boolean; packages?: string[]; channel?: "stable" | "canary" }) => Promise<DshPluginUpdateResult>;
   reloadRenderer?: () => Promise<{ accepted: boolean; mode: "renderer_reload" }>;
   listMaterialSpaces?: (request?: { refresh?: boolean }) => Promise<MaterialSpaceCatalog>;
   scanProjectDeliverables?: (request: { projectId: string; workItemId?: string; query?: string; category?: string }) => Promise<ProjectDeliverablesScan>;

@@ -88,7 +88,8 @@ async function dispatchApi(req, res, hostCore) {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/host/plugin-updates") {
-    json(res, 200, await hostCore.invoke("readDshPluginUpdates"));
+    const channel = url.searchParams.get("channel");
+    json(res, 200, await hostCore.invoke("readDshPluginUpdates", channel ? { channel } : {}));
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/client-modules/graph") {
@@ -100,8 +101,10 @@ async function dispatchApi(req, res, hostCore) {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/host/plugin-catalog") {
+    const channel = url.searchParams.get("channel");
     json(res, 200, await hostCore.invoke("readDshPluginCatalog", {
-      includeUpdates: url.searchParams.get("includeUpdates") === "1"
+      includeUpdates: url.searchParams.get("includeUpdates") === "1",
+      ...(channel ? { channel } : {})
     }));
     return;
   }

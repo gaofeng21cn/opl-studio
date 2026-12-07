@@ -282,13 +282,112 @@ function sameCompatTrackRange(baseline) {
   return parsed.major === 0 ? `^0.${parsed.minor}.0` : `^${parsed.major}.0.0`;
 }
 
+export const CURRENT_SHELL_ABI = 1;
+const GITHUB_RAW_HOST = ["raw", "githubusercontent", "com"].join(".");
+
+export function normalizeUpdateChannel(rawChannel, env = process.env) {
+  const candidate = String(rawChannel ?? env?.OPL_UPDATE_CHANNEL ?? "").trim().toLowerCase();
+  if (candidate === "canary") return "canary";
+  if (candidate === "stable") return "stable";
+  return null;
+}
+
+/** Parse composition_id (e.g. "opl-studio-client-0.1.33+opl-agy-native-0.1.7") into package->version map. */
+export function parseChannelCompositionVersions(compositionId) {
+  const versions = {};
+  if (typeof compositionId !== "string" || !compositionId.trim()) return versions;
+  for (const part of compositionId.split("+")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^(@[a-z0-9-]+\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)$/);
+    if (!match) continue;
+    const [, rawName, ver] = match;
+    if (!semver.valid(ver)) continue;
+    const fullName = rawName.startsWith("@") ? rawName : `@gaofeng21cn/${rawName}`;
+    versions[fullName] = ver;
+  }
+  return versions;
+}
+
+function isValidChannelManifest(doc, expectedChannel) {
+  return Boolean(
+    doc
+      && typeof doc === "object"
+      && !Array.isArray(doc)
+      && doc.schema === "opl_channel_manifest.v1"
+      && doc.channel === expectedChannel
+      && typeof doc.snapshot_id === "string"
+      && doc.snapshot_id.length >= 3
+      && Number.isInteger(doc.min_shell_abi)
+      && doc.min_shell_abi >= 0
+      && typeof doc.dsh_plugins?.composition_id === "string"
+  );
+}
+
+/** Resolve opl_channel_manifest.v1 from edge mirror with Fail-Open to GitHub raw. */
+export async function resolveOplChannelManifest({
+  channel = "stable",
+  channelManifestUrl,
+  mirrorOrigin,
+  fetchImpl = fetch,
+  timeoutMs = 5000,
+  env = process.env
+} = {}) {
+  const normalizedChannel = channel === "canary" ? "canary" : "stable";
+  const urls = [];
+  if (channelManifestUrl) {
+    urls.push(channelManifestUrl);
+  } else {
+    const activeMirror = effectiveDshMirrorOrigin({ mirrorOrigin, env, hasCustomFetch: fetchImpl !== fetch });
+    if (activeMirror) urls.push(`${activeMirror}/channels/${normalizedChannel}/manifest.json`);
+    urls.push(`https://${GITHUB_RAW_HOST}/gaofeng21cn/opl-release/main/channels/${normalizedChannel}/manifest.json`);
+  }
+  for (const url of urls) {
+    try {
+      const res = await fetchImpl(url, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 5000))
+      });
+      if (!res?.ok) continue;
+      const doc = await res.json();
+      if (isValidChannelManifest(doc, normalizedChannel)) return doc;
+    } catch {
+      // Try next candidate or allow caller to fail open when offline.
+    }
+  }
+  return null;
+}
+
 /** Resolve published versions from the anonymous public release feed with DSH metadata admission. */
-export async function resolvePublicFeedVersions(names, dir, installAnchor, { feedUrl = process.env.OPL_DSH_PLUGIN_FEED_URL || PUBLIC_FEED_URL, fetchImpl = fetch, timeoutMs = 15000, mirrorOrigin, env = process.env } = {}) {
+export async function resolvePublicFeedVersions(names, dir, installAnchor, { feedUrl = process.env.OPL_DSH_PLUGIN_FEED_URL || PUBLIC_FEED_URL, fetchImpl = fetch, timeoutMs = 15000, mirrorOrigin, env = process.env, channel, channelManifestUrl } = {}) {
   const { readManifest, runtimeVersion } = readPackageMetadataResolvers(dir, installAnchor);
   const allowLoopbackHttp = isLoopbackHttpFeed(feedUrl);
   const activeMirror = feedUrl === PUBLIC_FEED_URL
     ? effectiveDshMirrorOrigin({ mirrorOrigin, env, hasCustomFetch: fetchImpl !== fetch })
     : null;
+  const requestedChannel = normalizeUpdateChannel(channel, env);
+  const channelDoc = (requestedChannel || channelManifestUrl)
+    ? await resolveOplChannelManifest({
+        channel: requestedChannel ?? "stable",
+        channelManifestUrl,
+        mirrorOrigin,
+        fetchImpl,
+        timeoutMs,
+        env
+      })
+    : null;
+  if (channelDoc && channelDoc.min_shell_abi > CURRENT_SHELL_ABI) {
+    return Object.fromEntries(names.map((name) => [name, {
+      available: false,
+      reason: "shell_upgrade_required",
+      channel: channelDoc.channel,
+      snapshotId: channelDoc.snapshot_id
+    }]));
+  }
+  const stablePinnedVersions = channelDoc?.channel === "stable"
+    ? parseChannelCompositionVersions(channelDoc.dsh_plugins?.composition_id)
+    : null;
+
   let feed = null;
   if (activeMirror) {
     try {
@@ -334,6 +433,7 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
   const resolved = {};
   for (const name of names) {
     const baseline = readManifest(name).version;
+    const pinnedCeiling = stablePinnedVersions?.[name];
     const entries = Array.isArray(feed.plugins[name]) ? feed.plugins[name] : [];
     const trackRange = sameCompatTrackRange(baseline);
     const validEntries = entries
@@ -341,7 +441,20 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
         && semver.valid(entry.version)
         && !semver.prerelease(entry.version))
       .sort((left, right) => semver.rcompare(left.version, right.version));
-    const upgradeOrSame = validEntries.filter(entry => semver.satisfies(entry.version, "^" + baseline));
+    const upgradeOrSame = validEntries.filter(entry =>
+      semver.satisfies(entry.version, "^" + baseline)
+      && (!pinnedCeiling || semver.lte(entry.version, pinnedCeiling))
+    );
+    if (pinnedCeiling && semver.lte(pinnedCeiling, baseline) && validEntries.length > 0) {
+      resolved[name] = {
+        available: true,
+        version: baseline,
+        source: "public_feed",
+        channel: channelDoc?.channel,
+        snapshotId: channelDoc?.snapshot_id ?? null
+      };
+      continue;
+    }
     let selected = null;
     let sawIncompatibleNewer = false;
     for (const entry of upgradeOrSame) {
@@ -360,7 +473,15 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
       if (semver.gt(entry.version, baseline)) sawIncompatibleNewer = true;
     }
     if (selected) {
-      resolved[name] = { available: true, version: selected.version, tarballUrl: selected.tarballUrl, integrity: selected.integrity, source: "public_feed" };
+      resolved[name] = {
+        available: true,
+        version: selected.version,
+        tarballUrl: selected.tarballUrl,
+        integrity: selected.integrity,
+        source: "public_feed",
+        channel: channelDoc?.channel,
+        snapshotId: channelDoc?.snapshot_id ?? null
+      };
       continue;
     }
     const olderCompatible = !sawIncompatibleNewer && validEntries.find((entry) => {
@@ -369,7 +490,13 @@ export async function resolvePublicFeedVersions(names, dir, installAnchor, { fee
       return !evaluatePluginCompatibility(manifest, {}, runtimeVersion);
     });
     resolved[name] = olderCompatible
-      ? { available: true, version: baseline, source: "public_feed" }
+      ? {
+          available: true,
+          version: baseline,
+          source: "public_feed",
+          channel: channelDoc?.channel,
+          snapshotId: channelDoc?.snapshot_id ?? null
+        }
       : { available: false, reason: "no_compatible_version" };
   }
   return resolved;
@@ -482,7 +609,7 @@ export function normalizePluginNames(names, available) {
   });
 }
 
-async function resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env }) {
+async function resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl }) {
   const dir = resolveProfileDir(profile, home);
   initProfile(dir, []);
   const snapshot = await inspectProfile({ installAnchor, home });
@@ -496,7 +623,7 @@ async function resolveUpdatePlan({ installAnchor, home, names, view, token, feed
     resolved = await resolveRegistryVersions(selected, dir, installAnchor, view);
   } else {
     try {
-      resolved = await resolvePublicFeedVersions(selected, dir, installAnchor, { feedUrl, fetchImpl, mirrorOrigin, env });
+      resolved = await resolvePublicFeedVersions(selected, dir, installAnchor, { feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl });
       source = "public_feed";
     } catch (error) {
       if (hasProfileRegistryToken(dir)) {
@@ -514,6 +641,12 @@ async function resolveUpdatePlan({ installAnchor, home, names, view, token, feed
     try { return JSON.parse(fs.readFileSync(carrierRequire.resolve(`${name}/package.json`), "utf8")).version; }
     catch { return undefined; }
   };
+  let resolvedChannel = normalizeUpdateChannel(channel, env);
+  let snapshotId = null;
+  for (const name of selected) {
+    if (!resolvedChannel && resolved[name]?.channel) resolvedChannel = resolved[name].channel;
+    if (!snapshotId && resolved[name]?.snapshotId) snapshotId = resolved[name].snapshotId;
+  }
   const plugins = Object.fromEntries(selected.map(name => {
     const installed = current[name] ?? baselineVersion(name) ?? null;
     const candidate = resolved[name]?.available ? resolved[name].version : null;
@@ -525,21 +658,30 @@ async function resolveUpdatePlan({ installAnchor, home, names, view, token, feed
       reason: resolved[name]?.reason
     }];
   }));
-  return { dir, source, resolved, plugins };
+  return { dir, source, resolved, plugins, channel: resolvedChannel ?? undefined, snapshotId };
 }
 
-export async function checkRegistryUpdates({ installAnchor, home, names, cwd = process.cwd(), view, token, feedUrl, fetchImpl, mirrorOrigin, env } = {}) {
-  const plan = await resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env });
-  return { schema: "opl_dsh_plugin_updates.v1", profile, source: plan.source, plugins: plan.plugins, checkedAt: new Date().toISOString(), cwd };
+export async function checkRegistryUpdates({ installAnchor, home, names, cwd = process.cwd(), view, token, feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl } = {}) {
+  const plan = await resolveUpdatePlan({ installAnchor, home, names, view, token, feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl });
+  return {
+    schema: "opl_dsh_plugin_updates.v1",
+    profile,
+    source: plan.source,
+    ...(plan.channel ? { channel: plan.channel } : {}),
+    ...(plan.snapshotId ? { snapshotId: plan.snapshotId } : {}),
+    plugins: plan.plugins,
+    checkedAt: new Date().toISOString(),
+    cwd
+  };
 }
 
 export async function updateRegistryPlugins({ installAnchor, home, names, all = false, token, cwd = process.cwd(),
-  view, run = runPluginCommand, feedUrl, fetchImpl, mirrorOrigin, env } = {}) {
+  view, run = runPluginCommand, feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl } = {}) {
   if (!all && !names?.length) throw new Error("Specify all or at least one plugin");
   const dir = resolveProfileDir(profile, home);
   initProfile(dir, []);
   if (token) ensureProfileNpmrc(dir, token);
-  const plan = await resolveUpdatePlan({ installAnchor, home, names: all ? undefined : names, view, token, feedUrl, fetchImpl, mirrorOrigin, env });
+  const plan = await resolveUpdatePlan({ installAnchor, home, names: all ? undefined : names, view, token, feedUrl, fetchImpl, mirrorOrigin, env, channel, channelManifestUrl });
   const toInstall = Object.entries(plan.plugins).filter(([, value]) => value.state === "update_available");
   const failures = Object.fromEntries(Object.entries(plan.plugins).filter(([, value]) => value.state === "unavailable").map(([name, value]) => [name, value.reason]));
   if (!toInstall.length) {

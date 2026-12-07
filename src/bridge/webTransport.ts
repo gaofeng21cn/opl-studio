@@ -194,9 +194,15 @@ export function installWebTransport(): void {
     },
     eventSourceUrl,
     readClientModuleGraph: () => requestJson("/api/client-modules/graph"),
-    readDshPluginUpdates: () => requestJson("/api/host/plugin-updates"),
+    readDshPluginUpdates: (request) => requestJson(`/api/host/plugin-updates${request?.channel ? `?channel=${encodeURIComponent(request.channel)}` : ""}`),
     updateDshPlugins: request => postJson("/api/host/plugin-update", request),
-    readDshPluginCatalog: (request) => requestJson(`/api/host/plugin-catalog${request?.includeUpdates ? "?includeUpdates=1" : ""}`),
+    readDshPluginCatalog: (request) => {
+      const params = new URLSearchParams();
+      if (request?.includeUpdates) params.set("includeUpdates", "1");
+      if (request?.channel) params.set("channel", request.channel);
+      const qs = params.toString();
+      return requestJson(`/api/host/plugin-catalog${qs ? `?${qs}` : ""}`);
+    },
     manageDshPlugin: request => postJson("/api/host/plugin-manage", request),
     platformCapabilities: {
       workspaceRootSelection: false,

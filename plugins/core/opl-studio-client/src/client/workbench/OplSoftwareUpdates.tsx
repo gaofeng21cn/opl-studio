@@ -28,6 +28,7 @@ export function dshPluginFailureMessage(reason: string | undefined, zh: boolean)
     network: ["网络连接失败", "Network connection failed"],
     feed_unavailable: ["公开插件更新清单暂不可用，稍后将自动重试", "Public plugin update index is temporarily unavailable; will retry automatically"],
     no_compatible_version: ["暂无适配当前应用核心的新版本", "No newer version compatible with this app core is published yet"],
+    shell_upgrade_required: ["该通道新版本需要先升级桌面客户端基座", "A desktop app upgrade is required before installing this channel snapshot"],
     integrity_mismatch: ["更新包校验失败，已拒绝安装以保护当前环境", "Update integrity verification failed; rejected to keep the installation safe"],
     invalid_feed_response: ["插件更新清单格式异常", "Plugin update index response was invalid"],
     invalid_registry_response: ["软件源返回了异常格式的版本信息", "Registry returned an invalid version response"],
@@ -72,8 +73,9 @@ export type SoftwareUpdatesSummary = {
   billionContextUpdateReady: boolean;
 };
 
-function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false, externalReloadReady = false, hideBulkUpdateButton = false, refreshRevision = 0, onSummaryChange, onRestartRequired, onReloadReady }: {
+function DshPluginUpdates({ locale, updateChannel = "stable", dshCatalog, externalRestartRequired = false, externalReloadReady = false, hideBulkUpdateButton = false, refreshRevision = 0, onSummaryChange, onRestartRequired, onReloadReady }: {
   locale: "zh" | "en";
+  updateChannel?: "stable" | "canary";
   dshCatalog?: DshPluginCatalogProjection | null;
   externalRestartRequired?: boolean;
   externalReloadReady?: boolean;
@@ -96,12 +98,12 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
   useEffect(() => {
     let active = true;
     if (typeof bridge?.readDshPluginUpdates !== "function") return;
-    void bridge.readDshPluginUpdates().then(
+    void bridge.readDshPluginUpdates({ channel: updateChannel }).then(
       value => { if (active) { setProjection(value); setError(""); } },
       reason => { if (active) setError(String(reason)); }
     );
     return () => { active = false; };
-  }, [bridge, refreshRevision, checkNonce]);
+  }, [bridge, refreshRevision, checkNonce, updateChannel]);
   const friendlyLabelMap = useMemo(() => new Map(
     (dshCatalog?.entries ?? []).map(entry => [entry.packageName, entry.labelI18n[locale] ?? entry.pluginId])
   ), [dshCatalog, locale]);
@@ -155,7 +157,7 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
     if (!bridge.updateDshPlugins || busy) return;
     setBusy(true); setError("");
     try {
-      const result = await bridge.updateDshPlugins({ all: true });
+      const result = await bridge.updateDshPlugins({ all: true, channel: updateChannel });
       const installedCount = Object.keys(result.installed ?? {}).length;
       if (installedCount > 0 && result.reloadMode === "renderer_reload") {
         setReloadReady(true);
@@ -169,7 +171,7 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
         setError((zh ? "部分扩展组件未完成更新：" : "Some extension components could not be updated: ")
           + failures.map(([name, reason]) => `${friendlyLabelMap.get(name) ?? name.replace(/^@gaofeng21cn\//, "")}（${dshPluginFailureMessage(reason, zh)}）`).join("、"));
       }
-      setProjection(await bridge.readDshPluginUpdates!());
+      setProjection(await bridge.readDshPluginUpdates!({ channel: updateChannel }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setBusy(false); }
   };
@@ -219,9 +221,10 @@ function DshPluginUpdates({ locale, dshCatalog, externalRestartRequired = false,
 }
 
 /** Unified software & plugin updates view across all origins without carrier discrimination. */
-export function OplSoftwareUpdates({ model, locale, actionBusyKey, onAction, onManageSources, onInspectSoftware, dshCatalog, dshRestartRequired = false, dshReloadReady = false, hideBulkDshUpdateButton = false, refreshRevision = 0, onPluginUpdateSummary, onDshRestartRequired, onDshReloadReady }: {
+export function OplSoftwareUpdates({ model, locale, updateChannel = "stable", actionBusyKey, onAction, onManageSources, onInspectSoftware, dshCatalog, dshRestartRequired = false, dshReloadReady = false, hideBulkDshUpdateButton = false, refreshRevision = 0, onPluginUpdateSummary, onDshRestartRequired, onDshReloadReady }: {
   model: WorkbenchModel;
   locale: "zh" | "en";
+  updateChannel?: "stable" | "canary";
   actionBusyKey: string | null;
   onAction(request: SettingsActionRequest): void;
   onManageSources?: () => void;
@@ -394,5 +397,5 @@ export function OplSoftwareUpdates({ model, locale, actionBusyKey, onAction, onM
         {rowError ? <p role="alert">{rowError}</p> : null}
       </div>;
     })}
-  </section><DshPluginUpdates locale={locale} dshCatalog={effectiveCatalog} externalRestartRequired={dshRestartRequired} externalReloadReady={dshReloadReady} hideBulkUpdateButton={hideBulkDshUpdateButton} refreshRevision={refreshRevision} onSummaryChange={setDshUpdatesCount} onRestartRequired={onDshRestartRequired} onReloadReady={onDshReloadReady} /></>;
+  </section><DshPluginUpdates locale={locale} updateChannel={updateChannel} dshCatalog={effectiveCatalog} externalRestartRequired={dshRestartRequired} externalReloadReady={dshReloadReady} hideBulkUpdateButton={hideBulkDshUpdateButton} refreshRevision={refreshRevision} onSummaryChange={setDshUpdatesCount} onRestartRequired={onDshRestartRequired} onReloadReady={onDshReloadReady} /></>;
 }

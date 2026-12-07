@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { capturePageScreenshot } from "./cdp.mjs";
 import { projectFrameworkReadiness, runPreviewSmoke } from "./preview-smoke.mjs";
+import { runAllPagesWalkthrough } from "./ui-all-pages-walkthrough.mjs";
 
 export const STABLE_PRODUCT = Object.freeze({ productName: "One Person Lab", bundleId: "cn.onepersonlab.opl" });
 
@@ -144,6 +146,9 @@ export async function runStableSmoke(context) {
   const checks = { ...preview.checks };
   checks.desktopHostReadiness = desktopHostReadiness;
   checks.frameworkReadiness = frameworkReadiness;
+  const walkthroughDir = context.options?.skipUiWalkthrough === true
+    ? null
+    : (context.options?.uiWalkthroughOutputDir || (context.options?.artifacts ? path.join(context.options.artifacts, "ui-walkthrough-atlas") : null));
   if (preview.status === "passed" && frameworkReadiness.status === "passed") {
     progress({ phase: "codex-readiness", status: "started", at: new Date().toISOString(), phaseTimeoutMs });
     checks.codexReadiness = await runCodexReadiness({ evaluate: evaluatePhase });
@@ -151,15 +156,48 @@ export async function runStableSmoke(context) {
     progress({ phase: "runtime-refresh", status: "started", at: new Date().toISOString(), phaseTimeoutMs });
     checks.runtimeRefresh = await runRuntimeRefresh({ evaluate: evaluatePhase, timeoutMs: phaseTimeoutMs });
     progress({ phase: "runtime-refresh", status: checks.runtimeRefresh.status, at: new Date().toISOString() });
+    if (walkthroughDir) {
+      progress({ phase: "ui-all-pages-walkthrough", status: "started", at: new Date().toISOString(), outputDir: walkthroughDir });
+      const walkthroughReport = await runAllPagesWalkthrough({
+        evaluate: evaluatePhase,
+        captureScreenshot: context.options?.cdpPort
+          ? () => capturePageScreenshot({ port: context.options.cdpPort, timeoutMs: phaseTimeoutMs })
+          : undefined,
+        outputDir: walkthroughDir
+      });
+      checks.uiAllPagesWalkthrough = {
+        status: walkthroughReport.status,
+        violationCount: walkthroughReport.violationCount,
+        surfaceCount: walkthroughReport.surfaces?.length ?? 0,
+        domains: walkthroughReport.domains,
+        reportPath: "ui-walkthrough-atlas/ui-walkthrough-report.json",
+        atlasPath: "ui-walkthrough-atlas/ui-atlas.html"
+      };
+      progress({
+        phase: "ui-all-pages-walkthrough",
+        status: checks.uiAllPagesWalkthrough.status,
+        at: new Date().toISOString(),
+        violationCount: checks.uiAllPagesWalkthrough.violationCount,
+        surfaceCount: checks.uiAllPagesWalkthrough.surfaceCount
+      });
+    }
   }
-  const status = preview.status === "passed" && checks.codexReadiness?.status === "passed" && checks.frameworkReadiness?.status === "passed" && checks.runtimeRefresh?.status === "passed" ? "passed" : "failed";
+  const walkthroughPassed = !walkthroughDir || checks.uiAllPagesWalkthrough?.status === "passed";
+  const status = preview.status === "passed"
+    && checks.codexReadiness?.status === "passed"
+    && checks.frameworkReadiness?.status === "passed"
+    && checks.runtimeRefresh?.status === "passed"
+    && walkthroughPassed
+    ? "passed"
+    : "failed";
   return {
     ...preview, schema: "opl_studio_stable_smoke.v1", status, checks,
     generationRequested: false,
     blockers: [...preview.blockers,
       ...(checks.codexReadiness?.status === "passed" ? [] : ["codex_protocol_readiness_not_proven"]),
       ...(checks.frameworkReadiness?.status === "passed" ? [] : ["framework_host_or_selected_full_seed_not_proven"]),
-      ...(checks.runtimeRefresh?.status === "passed" ? [] : ["production_runtime_refresh_not_proven"])]
+      ...(checks.runtimeRefresh?.status === "passed" ? [] : ["production_runtime_refresh_not_proven"]),
+      ...(walkthroughPassed ? [] : ["ui_all_pages_walkthrough_not_proven"])]
   };
 }
 

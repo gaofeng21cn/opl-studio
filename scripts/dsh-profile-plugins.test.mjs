@@ -28,6 +28,7 @@ import {
   DEFAULT_OPL_MIRROR_ORIGIN,
   checkRegistryUpdates as checkUpdatesFromHostKit,
   downloadVerifiedPluginTarball,
+  parseChannelCompositionVersions,
   resolveOplMirrorOrigin,
   rewriteDshFeedUrlToMirror,
   updateRegistryPlugins as updatePluginsFromHostKit
@@ -653,4 +654,100 @@ test("pruneSupersededProfileOverrides removes older OPL overrides while keeping 
   assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-runtime-status"))).isDirectory());
   assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-superagent"))).isDirectory());
   assert.ok((await fs.stat(path.join(profileDir, "node_modules", "billion-context"))).isDirectory());
+});
+
+test("Stable vs Canary channel manifest pins Stable plugin upgrades to composition_id and enforces min_shell_abi", async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-channel-manifest-pin-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  assert.deepEqual(
+    parseChannelCompositionVersions("opl-studio-client-0.1.32+opl-agy-native-0.1.6"),
+    {
+      "@gaofeng21cn/opl-studio-client": "0.1.32",
+      "@gaofeng21cn/opl-agy-native": "0.1.6"
+    }
+  );
+
+  const home = path.join(temp, "dsh-home");
+  const carrierDir = path.join(temp, "carrier");
+  const name = "@gaofeng21cn/opl-studio-client";
+  const bundledVersion = "0.1.31";
+  const stableVersion = "0.1.32";
+  const canaryVersion = "0.1.33";
+  const bootManifest = JSON.parse(await fs.readFile(path.join(root, "node_modules/@deepseek-ai/dsh-app-boot/package.json"), "utf8"));
+  const studioClientManifest = JSON.parse(await fs.readFile(path.join(root, "plugins/core/opl-studio-client/package.json"), "utf8"));
+  await fs.mkdir(path.join(carrierDir, "node_modules", "@gaofeng21cn", "opl-studio-client"), { recursive: true });
+  await fs.writeFile(path.join(carrierDir, "node_modules", "@gaofeng21cn", "opl-studio-client", "package.json"), JSON.stringify({
+    ...studioClientManifest, name, version: bundledVersion, engines: { dsh: dshCohortVersion }
+  }));
+  await fs.mkdir(path.join(carrierDir, "node_modules", "@deepseek-ai", "dsh-app-boot"), { recursive: true });
+  await fs.writeFile(path.join(carrierDir, "node_modules", "@deepseek-ai", "dsh-app-boot", "package.json"), JSON.stringify(bootManifest));
+  const installAnchor = path.join(carrierDir, "package.json");
+  await fs.writeFile(installAnchor, JSON.stringify({
+    name: "opl-studio-carrier-fixture", version: "1.0.0", dependencies: { [name]: bundledVersion }
+  }));
+
+  const integrity = "sha512-" + createHash("sha512").update(Buffer.from("plugin")).digest("base64");
+  const testOrigin = ["http:", "", "127.0.0.1:49997"].join("/");
+  const feedUrl = `${testOrigin}/dsh-plugin-index.json`;
+  const feed = mergePublicFeedIndex(null, [
+    { dirName: "opl-studio-client", name, version: canaryVersion, engines: { dsh: dshCohortVersion }, peerDependencies: {}, assetName: `opl-studio-client-${canaryVersion}.tgz`, integrity },
+    { dirName: "opl-studio-client", name, version: stableVersion, engines: { dsh: dshCohortVersion }, peerDependencies: {}, assetName: `opl-studio-client-${stableVersion}.tgz`, integrity }
+  ]);
+  feed.plugins[name][0].tarballUrl = `${testOrigin}/opl-studio-client-${canaryVersion}.tgz`;
+  feed.plugins[name][1].tarballUrl = `${testOrigin}/opl-studio-client-${stableVersion}.tgz`;
+
+  const makeChannelDoc = (channel, compositionId, minShellAbi = 1) => ({
+    schema: "opl_channel_manifest.v1",
+    channel,
+    snapshot_id: `2026-12-06-${channel}`,
+    published_at: "2026-12-06T09:00:00Z",
+    min_shell_abi: minShellAbi,
+    desktop_carrier: { display_version: "1.0.0" },
+    opl_base: { version: "0.3.38", min_shell_abi: minShellAbi },
+    dsh_plugins: { composition_id: compositionId },
+    runtime_engines: { codex_cli: { version: "0.174.0" }, agy_cli: { version: "1.5.24" } },
+    catalog_snapshot: { index_path: "/catalog/catalog-index.json" }
+  });
+
+  const stableManifestUrl = `${testOrigin}/channels/stable/manifest.json`;
+  const canaryManifestUrl = `${testOrigin}/channels/canary/manifest.json`;
+
+  const stableCheck = await checkUpdatesFromHostKit({
+    installAnchor, home, names: [name], feedUrl, channel: "stable",
+    channelManifestUrl: stableManifestUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/channels/stable/manifest.json")) {
+        return new Response(JSON.stringify(makeChannelDoc("stable", `opl-studio-client-${stableVersion}`)), { status: 200 });
+      }
+      return new Response(JSON.stringify(feed), { status: 200 });
+    }
+  });
+  assert.equal(stableCheck.channel, "stable");
+  assert.equal(stableCheck.plugins[name].available, stableVersion);
+
+  const canaryCheck = await checkUpdatesFromHostKit({
+    installAnchor, home, names: [name], feedUrl, channel: "canary",
+    channelManifestUrl: canaryManifestUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/channels/canary/manifest.json")) {
+        return new Response(JSON.stringify(makeChannelDoc("canary", `opl-studio-client-${canaryVersion}`)), { status: 200 });
+      }
+      return new Response(JSON.stringify(feed), { status: 200 });
+    }
+  });
+  assert.equal(canaryCheck.channel, "canary");
+  assert.equal(canaryCheck.plugins[name].available, canaryVersion);
+
+  const abiBlocked = await checkUpdatesFromHostKit({
+    installAnchor, home, names: [name], feedUrl, channel: "stable",
+    channelManifestUrl: stableManifestUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/channels/stable/manifest.json")) {
+        return new Response(JSON.stringify(makeChannelDoc("stable", `opl-studio-client-${stableVersion}`, 2)), { status: 200 });
+      }
+      return new Response(JSON.stringify(feed), { status: 200 });
+    }
+  });
+  assert.equal(abiBlocked.plugins[name].state, "unavailable");
+  assert.equal(abiBlocked.plugins[name].reason, "shell_upgrade_required");
 });
