@@ -30,6 +30,12 @@ files:
   - "!node_modules/**/*.{pdb,ipdb,iobj,ilk,exp}"
   - "!node_modules/**/{prebuilds,build}/**/*.lib"
   - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
+  - "!node_modules/@deepseek-ai/libreoffice-kit-*/**"
+  - "!node_modules/@deepseek-ai/libreoffice-kit/**"
+  - "!node_modules/sherpa-onnx-*/**"
+  - "!node_modules/sherpa-onnx-node/**"
+  - "!node_modules/@napi-rs/canvas-*/**"
+  - "!node_modules/@napi-rs/canvas/**"
   # Nested directories such as yaml/dist/doc contain runtime code.
   - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc,demo,demos,.github,website}/**"
   - "!node_modules/**/{README.*,CHANGELOG.*,CHANGES.*,HISTORY.*,CONTRIBUTING.*,AUTHORS*}"

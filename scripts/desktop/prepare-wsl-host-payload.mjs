@@ -27,11 +27,22 @@ const PACKAGER_EXCLUDED_NODE_MODULES_NAMES = new Set([
   '.DS_Store',
   'thumbs.db',
 ]);
+const PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES = [
+  'node_modules/@deepseek-ai/libreoffice-kit',
+  'node_modules/sherpa-onnx',
+  'node_modules/@napi-rs/canvas',
+];
 
 export function isPackagerExcludedNodeModulesEntry(relativePath) {
   const normalized = relativePath.replaceAll('\\', '/').replace(/^\/+/, '');
+  const isExcludedPackage = PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES.some((prefix) => (
+    normalized === prefix
+    || normalized.startsWith(`${prefix}/`)
+    || normalized.startsWith(`${prefix}-`)
+  ));
   return (normalized === 'node_modules' || normalized.startsWith('node_modules/'))
-    && PACKAGER_EXCLUDED_NODE_MODULES_NAMES.has(path.posix.basename(normalized));
+    && (PACKAGER_EXCLUDED_NODE_MODULES_NAMES.has(path.posix.basename(normalized))
+      || isExcludedPackage);
 }
 
 export function copyMaterializedTree(source, destination, root, ancestors = new Set(), relative = '') {
