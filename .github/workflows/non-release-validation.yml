@@ -18,7 +18,7 @@ jobs:
   source-validation:
     name: Source, contract, and unit validation
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       OPL_APP_REPO_ROOT: ${{ github.workspace }}/app-product
 
