@@ -516,3 +516,150 @@ test("ApplicationManagementPage mounts full built-in DSH plugin catalog (includi
     });
   }
 });
+
+test("Catalog-only asset packages distinguish incremental offline packs on both component rows and consumer software details", async () => {
+  await withDom(async (container, render) => {
+    const actions: Array<{ actionId: string; payload: Record<string, unknown> }> = [];
+    const buildModel = (packInstalled: boolean) => deriveWorkbenchModelFromState({
+      app_state: {
+        actions: [
+          { action_id: "package_supplemental_install", label: "Install offline pack", dry_run_supported: true, confirmation_required: true },
+          { action_id: "package_supplemental_uninstall", label: "Remove offline pack", dry_run_supported: true, confirmation_required: true }
+        ],
+        agent_packages: {
+          directory: {
+            entries: [
+              {
+                package_id: "studio-director",
+                display_name: "Studio Director",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "agent",
+                installed: true,
+                app_enabled: true,
+                installed_version: "0.3.33",
+                presence: { present: true, callable: true },
+                readiness: { status: "installed", launch_allowed: true, operational_ready: true },
+                dependency_readiness: {
+                  status: "ready",
+                  missing_package_ids: [],
+                  checks: [{ package_id: "studio-assets", required: true, present: true, callable: true, status: "ready", reasons: [] }]
+                }
+              },
+              {
+                package_id: "studio-assets",
+                display_name: "Studio Assets",
+                catalog_scope: "dependency",
+                catalog_origin: "opl",
+                software_type: "dependency",
+                installed: true,
+                app_enabled: true,
+                installed_version: "0.3.0",
+                unpacked_bytes: 10_485_760,
+                required_by_package_ids: ["studio-director"],
+                presence: { present: true, callable: true },
+                supplemental_profiles: [{
+                  profile_id: "papercut-studio",
+                  label_i18n: { "zh-CN": "立体剪纸与音效离线加速包", "en-US": "Papercut & Audio Offline Pack" },
+                  summary_i18n: { "zh-CN": "预置活跃立体剪纸无损原件与公共音效，免除联网等待。", "en-US": "Preload active papercut cutouts and shared audio." },
+                  approximate_download_bytes: 144_365_247,
+                  approximate_unpacked_bytes: 151_010_000,
+                  handler_available: true,
+                  installed: packInstalled,
+                  status: packInstalled ? "installed" : "not_installed",
+                  ...(packInstalled ? { installed_bytes: 144_365_247, file_count: 186 } : {}),
+                  can_install: !packInstalled,
+                  can_uninstall: packInstalled
+                }],
+                ...(packInstalled ? { supplemental_installed_bytes: 144_365_247 } : {}),
+                available_actions: [
+                  packInstalled
+                    ? {
+                        action_id: "package_supplemental_uninstall",
+                        action_ref: "app_state.actions#package_supplemental_uninstall",
+                        semantic: "uninstall_supplemental",
+                        status: "available",
+                        payload: { package_id: "studio-assets", profile_id: "papercut-studio" },
+                        required_payload_fields: ["package_id", "profile_id"],
+                        confirmation_required: true
+                      }
+                    : {
+                        action_id: "package_supplemental_install",
+                        action_ref: "app_state.actions#package_supplemental_install",
+                        semantic: "install_supplemental",
+                        status: "available",
+                        payload: { package_id: "studio-assets", profile_id: "papercut-studio" },
+                        required_payload_fields: ["package_id", "profile_id"],
+                        confirmation_required: true
+                      }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    });
+
+    Object.assign(window, { oplStudio: { readDshPluginCatalog: async () => ({ entries: [], activity: [] }) } });
+
+    // Phase 1: Catalog-only installed -> consumer row shows "可加装离线加速包", component row shows "已装目录包 · 可加装离线包"
+    render(createElement(DshPluginManagerOwner, {
+      kind: "all",
+      model: buildModel(false),
+      settings: { ...settingsDefaults, locale: "zh" },
+      actionBusyKey: null,
+      onAction: action => actions.push({ actionId: action.actionId, payload: action.payload })
+    }));
+    await act(async () => {});
+
+    const directorRow = container.querySelector('[data-plugin-owner-package="studio-director"]')!;
+    expect(directorRow).toBeTruthy();
+    expect(directorRow.textContent).toContain("可加装离线加速包");
+
+    // Open consumer agent detail drawer -> linked supplemental pack card dispatches install for studio-assets
+    const detailsBtn = [...directorRow.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "查看详情")!;
+    act(() => detailsBtn.click());
+    const supSection = container.querySelector('[data-testid="opl-package-supplemental-packs"]')!;
+    expect(supSection).toBeTruthy();
+    expect(supSection.textContent).toContain("立体剪纸与音效离线加速包");
+    expect(supSection.textContent).toContain("未加装 · 按需单件抓取");
+    const installFromConsumerBtn = [...supSection.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("下载离线加速包"))!;
+    expect(installFromConsumerBtn).toBeTruthy();
+    act(() => installFromConsumerBtn.click());
+    expect(actions).toEqual([{ actionId: "package_supplemental_install", payload: { package_id: "studio-assets", profile_id: "papercut-studio" } }]);
+
+    // Return to list and switch to "运行组件" scope -> component row itself shows distinct status & direct download button
+    const backBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      b => b.textContent === "软件目录" || b.textContent?.includes("返回软件目录") || b.getAttribute("aria-label")?.includes("返回软件目录")
+    )!;
+    act(() => backBtn.click());
+    act(() => container.querySelector<HTMLButtonElement>("#opl-catalog-scope-components")!.click());
+    const assetsRow = container.querySelector('[data-plugin-owner-package="studio-assets"]')!;
+    expect(assetsRow).toBeTruthy();
+    expect(assetsRow.textContent).toContain("已装目录包 · 可加装离线包");
+    const rowInstallBtn = [...assetsRow.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("下载离线加速包"))!;
+    expect(rowInstallBtn).toBeTruthy();
+
+    // Phase 2: Offline pack installed -> status flips to "已安装 · 含离线加速包" and detail offers "仅卸载离线包（保留目录包）"
+    actions.length = 0;
+    render(createElement(DshPluginManagerOwner, {
+      kind: "all",
+      model: buildModel(true),
+      settings: { ...settingsDefaults, locale: "zh" },
+      actionBusyKey: null,
+      onAction: action => actions.push({ actionId: action.actionId, payload: action.payload })
+    }));
+    await act(async () => {});
+
+    const readyAssetsRow = container.querySelector('[data-plugin-owner-package="studio-assets"]')!;
+    expect(readyAssetsRow.textContent).toContain("已安装 · 含离线加速包");
+    const openAssetsDetailBtn = [...readyAssetsRow.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "查看详情")!;
+    act(() => openAssetsDetailBtn.click());
+    const readySupSection = container.querySelector('[data-testid="opl-package-supplemental-packs"]')!;
+    expect(readySupSection.textContent).toContain("已加装 · 本机直读");
+    const removePackBtn = [...readySupSection.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "仅卸载离线包（保留目录包）")!;
+    expect(removePackBtn).toBeTruthy();
+    act(() => removePackBtn.click());
+    expect(actions).toEqual([{ actionId: "package_supplemental_uninstall", payload: { package_id: "studio-assets", profile_id: "papercut-studio" } }]);
+  });
+});

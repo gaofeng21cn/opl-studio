@@ -12,7 +12,7 @@ import type {
   PackageLifecycleStatusAxis,
   WorkbenchActionRef
 } from "./workbenchModel-contracts";
-import type { AgentPackageAccessRef } from "./workbenchModel-package-contracts";
+import type { AgentPackageAccessRef, PackageSupplementalProfileRef } from "./workbenchModel-package-contracts";
 import {
   asBoolean,
   asFiniteNumber,
@@ -229,6 +229,37 @@ function packageDependencies(record: Record<string, unknown>): AgentPackageDepen
   }))];
 }
 
+function packageSupplementalProfiles(record: Record<string, unknown>): PackageSupplementalProfileRef[] {
+  return asRecordArray(record.supplemental_profiles).flatMap((entry) => {
+    const profileId = firstStringField(entry, ["profile_id", "id"]);
+    if (!profileId) return [];
+    const installed = entry.installed === true;
+    const approxDownload = asFiniteNumber(entry.approximate_download_bytes);
+    const approxUnpacked = asFiniteNumber(entry.approximate_unpacked_bytes);
+    const installedBytes = asFiniteNumber(entry.installed_bytes);
+    const fileCount = asFiniteNumber(entry.file_count);
+    const oci = asString(entry.oci);
+    const updatedAt = asString(entry.updated_at);
+    const handlerAvailable = entry.handler_available !== false;
+    return [{
+      profileId,
+      labelI18n: asLocalizedText(entry.label_i18n ?? entry.label),
+      summaryI18n: asLocalizedText(entry.summary_i18n ?? entry.summary),
+      ...(oci ? { oci } : {}),
+      ...(approxDownload && approxDownload > 0 ? { approximateDownloadBytes: Math.trunc(approxDownload) } : {}),
+      ...(approxUnpacked && approxUnpacked > 0 ? { approximateUnpackedBytes: Math.trunc(approxUnpacked) } : {}),
+      handlerAvailable,
+      installed,
+      status: installed ? "installed" : "not_installed",
+      ...(installedBytes && installedBytes > 0 ? { installedBytes: Math.trunc(installedBytes) } : {}),
+      ...(fileCount && fileCount > 0 ? { fileCount: Math.trunc(fileCount) } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      canInstall: entry.can_install === true,
+      canUninstall: entry.can_uninstall === true
+    } satisfies PackageSupplementalProfileRef];
+  });
+}
+
 function packageReadiness(record: Record<string, unknown>, installed: boolean | null): AgentPackageReadinessRef {
   const readiness = asRecord(record.readiness);
   const presence = asRecord(record.presence);
@@ -391,6 +422,7 @@ function packageSearchMetadata(
   const physicalSurface = packagePhysicalSurface(record);
   const access = packageAccess(record);
   const provenance = readCatalogProvenance(record);
+  const supplemental = packageSupplementalProfiles(record);
   const query = uniqueStrings([
     packageIdentity(record, 0),
     packageLabel(record),
@@ -409,7 +441,8 @@ function packageSearchMetadata(
     codexSurface,
     physicalSurface.status,
     packageRecommendedAction(record),
-    packageConditionText(record)
+    packageConditionText(record),
+    ...supplemental.flatMap(profile => [profile.profileId, profile.labelI18n.zh, profile.labelI18n.en, profile.summaryI18n.zh, profile.summaryI18n.en])
   ]).join(" ").toLowerCase();
   const tagText = `${sourceKind} ${sourceRefValue ?? ""} ${manifestUrl ?? ""}`.toLowerCase();
   const tags = uniqueStrings([
@@ -461,7 +494,16 @@ function packageLifecycleDetails(
 
 function packageActionKind(value: string): PackageLifecycleActionKind {
   const semantic = value.trim().toLowerCase();
-  if (semantic === "install" || semantic === "update" || semantic === "repair" || semantic === "uninstall") return semantic;
+  if (
+    semantic === "install"
+    || semantic === "update"
+    || semantic === "repair"
+    || semantic === "uninstall"
+    || semantic === "install_supplemental"
+    || semantic === "uninstall_supplemental"
+  ) {
+    return semantic;
+  }
   if (semantic === "preferences") return "preferences";
   return "other";
 }
@@ -471,6 +513,8 @@ function packageActionLabel(kind: PackageLifecycleActionKind, fallback: string):
   if (kind === "update") return "Update";
   if (kind === "repair") return "Repair";
   if (kind === "uninstall") return "Uninstall";
+  if (kind === "install_supplemental") return "Install offline pack";
+  if (kind === "uninstall_supplemental") return "Remove offline pack";
   if (kind === "preferences") return "Preferences";
   return fallback;
 }
@@ -543,6 +587,8 @@ function packageLifecycleItem(
   const capabilityMetadata = packageCapabilityMetadata(record);
   const dependencies = packageDependencies(record);
   const requiredByPackageIds = asStringArray(record.required_by_package_ids ?? record.requiredByPackageIds);
+  const supplementalProfiles = packageSupplementalProfiles(record);
+  const supplementalInstalledBytes = asFiniteNumber(record.supplemental_installed_bytes);
   const packageCurrentness = asString(record.package_currentness) ?? asString(asRecord(record.package_currentness)?.status);
   const sourceRef = source === "canonical_agent_packages"
     ? "opl app state --profile fast --json#app_state.agent_packages.directory + app_state.agent_packages.status_index"
@@ -620,6 +666,10 @@ function packageLifecycleItem(
       : {}),
     ...((asFiniteNumber(record.unpacked_bytes) ?? 0) > 0
       ? { unpackedBytes: Math.trunc(asFiniteNumber(record.unpacked_bytes)!) }
+      : {}),
+    ...(supplementalProfiles.length ? { supplementalProfiles } : {}),
+    ...((supplementalInstalledBytes ?? 0) > 0
+      ? { supplementalInstalledBytes: Math.trunc(supplementalInstalledBytes!) }
       : {}),
     ...(version ? { version, versionKind: installedVersion ? "installed" as const : "available" as const } : {}),
     currentness: packageCurrentness ?? "unknown",

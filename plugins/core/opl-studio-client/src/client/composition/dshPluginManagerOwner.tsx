@@ -359,10 +359,35 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const visible = packages.filter(item => matchesState(packageCatalogState(item))
     && (typeFilter === "all" || packageIntentCategory(item) === typeFilter)
     && (!query.trim() || `${item.searchMetadata.query} ${item.displayNameI18n[locale] ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())));
+  const packageById = useMemo(() => new Map(model.packageLifecycle.map(pkg => [pkg.packageId, pkg])), [model.packageLifecycle]);
+  const linkedSupplementalPackagesFor = (item: AgentPackageLifecycleRef): AgentPackageLifecycleRef[] => {
+    if (item.installed !== true || !item.dependencies.length) return [];
+    const seen = new Set<string>();
+    return item.dependencies.flatMap(dep => {
+      if (seen.has(dep.packageId)) return [];
+      seen.add(dep.packageId);
+      const target = packageById.get(dep.packageId);
+      return target && target.installed === true && target.supplementalProfiles?.length ? [target] : [];
+    });
+  };
+  const supplementalActionLabel = (item: AgentPackageLifecycleRef, action: PackageLifecycleActionRef): string => {
+    if (action.kind === "install_supplemental") {
+      const profileId = typeof action.payload.profile_id === "string" ? action.payload.profile_id : undefined;
+      const profile = item.supplementalProfiles?.find(p => p.profileId === profileId) ?? item.supplementalProfiles?.[0];
+      const sizeLabel = formatSoftwareBytes(profile?.approximateDownloadBytes);
+      return sizeLabel
+        ? (isZh ? `下载离线加速包 (${sizeLabel})` : `Install offline pack (${sizeLabel})`)
+        : packageActionLabel(action, locale);
+    }
+    if (action.kind === "uninstall_supplemental") {
+      return isZh ? "仅卸载离线包" : "Remove offline pack";
+    }
+    return action.kind === "install" ? (isZh ? "安装" : "Install") : packageActionLabel(action, locale);
+  };
   const run = (item: AgentPackageLifecycleRef, action: PackageLifecycleActionRef, payload = action.payload, key = `${item.packageId}:${action.actionId}`) => onAction({ key, actionId: action.actionId, label: `${packageActionLabel(action, locale)} ${catalogDisplayName(item.label, item.displayNameI18n, locale)}`, payload, confirmationRequired: action.confirmationRequired, dryRunSupported: action.dryRunSupported });
   const activeOperations = latestPackageOperations(props.packageOperations ?? []).filter(operation => operation.status === 'running');
   const operationFor = (item: AgentPackageLifecycleRef) => activeOperations.find(operation => operation.package_id === item.packageId || operation.active_package_id === item.packageId);
-  const actionsFor = (item: AgentPackageLifecycleRef) => item.actions.filter(action => (item.catalogScope === "software" || (item.catalogScope === "dependency" && action.kind === "install")) && action.actionId !== "package_app_set_enabled" && action.kind !== "preferences" && action.status === "available" && actionPayloadComplete(action.payload, action.requiredPayloadFields) && (action.kind !== "install" || packageInstallAllowed(item)) && (action.kind !== "update" || item.currentness === "update_available") && (!["update", "repair"].includes(action.kind) || !packageAccessNeedsAttention(item)));
+  const actionsFor = (item: AgentPackageLifecycleRef) => item.actions.filter(action => (item.catalogScope === "software" || (item.catalogScope === "dependency" && ["install", "install_supplemental", "uninstall_supplemental"].includes(action.kind))) && action.actionId !== "package_app_set_enabled" && action.kind !== "preferences" && action.status === "available" && actionPayloadComplete(action.payload, action.requiredPayloadFields) && (action.kind !== "install" || packageInstallAllowed(item)) && (action.kind !== "update" || item.currentness === "update_available") && (!["update", "repair"].includes(action.kind) || !packageAccessNeedsAttention(item)));
   const settingsDestinationsFor = (item: AgentPackageLifecycleRef) => item.appEnabled && props.onOpenSettings
     ? (["resources", "services"] as const).filter(destination => settingsEntriesForNativeAppSurface(model.uiContributions.entries.filter(entry => entry.packageId === item.packageId), destination, settings.developerDetails).length > 0)
     : [];
@@ -389,16 +414,23 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       return signInBtn ? <>{signInBtn}{sourcesBtn}</> : sourcesBtn;
     }
     const actions = actionsFor(item);
+    const sourceActions = actions.filter(action => action.kind !== "install_supplemental" && action.kind !== "uninstall_supplemental");
     const primaryKind = item.installed === false ? "install"
       : packageCatalogState(item) === "update_available" ? "update"
-        : agentPackageNeedsAttention(item) ? "repair" : undefined;
+        : agentPackageNeedsAttention(item) ? "repair"
+          : (!softwareCanStart(item) && actions.some(action => action.kind === "install_supplemental")) ? "install_supplemental"
+            : undefined;
     const primary = primaryKind ? actions.find(action => action.kind === primaryKind) : undefined;
     if (!all && !primary && packagePresentLocally(item) && !(props.onUseSoftware && softwareCanStart(item))) {
       const quickConfigure = configureAction(item);
       if (quickConfigure) return quickConfigure;
       return <Button size="sm" variant="ghost" disabled={busy} onClick={() => navigation.actions.setView({ kind: "item", id: item.packageId })}>{isZh ? "查看详情" : "Details"}</Button>;
     }
-    return (all ? actions : primary ? [primary] : []).map(action => <Button key={action.actionId} size="sm" variant={action.kind === "uninstall" || softwareCanStart(item) ? "outline" : "primary"} disabled={busy} onClick={() => run(item, action)}>{action.kind === "install" ? (isZh ? "安装" : "Install") : packageActionLabel(action, locale)}</Button>);
+    return (all ? sourceActions : primary ? [primary] : []).map(action => {
+      const actionKey = typeof action.payload.profile_id === "string" ? `${action.actionId}:${action.payload.profile_id}` : action.actionId;
+      const outline = action.kind === "uninstall" || action.kind === "uninstall_supplemental" || action.kind === "install_supplemental" || softwareCanStart(item);
+      return <Button key={actionKey} size="sm" variant={outline ? "outline" : "primary"} disabled={busy} onClick={() => run(item, action, action.payload, `${item.packageId}:${actionKey}`)}>{supplementalActionLabel(item, action)}</Button>;
+    });
   };
   const useAction = (item: AgentPackageLifecycleRef) => props.onUseSoftware && softwareCanStart(item) && !operationFor(item)
     ? <Button size="sm" variant="primary" disabled={busy} onClick={() => props.onUseSoftware?.(item.packageId)}>{isZh ? "开始使用" : "Start using"}</Button> : null;
@@ -418,6 +450,62 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       return <div key={shortcut.shortcutId} className="opl-dsh-owner-shortcut"><Checkbox checked={shortcut.visible} disabled={!action || busy || Boolean(operationFor(item))} label={isZh ? "在新任务中显示" : "Show in New Task"} onChange={value => submit(value, shortcut.sortOrder)} /><Button size="sm" disabled={!action || !prev || busy} onClick={() => prev && submit(shortcut.visible, prev.sortOrder - 1)}>{isZh ? "向前移动" : "Move earlier"}</Button><Button size="sm" disabled={!action || !next || busy} onClick={() => next && submit(shortcut.visible, next.sortOrder + 1)}>{isZh ? "向后移动" : "Move later"}</Button></div>;
     })}</section>;
   };
+  const supplementalSection = (item: AgentPackageLifecycleRef) => {
+    const linkedOwners = linkedSupplementalPackagesFor(item);
+    const targets: Array<{ owner: AgentPackageLifecycleRef; linked: boolean }> = [
+      ...(item.installed === true && item.supplementalProfiles?.length ? [{ owner: item, linked: false }] : []),
+      ...linkedOwners.map(owner => ({ owner, linked: true }))
+    ];
+    if (!targets.length) return null;
+    const allProfiles = targets.flatMap(t => t.owner.supplementalProfiles ?? []);
+    const hasPending = allProfiles.some(p => !p.installed);
+    return <section className="opl-dsh-owner-section" data-testid="opl-package-supplemental-packs">
+      <h4>{isZh ? "离线增量加速包" : "Offline accelerator pack"}</h4>
+      <p>{hasPending
+        ? (isZh
+          ? "默认安装轻量目录包，运行时按精确版本从云端自动抓取所需单件资源；加装离线加速包可将活跃资源预置到本机，免除联网等待并显著提升制作效率。"
+          : "A lightweight catalog core is installed by default and fetches individual assets on demand; install the offline accelerator pack to preload active assets locally for zero-wait production.")
+        : (isZh
+          ? "离线加速包已就绪，活跃资源直接从本机高速读取（零联网等待）；如需释放磁盘空间，可随时单独卸载离线包并保留轻量目录包。"
+          : "Offline accelerator pack is ready for local zero-wait production; you can remove the offline pack at any time while keeping the lightweight catalog core.")}</p>
+      {targets.flatMap(({ owner, linked }) => {
+        const ownerActions = actionsFor(owner);
+        const ownerBusy = busy || Boolean(operationFor(owner));
+        const ownerName = catalogDisplayName(owner.label, owner.displayNameI18n, locale);
+        return (owner.supplementalProfiles ?? []).map(profile => {
+          const profileTitle = profile.labelI18n[locale] || profile.labelI18n.en || profile.labelI18n.zh || profile.profileId;
+          const profileSummary = profile.summaryI18n[locale] || profile.summaryI18n.en || profile.summaryI18n.zh || "";
+          const installAct = ownerActions.find(a => a.kind === "install_supplemental" && a.payload.profile_id === profile.profileId);
+          const uninstallAct = ownerActions.find(a => a.kind === "uninstall_supplemental" && a.payload.profile_id === profile.profileId);
+          const dlSize = formatSoftwareBytes(profile.approximateDownloadBytes);
+          const unpackedSize = formatSoftwareBytes(profile.approximateUnpackedBytes);
+          const installedSize = formatSoftwareBytes(profile.installedBytes ?? profile.approximateDownloadBytes);
+          return <div key={`${owner.packageId}:${profile.profileId}`} className="opl-software-installation" data-supplemental-profile={`${owner.packageId}:${profile.profileId}`}>
+            <div className="opl-software-installation-heading">
+              <strong>{profileTitle}</strong>
+              <span>{profile.installed
+                ? (isZh ? "已加装 · 本机直读" : "Installed · Local read")
+                : (isZh ? "未加装 · 按需单件抓取" : "Not installed · On-demand fetch")}</span>
+            </div>
+            {profileSummary ? <p>{profileSummary}</p> : null}
+            <dl>
+              {linked ? <div><dt>{isZh ? "提供组件" : "Provided by"}</dt><dd>{ownerName} (<code>{owner.packageId}</code>)</dd></div> : null}
+              {profile.installed ? (
+                installedSize ? <div><dt>{isZh ? "本机已预置" : "Local size"}</dt><dd>{installedSize}{profile.fileCount ? ` · ${profile.fileCount} ${isZh ? "个运行时文件" : "runtime files"}` : ""}</dd></div> : null
+              ) : <>
+                {dlSize ? <div><dt>{isZh ? "增量包下载" : "Pack download"}</dt><dd>{dlSize}</dd></div> : null}
+                {unpackedSize ? <div><dt>{isZh ? "本地展开约" : "Unpacked size"}</dt><dd>{unpackedSize}</dd></div> : null}
+              </>}
+            </dl>
+            <div className="opl-software-installation-actions">
+              {!profile.installed && installAct ? <Button size="sm" variant="primary" disabled={ownerBusy} onClick={() => run(owner, installAct, installAct.payload, `${owner.packageId}:${installAct.actionId}:${profile.profileId}`)}>{supplementalActionLabel(owner, installAct)}</Button> : null}
+              {profile.installed && uninstallAct ? <Button size="sm" variant="outline" disabled={ownerBusy} onClick={() => run(owner, uninstallAct, uninstallAct.payload, `${owner.packageId}:${uninstallAct.actionId}:${profile.profileId}`)}>{isZh ? "仅卸载离线包（保留目录包）" : "Remove offline pack (keep catalog)"}</Button> : null}
+            </div>
+          </div>;
+        });
+      })}
+    </section>;
+  };
   const packageSortableEntry = (item: AgentPackageLifecycleRef): SortableOwnerEntry => {
     const update = agentPackageUpdateStatus(item), state = packageCatalogState(item), name = catalogDisplayName(item.label, item.displayNameI18n, locale);
     const development = packageDevelopmentLinked(item);
@@ -428,11 +516,15 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     const typeLabel = catalogTypeLabel(packageIntentCategory(item), locale);
     const timestamp = item.updatedAt ?? item.publishedAt ?? item.installedAt;
     const localOnlyCli = item.installed === false && Boolean(item.localInstallations?.some(inst => inst.mode === "installed"));
+    const linkedSupplemental = linkedSupplementalPackagesFor(item);
+    const linkedSupplementalPending = linkedSupplemental.some(pkg => pkg.supplementalProfiles?.some(p => !p.installed));
     const localBadge = localOnlyCli
       ? (isZh ? `本机 ${catalogManagerLabel(item.localInstallations?.[0]?.manager, locale)}` : `Local ${catalogManagerLabel(item.localInstallations?.[0]?.manager, locale)}`)
-      : undefined;
+      : linkedSupplemental.length > 0
+        ? (linkedSupplementalPending ? (isZh ? "可加装离线加速包" : "Offline pack available") : (isZh ? "离线加速包已就绪" : "Offline pack ready"))
+        : undefined;
     const downloadSizeLabel = formatSoftwareBytes(item.downloadBytes);
-    const unpackedSizeLabel = formatSoftwareBytes(item.unpackedBytes);
+    const unpackedSizeLabel = formatSoftwareBytes((item.unpackedBytes ?? 0) + (item.supplementalInstalledBytes ?? 0) || undefined);
     const formattedDate = formatSoftwareTimestamp(timestamp, locale);
     const tags = <>{development ? <Tag tone="quiet">{isZh ? "开发版" : "Development"}</Tag> : null}<CatalogRowFacts type={typeLabel} installedVersion={currentVersion} availableVersion={availableVersion} downloadBytes={item.downloadBytes} unpackedBytes={item.unpackedBytes} updatedAt={timestamp} localBadge={localBadge} state={state} locale={locale} /></>;
     const rowConfigure = !softwareCanStart(item) && state === "update_available" ? configureAction(item) : null;
@@ -479,6 +571,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           {item.access?.visibility === "authorized_only" && packageAccessNeedsAttention(item) ? <p data-testid="opl-package-access-gate">{item.access.status === "signed_out" ? (isZh ? "登录软件源账号以检查和获取更新。" : "Connect the source account to check for updates.") : item.access.reason ?? packageAccessStatusLabel(item.access, locale)}</p> : null}
           {item.requiredByPackageIds?.length ? <p>{isZh ? `此能力仍被 ${item.requiredByPackageIds.join("、")} 使用；卸载或停用前请先处理这些依赖。` : `Required by ${item.requiredByPackageIds.join(", ")}; resolve dependents before uninstalling or disabling it.`}</p> : null}
         </section>
+        {supplementalSection(item)}
         <section className="opl-dsh-owner-section"><h4>{isZh ? "软件来源" : "Software source"}</h4><dl><div><dt>{isZh ? "维护者" : "Publisher"}</dt><dd>{item.publisher}</dd></div><div><dt>{isZh ? "软件源" : "Source"}</dt><dd>{item.catalogSource?.marketplaceId ?? (item.catalogOrigin === "opl" ? "OPL" : "—")}{item.catalogSource?.delivery === "host_bundled" ? (isZh ? " · Codex 随附" : " · Bundled with Codex") : ""}</dd></div><div><dt>{isZh ? "安装器" : "Managed by"}</dt><dd>{catalogManagerLabel(item.catalogSource?.manager, locale)}</dd></div></dl>{installAuthorizationRequired ? null : buttons(item, true)}</section>
         {item.catalogScope !== "dependency" ? <section className="opl-dsh-owner-section"><h4>{isZh ? "资料与账户授权" : "Libraries & account access"}</h4>
           {model.applicationManagement?.sharedResources.filter(resource => resource.resourceKind === "connection" && resource.consumerPackageIds.includes(item.packageId)).map(resource => <p key={resource.resourceId}>{resource.labelI18n?.[locale] ?? resource.label}</p>)}
