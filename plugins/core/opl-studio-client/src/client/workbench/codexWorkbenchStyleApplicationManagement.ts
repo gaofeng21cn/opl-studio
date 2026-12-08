@@ -71,6 +71,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
     gap: 6px;
     padding: 4px 10px;
     border-radius: 999px;
+    corner-shape: round;
     font-weight: 600;
     letter-spacing: 0.01em;
     color: var(--dsw-alias-label-primary);
@@ -83,6 +84,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
     width: 6px;
     height: 6px;
     border-radius: 50%;
+    corner-shape: round;
     background: var(--dsw-alias-state-success-primary, #10b981);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary, #10b981) 20%, transparent);
   }
@@ -102,6 +104,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
     padding: 4px 10px;
     border: 0.5px solid transparent;
     border-radius: 999px;
+    corner-shape: round;
     background: transparent;
     text-decoration: none;
     font: inherit;
@@ -142,6 +145,7 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
     padding: 4px 10px;
     border: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2, var(--opl-border)) 90%, transparent);
     border-radius: 999px;
+    corner-shape: round;
     background: color-mix(in srgb, var(--dsw-alias-bg-base) 72%, transparent);
     color: var(--dsw-alias-label-primary);
     font: inherit;

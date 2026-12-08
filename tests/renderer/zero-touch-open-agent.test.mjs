@@ -40,7 +40,7 @@ async function bundleWorkbenchModules() {
     platform: "node",
     jsx: "automatic",
     nodePaths: [path.join(repoRoot, "node_modules")],
-    loader: { ".png": "dataurl" },
+    loader: { ".png": "dataurl", ".webp": "dataurl" },
     absWorkingDir: repoRoot,
   });
   const mod = await import(pathToFileURL(outFile).href);
