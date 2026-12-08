@@ -31,7 +31,7 @@ const linkOperations = new Map([
   ["reconnectLinkInternet", ["reconnectInternet", "linkInternet", "reconnect"]],
   ["createLinkPairing", ["createPairing", "linkCompanion", "createPairing"]],
   ["revokeLinkDevice", ["revokeDevice", "linkCompanion", "revokeDevice"]],
-  ["setLinkHarnesses", ["setHarnesses"]],
+  ["setLinkHarnesses", ["setHarnesses", "linkCompanion", "setHarnesses"]],
   ["setLinkPreferences", ["setPreferences"]]
 ]);
 const linkUnavailable = () => new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
@@ -288,10 +288,13 @@ export class OplHostCore extends EventEmitter {
       } else if (event.method === "event.engines.updated") {
         this.router?.clearModelCache?.();
         void this.#reloadCodexConfiguration({ deferredReasonCode: "engine_fast_lane_refresh_deferred" });
+        this.linkCompanion?.notifyHarnessesChanged?.();
         this.emit("event", { method: "host/app-state-changed", params: { source: "engines_updated" } });
       } else if (event.method === "event.connect.changed") {
         this.router?.clearModelCache?.();
-        void this.agy?.reloadConfiguration?.().catch(() => {});
+        void this.agy?.reloadConfiguration?.().then(() => {
+          this.linkCompanion?.notifyHarnessesChanged?.();
+        }).catch(() => {});
         this.emit("event", { method: "host/app-state-changed", params: { source: "connect_changed" } });
       }
     };
@@ -308,7 +311,9 @@ export class OplHostCore extends EventEmitter {
     }
     this.agy?.on?.("event", this.onAgyEvent);
     if (this.started && !this.closePromise && this.agy) {
-      void Promise.resolve(this.agy.start?.()).catch(() => {});
+      void Promise.resolve(this.agy.start?.()).then(() => {
+        this.linkCompanion?.notifyHarnessesChanged?.();
+      }).catch(() => {});
     }
   }
 
@@ -326,7 +331,9 @@ export class OplHostCore extends EventEmitter {
     const webServer = this.hostContext?.get("webServer");
     if (webServer) {
       // Keep the same local device and HTTP owner when the Relay owner changes.
+      if (!this.standaloneLinkHost) await this.startEmbeddedLinkInternet({ deferLifecycle: true });
       const internet = {
+        identityDescriptor: () => this.linkInternet?.identityDescriptor?.() ?? { deviceId: "" },
         status: () => this.linkInternet?.status() ?? { status: "disabled" },
         isRemoteAccessEnabled: () => this.linkInternet?.isRemoteAccessEnabled?.() ?? false,
         createInvitation: () => {
@@ -337,11 +344,18 @@ export class OplHostCore extends EventEmitter {
           if (!this.linkInternet) throw linkUnavailable();
           return this.linkInternet.verifyAccountGrant(request);
         },
-        revoke: id => this.linkInternet?.revoke(id)
+        revoke: id => this.linkInternet?.revoke(id),
+        sendPush: delivery => this.linkInternet?.sendPush?.(delivery)
       };
-      this.linkCompanion = await createLinkCompanion({ hostCore: this, ...this.linkOptions, internet });
-      this.disposeLinkRoutes = this.linkCompanion.register(webServer);
-      if (!this.standaloneLinkHost) await this.startEmbeddedLinkInternet();
+      try {
+        this.linkCompanion = await createLinkCompanion({ hostCore: this, ...this.linkOptions, internet });
+        this.disposeLinkRoutes = this.linkCompanion.register(webServer);
+        if (this.linkInternet && !this.closePromise) this.linkInternet.startAccountLifecycle?.();
+      } catch (error) {
+        if (!["ENOENT", "EACCES", "EROFS", "EPERM"].includes(error?.code)) throw error;
+        await this.linkInternet?.close?.().catch(() => {});
+        this.linkInternet = undefined;
+      }
       // Also observe Link started externally while Settings is closed.
       this.linkOwnershipTimer = setInterval(() => {
         if (!this.linkOperation) void this.runLinkOperation(() => this.resolveActiveStandaloneLink()).catch(() => {});
@@ -351,20 +365,21 @@ export class OplHostCore extends EventEmitter {
     return this.capabilities();
   }
 
-  async startEmbeddedLinkInternet() {
-    if (!this.linkCompanion || this.linkInternet || this.closePromise) return;
+  async startEmbeddedLinkInternet({ deferLifecycle = false } = {}) {
+    if (this.linkInternet || this.closePromise) return;
+    if (!deferLifecycle && !this.linkCompanion) return;
     if (this.linkOptions.env.OPL_DESKTOP_CARRIER === "1") {
       if (this.desktopLinkManaged) return;
       const installation = await this.linkHostClient.detectInstallation().catch(() => null);
       if (installation?.fleetBridge?.installed) return;
     }
     this.linkInternet = await this.linkInternetFactory({
-      env: this.linkOptions.env, handle: (...args) => this.linkCompanion.handleAuthenticatedPeer(...args),
+      env: this.linkOptions.env, handle: (...args) => this.linkCompanion?.handleAuthenticatedPeer?.(...args),
       gatewayClient: this.framework.client,
       readAccount: this.readLinkAccount,
-      onAccountChanged: options => this.linkCompanion.clearRemoteDevices(options)
+      onAccountChanged: options => this.linkCompanion?.clearRemoteDevices?.(options)
     });
-    if (!this.closePromise) this.linkInternet.startAccountLifecycle?.();
+    if (!deferLifecycle && !this.closePromise) this.linkInternet.startAccountLifecycle?.();
   }
 
   async stopEmbeddedLinkInternet() {
@@ -431,6 +446,7 @@ export class OplHostCore extends EventEmitter {
     return {
       ...readback,
       ...(this.desktopLinkManaged || info.fleetBridge?.installed ? {} : { hostMode: "embedded" }),
+      ...(this.desktopLinkManaged || info.fleetBridge?.installed ? {} : { harnesses: readback.harnesses ?? this.linkCompanion?.harnesses?.() ?? [] }),
       desktopLinkManaged: this.desktopLinkManaged,
       fleetBridge: info.fleetBridge,
       standaloneAvailable: Boolean(info.fleetBridge?.installed || info.menuBarInstalled || info.cliAvailable || info.serviceInstalled),
@@ -1191,6 +1207,7 @@ export class OplHostCore extends EventEmitter {
         if (result?.ok || result?.stateRefreshRequired) {
           this.router?.clearModelCache?.();
           await this.agy?.reloadConfiguration?.().catch(() => {});
+          this.linkCompanion?.notifyHarnessesChanged?.();
           this.syncLinkWithGatewayAccount().catch(() => {});
         }
         return result;

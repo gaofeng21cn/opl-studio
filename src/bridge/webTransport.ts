@@ -191,7 +191,8 @@ export function installWebTransport(): void {
       disableInternet: () => postJson("/api/link-management/disable", {}),
       reconnectInternet: () => postJson("/api/link-management/reconnect", {}),
       createPairing: request => postJson("/api/link-management/pair", request ?? {}),
-      revokeDevice: request => postJson("/api/link-management/revoke", request)
+      revokeDevice: request => postJson("/api/link-management/revoke", request),
+      setHarnesses: request => postJson("/api/link-management/harnesses", request)
     },
     eventSourceUrl,
     readClientModuleGraph: () => requestJson("/api/client-modules/graph"),

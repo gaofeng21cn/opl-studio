@@ -292,7 +292,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     {error ? <p className="settings-inline-note" role="alert">{error}</p> : null}
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
   </SettingsGroup>
-  {standaloneActive && state?.harnesses?.length ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
+  {(standaloneActive || state?.hostMode === "embedded") && state?.harnesses?.length ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
     {displayLinkHarnesses(state.harnesses, zh).map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
       <Switch label={row.title} checked={row.enabled} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
         if (!bridge.setHarnesses) return;

@@ -64,7 +64,7 @@ test("account claim requires a current relay grant for the authenticated phone k
   assert.equal((await http(phone, "/api/link/bootstrap", { token: first.json.token })).status, 401);
   enabled = true;
   await service.revokeDevice({ id: first.json.device.id });
-  assert.equal((await claim(phone)).status, 403);
+  assert.equal((await claim(phone)).status, 401);
 });
 
 test("authenticated virtual HTTP confines targets, management, peer credentials and stream handles", async t => {
@@ -100,12 +100,19 @@ test("chunk receipts are byte-idempotent, device/thread scoped and staged into t
   assert.equal((await http(loop, `/api/link/uploads/${id}`, { method: "PUT", token: claim.token, body: first })).json.receivedBytes, 512 * 1024);
   assert.equal((await http(loop, `/api/link/uploads/${id}`, { method: "PUT", token: claim.token, body: first })).json.receivedBytes, 512 * 1024);
   assert.equal((await http(loop, `/api/link/uploads/${id}`, { method: "PUT", token: claim.token, body: { offset: 0, base64: Buffer.from("changed").toString("base64") } })).status, 409);
-  const ready = await http(loop, `/api/link/uploads/${id}`, { method: "PUT", token: claim.token, body: { offset: 512 * 1024, base64: bytes.subarray(512 * 1024).toString("base64") } }); assert.equal(ready.json.status, "ready");
+  const ready = await http(loop, `/api/link/uploads/${id}`, { method: "PUT", token: claim.token, body: { offset: 512 * 1024, base64: bytes.subarray(512 * 1024).toString("base64") } }); assert.equal(ready.json.status, "complete");
   const invoke = threadId => http(loop, "/api/link/invoke", { method: "POST", token: claim.token, body: { requestId: crypto.randomUUID(), method: "startTurn", payload: { threadId, prompt: "Read this", attachments: [{ uploadId: id }] } } });
   assert.equal((await invoke("thread-b")).status, 403); assert.equal(calls.length, 0);
   const accepted = await invoke("thread-a"); assert.equal(accepted.status, 200); assert.equal(calls[0][0], "thread-a");
   assert.deepEqual(await readFile(calls[0][2][0].path), bytes);
-  const removed = await http(loop, `/api/link/uploads/${id}`, { method: "DELETE", token: claim.token }); assert.equal(removed.json.removed, true);
+  const pendingRemoval = await http(loop, "/api/link/uploads", {
+    method: "POST",
+    token: claim.token,
+    body: { requestId: crypto.randomUUID(), threadId: "thread-a", name: "remove.txt", mimeType: "text/plain", size: 3, sha256: crypto.createHash("sha256").update("abc").digest("hex") }
+  });
+  assert.equal(pendingRemoval.status, 200);
+  const removed = await http(loop, `/api/link/uploads/${pendingRemoval.json.id}`, { method: "DELETE", token: claim.token }); assert.equal(removed.json.removed, true);
+  assert.equal((await http(loop, `/api/link/uploads/${id}`, { method: "DELETE", token: claim.token })).status, 404);
 });
 
 test("downloads use bounded canonical ranges and reject changed versions or symlink escapes", async t => {
@@ -264,7 +271,9 @@ test("upload digest and TTL failures discard receipts without dispatching a turn
   const create = () => http(loop, "/api/link/uploads", { method: "POST", token: claim.token, body: { requestId: crypto.randomUUID(), threadId: "thread-a", name: "sample.bin", mimeType: "application/octet-stream", size: 3, sha256: "0".repeat(64) } });
   const mismatch = await create();
   assert.equal((await http(loop, `/api/link/uploads/${mismatch.json.id}`, { method: "PUT", token: claim.token, body: { offset: 0, base64: Buffer.from("abc").toString("base64") } })).status, 409);
-  assert.equal((await http(loop, `/api/link/uploads/${mismatch.json.id}`, { token: claim.token })).status, 404);
+  const failedInspect = await http(loop, `/api/link/uploads/${mismatch.json.id}`, { token: claim.token });
+  assert.equal(failedInspect.status, 200);
+  assert.equal(failedInspect.json.status, "failed");
   const expired = await create(); clock += 600_001;
   assert.equal((await http(loop, `/api/link/uploads/${expired.json.id}`, { token: claim.token })).status, 404); assert.equal(calls.length, 0);
 });
