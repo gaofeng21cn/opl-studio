@@ -224,7 +224,7 @@ test("software selection reaches the requested MiniApp and refresh preserves a l
     const apps = ["first", "requested"].map(id => ({ miniAppId: id, server: "fixture", tool: "open", title: id,
       description: "", resourceUri: `ui://fixture/${id}`, readOnly: true, readiness: "input_required" as const,
       inputSchema: { properties: { package_id: { type: "string" }, revision: { type: "string" } }, required: ["revision"] } }));
-    const entry = { resourceUri: "ui://fixture/requested", arguments: { package_id: "software", unknown: "omit" } };
+    const entry = { resourceUri: `ui://fixture/requested`, arguments: { package_id: "software", unknown: "omit" } };
     const props = { bridge: { listMcpApps: async () => ({ apps }), openMcpApp: async (request: any) => { opened.push(request); throw new Error("fixture"); }, closeMcpApp: async () => {}, callMcpAppTool: async () => ({}), readMcpAppResource: async () => ({}) },
       threadId: "thread", locale: "en" as const, preferredEntry: entry, onContext() {}, onMessage() {} };
     render(createElement(McpAppWorkspace, props as any)); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
@@ -286,5 +286,168 @@ test('background Package tasks are discovered outside Software Center and comple
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(reads).toBeGreaterThanOrEqual(2);
     expect(completed).toBe(1);
+  });
+});
+
+test("Liquid Glass catalog cards project size, date, sort modes, local CLI host install, and actionable error recovery", async () => {
+  const { humanizeSoftwareActionError } = await import("../../plugins/core/opl-studio-client/src/client/workbench/useSettingsActions");
+  const { formatDshCatalogError } = await import("../../plugins/core/opl-studio-client/src/client/composition/dshPluginManagerOwner");
+  const { DSH_PLUGIN_DESCRIPTORS } = await import("../../packages/host-kit/dsh-plugin-catalog.mjs");
+
+  expect(DSH_PLUGIN_DESCRIPTORS.some((entry: { pluginId: string }) => entry.pluginId === "opl-media-preview")).toBe(true);
+  expect(DSH_PLUGIN_DESCRIPTORS.length).toBe(18);
+  expect(humanizeSoftwareActionError("Error invoking remote method 'opl:invoke': Error: PACK_LOCK_MISMATCH", "zh")).toContain("完整性校验");
+  expect(humanizeSoftwareActionError("gateway_session_expired", "zh")).toContain("重新登录 OPL 账号");
+  expect(humanizeSoftwareActionError("package_not_entitled", "zh")).toContain("安装授权");
+  expect(humanizeSoftwareActionError("ENOSPC: No space left on device", "zh")).toContain("磁盘可用空间不足");
+  expect(formatDshCatalogError("invalid_package_name", true)).toContain("包名格式无效");
+
+  await withDom(async (container, render) => {
+    const openedSettings: string[] = [];
+    const actions: Array<{ actionId: string; payload: Record<string, unknown> }> = [];
+    const state = deriveWorkbenchModelFromState({
+      app_state: {
+        actions: [{ action_id: "agent_package_install", label: "Install package", dry_run_supported: true, confirmation_required: true }],
+        agent_packages: {
+          directory: {
+            entries: [
+              {
+                package_id: "alpha-agent",
+                display_name: "Alpha Agent",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "agent",
+                installed: false,
+                selected_version: "0.4.0",
+                download_bytes: 65536,
+                unpacked_bytes: 196608,
+                published_at: "2026-12-06T08:00:00Z",
+                installability: { installable: true },
+                available_actions: [{
+                  action_id: "agent_package_install",
+                  action_ref: "app_state.actions#agent_package_install",
+                  semantic: "install",
+                  status: "available",
+                  payload: { package_id: "alpha-agent" },
+                  required_payload_fields: ["package_id"]
+                }]
+              },
+              {
+                package_id: "zeta-installed",
+                display_name: "Zeta Agent",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "agent",
+                installed: true,
+                installed_version: "1.2.0",
+                selected_version: "1.2.0",
+                download_bytes: 1572864,
+                published_at: "2026-12-07T08:00:00Z"
+              },
+              {
+                package_id: "cli-extension",
+                display_name: "CLI Extension",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "extension",
+                installed: false,
+                selected_version: "0.9.0",
+                installability: { installable: true },
+                local_installations: [{
+                  installation_id: "uv_tool:cli-extension",
+                  kind: "uv_tool",
+                  version: "0.8.5",
+                  mode: "installed",
+                  manager: "uv",
+                  management_scope: "owner_only",
+                  location_ref: "/Users/example/.local/bin/cli-extension",
+                  evidence_ref: "uv_tool_receipt",
+                  entrypoint_verified: true
+                }],
+                available_actions: [{
+                  action_id: "agent_package_install",
+                  action_ref: "app_state.actions#agent_package_install",
+                  semantic: "install",
+                  status: "available",
+                  payload: { package_id: "cli-extension" },
+                  required_payload_fields: ["package_id"]
+                }]
+              },
+              {
+                package_id: "entitled-suite",
+                display_name: "Entitled Suite",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                package_access: { visibility: "authorized_only", provider_id: "opl_cloud", status: "signed_out", download_allowed: false }
+              }
+            ]
+          }
+        }
+      }
+    });
+
+    Object.assign(window, {
+      oplStudio: {
+        readDshPluginCatalog: async () => { throw new Error("ETIMEDOUT registry"); }
+      }
+    });
+
+    render(createElement(DshPluginManagerOwner, {
+      kind: "all",
+      model: state,
+      settings: { ...settingsDefaults, locale: "zh" },
+      actionBusyKey: null,
+      onAction: action => actions.push({ actionId: action.actionId, payload: action.payload }),
+      onOpenSettings: destination => openedSettings.push(destination),
+      onTabChange() {}
+    }));
+    await act(async () => {});
+
+    // Main-list DSH catalog failure renders humanized dismissible banner
+    const errorBanner = container.querySelector('[data-testid="opl-dsh-catalog-error"]')!;
+    expect(errorBanner).toBeTruthy();
+    expect(errorBanner.textContent).toContain("连接扩展软件源超时");
+
+    // Uninstalled package omits empty "当前版本 —" and displays size & date pills
+    const alphaRow = container.querySelector('[data-plugin-owner-package="alpha-agent"]')!;
+    expect(alphaRow.querySelector('[data-label="当前版本"]')).toBeNull();
+    expect(alphaRow.querySelector('[data-label="可用版本"]')?.textContent).toBe("0.4.0");
+    expect(alphaRow.querySelector('[data-label="大小"]')?.textContent).toBe("64 KB");
+    expect(alphaRow.querySelector('[data-label="更新"]')?.textContent).toBe("2026-12-06");
+
+    // Up-to-date installed package omits duplicate available version
+    const zetaRow = container.querySelector('[data-plugin-owner-package="zeta-installed"]')!;
+    expect(zetaRow.querySelector('[data-label="当前版本"]')?.textContent).toBe("1.2.0");
+    expect(zetaRow.querySelector('[data-label="可用版本"]')).toBeNull();
+    expect(zetaRow.querySelector('[data-label="大小"]')?.textContent).toBe("1.5 MB");
+
+    // Category count heading and recommended sort order (installed Zeta before uninstalled Alpha, then switch to Name A-Z)
+    const agentGroup = container.querySelector('[data-plugin-owner-group="agent"]')!;
+    expect(agentGroup.querySelector("h3")?.textContent).toBe("智能体 · 2");
+    const orderedIds = () => [...agentGroup.querySelectorAll("[data-plugin-owner-package]")].map(el => el.getAttribute("data-plugin-owner-package"));
+    expect(orderedIds()).toEqual(["zeta-installed", "alpha-agent"]);
+    act(() => {
+      const sortSelect = container.querySelector<HTMLSelectElement>('[data-testid="opl-catalog-sort"]')!;
+      sortSelect.value = "name";
+      sortSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    expect(orderedIds()).toEqual(["alpha-agent", "zeta-installed"]);
+
+    // Standalone uv_tool CLI presence shows "本机 uv" pill without blocking OPL host installation
+    const cliRow = container.querySelector('[data-plugin-owner-package="cli-extension"]')!;
+    expect(cliRow.textContent).toContain("本机 uv");
+    const cliInstallBtn = [...cliRow.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "安装")!;
+    expect(cliInstallBtn).toBeTruthy();
+    act(() => cliInstallBtn.click());
+    expect(actions).toEqual([{ actionId: "agent_package_install", payload: { package_id: "cli-extension" } }]);
+
+    // Restricted OPL package offers 1-click "登录 OPL 账号" button
+    const entitledRow = container.querySelector('[data-plugin-owner-package="entitled-suite"]')!;
+    const signInBtn = [...entitledRow.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "登录 OPL 账号")!;
+    expect(signInBtn).toBeTruthy();
+    act(() => signInBtn.click());
+    expect(openedSettings).toEqual(["account"]);
   });
 });

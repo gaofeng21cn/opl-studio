@@ -250,6 +250,9 @@ export type DshPluginCatalogEntry = {
   canCancelPending?: boolean;
   sourceLabel?: string;
   checkErrorReason?: string;
+  approximateDownloadBytes?: number;
+  approximateUnpackedBytes?: number;
+  updatedAt?: string | null;
 };
 
 export type DshPluginActivityRecord = {

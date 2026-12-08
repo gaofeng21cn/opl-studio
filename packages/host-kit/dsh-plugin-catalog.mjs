@@ -27,6 +27,8 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canUninstall: true,
     settingsDestination: "capabilities",
     upstreamUrl: "https://github.com/deepseek-ai/dsh-libreoffice-kit",
+    approximateDownloadBytes: 70_674_022,
+    approximateUnpackedBytes: 167_772_160,
     labelI18n: { zh: "Office 高保真预览引擎", en: "Office Document Preview Engine" },
     descriptionI18n: {
       zh: "按需下载 LibreOffice Kit，免重启启用 Word 和 PowerPoint 高保真预览。卸载可释放约 160 MB。",
@@ -180,6 +182,8 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canUninstall: true,
     settingsDestination: "models",
     upstreamUrl: "https://github.com/ranxianglei/billion-context",
+    approximateDownloadBytes: 245_760,
+    approximateUnpackedBytes: 696_320,
     labelI18n: { zh: "Billion Context", en: "Billion Context" },
     descriptionI18n: {
       zh: "通过本机代理压缩 Codex 长对话上下文。",
@@ -188,6 +192,25 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     permissionsI18n: {
       zh: ["作为本机 Codex 启动包装代理运行", "从 npm 安装且全程禁用生命周期脚本"],
       en: ["Runs as a local Codex launch wrapper proxy", "Installed from npm with lifecycle scripts disabled"]
+    }
+  },
+  {
+    pluginId: "opl-media-preview",
+    packageName: "@gaofeng21cn/opl-media-preview",
+    tier: "optional_product",
+    origin: "opl",
+    intentCategory: "extension",
+    canToggle: true,
+    canInstall: false,
+    canUninstall: false,
+    labelI18n: { zh: "音视频时间戳预览", en: "Audio & Video Preview" },
+    descriptionI18n: {
+      zh: "为工作区音视频文件提供精准时间戳跳转与内联播放预览。",
+      en: "Timestamped inline playback and preview for workspace audio and video files."
+    },
+    permissionsI18n: {
+      zh: ["在工作区预览栏内只读播放已授权的本地音视频文件", "响应对话中的时间戳引用并直达对应播放进度"],
+      en: ["Plays authorized local audio and video files in the workspace preview", "Jumps directly to media timestamps referenced in conversation"]
     }
   },
   {
@@ -633,12 +656,22 @@ export function externalPluginEntryFromBillionContext(billionContext) {
   };
 }
 
+function readFileMtimeIso(filePath) {
+  try {
+    const mtime = fs.statSync(filePath).mtime;
+    return Number.isFinite(mtime.getTime()) ? mtime.toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function readInstalledBundledVersion(packageName, { dshProfileDir, dshInstallAnchor }) {
   if (dshProfileDir) {
     try {
       const profileRequire = createRequire(path.join(dshProfileDir, "package.json"));
-      const manifest = readJsonSafe(profileRequire.resolve(`${packageName}/package.json`));
-      if (manifest?.version) return { version: manifest.version, overridden: true };
+      const resolved = profileRequire.resolve(`${packageName}/package.json`);
+      const manifest = readJsonSafe(resolved);
+      if (manifest?.version) return { version: manifest.version, overridden: true, updatedAt: readFileMtimeIso(resolved) };
     } catch {
       // Fall back to bundled carrier version.
     }
@@ -646,17 +679,24 @@ function readInstalledBundledVersion(packageName, { dshProfileDir, dshInstallAnc
   if (dshInstallAnchor) {
     try {
       const carrierRequire = createRequire(dshInstallAnchor);
-      const manifest = readJsonSafe(carrierRequire.resolve(`${packageName}/package.json`));
-      if (manifest?.version) return { version: manifest.version, overridden: false };
+      const resolved = carrierRequire.resolve(`${packageName}/package.json`);
+      const manifest = readJsonSafe(resolved);
+      if (manifest?.version) return { version: manifest.version, overridden: false, updatedAt: readFileMtimeIso(resolved) };
     } catch {
       // Try reading directly from plugins/ in workspace checkouts where exports omit package.json
       const rootDir = path.dirname(dshInstallAnchor);
       const shortName = packageName.replace(/^@gaofeng21cn\//, "");
-      const localManifest = listDshSourcePackages(rootDir).find(entry => entry.id === shortName)?.manifest;
-      if (localManifest?.version) return { version: localManifest.version, overridden: false };
+      const found = listDshSourcePackages(rootDir).find(entry => entry.id === shortName);
+      if (found?.manifest?.version) {
+        return {
+          version: found.manifest.version,
+          overridden: false,
+          updatedAt: readFileMtimeIso(path.join(found.directory, "package.json"))
+        };
+      }
     }
   }
-  return { version: null, overridden: false };
+  return { version: null, overridden: false, updatedAt: null };
 }
 
 export function readActiveBundledPluginVersions({ dshProfileDir, dshInstallAnchor } = {}) {
@@ -724,7 +764,7 @@ export function buildDshPluginCatalog({
       };
     }
 
-    const { version, overridden } = readInstalledBundledVersion(descriptor.packageName, { dshProfileDir, dshInstallAnchor });
+    const { version, overridden, updatedAt } = readInstalledBundledVersion(descriptor.packageName, { dshProfileDir, dshInstallAnchor });
     const updateInfo = updatesMap[descriptor.packageName];
     const updateAvailable = updateInfo?.state === "update_available";
     const currentInstalledVersion = updateInfo?.installed ?? version;
@@ -754,6 +794,7 @@ export function buildDshPluginCatalog({
       pendingOperation: null,
       pendingVersion: null,
       sourceLabel: "OPL",
+      ...(updatedAt ? { updatedAt } : {}),
       ...(updateInfo?.state === "unavailable" && updateInfo?.reason ? { checkErrorReason: updateInfo.reason } : {})
     };
   });
