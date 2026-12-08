@@ -218,6 +218,7 @@ export type {
   AgentPackageShortcutRef,
   AgentPackageReadinessRef,
   AgentPackageDependencyRef,
+  PackageSupplementalProfileRef,
   AgentPackageLifecycleRef,
   AgentPackageSelectionIntent
 } from "./workbenchModel-package-contracts";

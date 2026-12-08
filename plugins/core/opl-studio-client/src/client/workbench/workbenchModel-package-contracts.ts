@@ -1,6 +1,14 @@
 import type { SoftwareProductType } from "@gaofeng21cn/opl-host-contracts";
 
-export type PackageLifecycleActionKind = "install" | "update" | "repair" | "uninstall" | "preferences" | "other";
+export type PackageLifecycleActionKind =
+  | "install"
+  | "update"
+  | "repair"
+  | "uninstall"
+  | "install_supplemental"
+  | "uninstall_supplemental"
+  | "preferences"
+  | "other";
 
 export type PackageLifecycleActionRef = {
   kind: PackageLifecycleActionKind;
@@ -180,6 +188,23 @@ export type PackageLocalInstallation = {
   sourceRevision?: string;
 };
 
+export type PackageSupplementalProfileRef = {
+  profileId: string;
+  labelI18n: AgentPackageLocalizedText;
+  summaryI18n: AgentPackageLocalizedText;
+  oci?: string;
+  approximateDownloadBytes?: number;
+  approximateUnpackedBytes?: number;
+  handlerAvailable: boolean;
+  installed: boolean;
+  status: "installed" | "not_installed";
+  installedBytes?: number;
+  fileCount?: number;
+  updatedAt?: string;
+  canInstall: boolean;
+  canUninstall: boolean;
+};
+
 export type AgentPackageLifecycleRef = CatalogProvenanceRef & {
   id: string;
   packageId: string;
@@ -228,6 +253,10 @@ export type AgentPackageLifecycleRef = CatalogProvenanceRef & {
   downloadBytes?: number;
   /** Unpacked directory size in bytes when installed or projected by catalog. */
   unpackedBytes?: number;
+  /** Optional incremental/offline accelerator packs declared by the package manifest. */
+  supplementalProfiles?: PackageSupplementalProfileRef[];
+  /** Total installed bytes across active supplemental profiles when materialized locally. */
+  supplementalInstalledBytes?: number;
   /**
    * Legacy display field retained for consumers that only need one version.
    * New UI should prefer installedVersion and availableVersion.

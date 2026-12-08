@@ -95,6 +95,13 @@ export function packageCatalogStatusLabel(item: AgentPackageLifecycleRef, locale
   if (state === "not_installed" && item.installabilityReason === "package_install_source_unavailable") {
     return zh ? "安装来源不可用" : "Install source unavailable";
   }
+  if (state === "installed" && item.installed === true && item.supplementalProfiles?.length) {
+    const hasPendingSupplemental = item.supplementalProfiles.some(profile => !profile.installed);
+    if (hasPendingSupplemental) {
+      return zh ? "已装目录包 · 可加装离线包" : "Catalog installed · Offline pack available";
+    }
+    return zh ? "已安装 · 含离线加速包" : "Installed · Offline pack ready";
+  }
   if (state !== "attention") return catalogStateLabel(state, locale);
   if (packageAccessNeedsAttention(item)) return zh ? "需连接软件源" : "Connect source";
   if (item.currentness === "needs_restart") return zh ? "待重启生效" : "Restart required";

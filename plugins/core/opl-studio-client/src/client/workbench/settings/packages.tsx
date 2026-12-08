@@ -57,6 +57,8 @@ export function packageActionLabel(action: PackageLifecycleActionRef, locale: Wo
     update: ["更新", "Update"],
     repair: ["恢复安装", "Restore installation"],
     uninstall: ["卸载", "Uninstall"],
+    install_supplemental: ["下载离线加速包", "Install offline pack"],
+    uninstall_supplemental: ["仅卸载离线包", "Remove offline pack"],
     preferences: ["偏好", "Preferences"],
     other: ["管理", "Manage"]
   };
