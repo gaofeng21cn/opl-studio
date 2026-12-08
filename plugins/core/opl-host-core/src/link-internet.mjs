@@ -307,18 +307,27 @@ export async function createLinkInternet({ env = process.env, handle, gatewayCli
     await stopCarrier();
   }
   const carrier = { status, enable, disable, reconnect, createInvitation, revoke, close, startAccountLifecycle, synchronizeAccount, isRemoteAccessEnabled, verifyAccountGrant,
+    identityDescriptor: () => ({ deviceId: identity?.deviceId ?? metadata?.deviceId ?? "" }),
+    sendPush: async (delivery) => {
+      if (!isRemoteAccessEnabled() || !api) return;
+      await request("/api/v1/link/push/send", { method: "POST", body: delivery });
+    },
     readTransportEvidence: () => evidence.read({ authenticated: connections?.isOnline() === true, relayConnected: connections?.connectedPeers().some(peer => peer.mode === "Relay") === true }) };
   try {
     metadata = JSON.parse(await readFile(metadataFile, "utf8"));
     const hasEnrollment = [metadata.accountScope, metadata.deviceId, metadata.identityKey].some(value => value !== undefined);
     if (metadata.schema !== "opl_link_remote_host.v1" || metadata.serverUrl !== serviceOrigin || typeof metadata.enabled !== "boolean" || ((hasEnrollment || (metadata.enabled && !readAccount)) && !/^[A-Za-z0-9_-]{43}$/.test(metadata.accountScope ?? ""))) throw fail("link_host_identity_invalid", "Existing phone access needs repair", 503);
-    if (!metadata.accountScope) return carrier;
-    identity = await identities.loadExisting();
-    if (!identity || identity.deviceId !== metadata.deviceId || identity.publicKey !== metadata.identityKey) throw fail("link_host_identity_invalid", "Existing phone access identity changed", 503);
-    // The official store updates the display name in place and restores peer pins.
-    identity = await identities.loadOrCreate(deviceName);
-    if (identity.deviceId !== metadata.deviceId || identity.publicKey !== metadata.identityKey) throw fail("link_host_identity_invalid", "Existing phone access identity changed", 503);
-    if (metadata.enabled && !readAccount) await startCarrier();
+    if (metadata.accountScope) {
+      identity = await identities.loadExisting();
+      if (!identity || identity.deviceId !== metadata.deviceId || identity.publicKey !== metadata.identityKey) throw fail("link_host_identity_invalid", "Existing phone access identity changed", 503);
+      // The official store updates the display name in place and restores peer pins.
+      identity = await identities.loadOrCreate(deviceName);
+      if (identity.deviceId !== metadata.deviceId || identity.publicKey !== metadata.identityKey) throw fail("link_host_identity_invalid", "Existing phone access identity changed", 503);
+      if (metadata.enabled && !readAccount) await startCarrier();
+    }
   } catch (error) { if (error.code !== "ENOENT") { errorCode = error.code ?? "link_host_identity_invalid"; if (errorCode !== "link_account_required") identityError = error; } }
+  if (!identity && !identityError) {
+    identity = await identities.loadOrCreate(deviceName).catch(() => undefined);
+  }
   return carrier;
 }

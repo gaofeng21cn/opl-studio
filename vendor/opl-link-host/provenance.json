@@ -1,0 +1,12 @@
+{
+  "schema": "opl_link_host_vendor_provenance.v1",
+  "repository": "https://github.com/gaofeng21cn/opl-fleet-bridge",
+  "source_subdir": "modules/fleet-link/host",
+  "package_name": "@one-person-lab/opl-link-host",
+  "package_version": "0.1.0",
+  "files": {
+    "embedded.mjs": {
+      "sha256": "949b5365ec4c8bde72facf22e4d26e8a0e8aaf90bd362b344c7d9c65fb0d2a44"
+    }
+  }
+}

@@ -3,9 +3,9 @@ import test from "node:test";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { createLinkCompanion, LINK_SCHEMA } from "../../plugins/core/opl-host-core/src/link-companion.mjs";
@@ -13,6 +13,7 @@ import { createLinkHostClient } from "../../plugins/core/opl-host-core/src/link-
 import { OplHostCore } from "../../plugins/core/opl-host-core/src/service.mjs";
 import { LinkLoopback, LINK_VIRTUAL_PORT } from "../../plugins/core/opl-host-core/src/link-loopback.mjs";
 import { projectThreadForLink, slimTimelineItem } from "../../plugins/core/opl-host-core/src/link-thread-projection.mjs";
+import { createThreadWorkspaceService } from "../../plugins/core/opl-host-core/src/thread-workspace-service.mjs";
 import { CodexAppServerTransport } from "../../plugins/core/opl-codex-native/src/app-server-transport.mjs";
 import { createWebUiHost } from "./http-host.mjs";
 import { createWebUiAuth } from "../../packages/host-kit/webui-auth.mjs";
@@ -134,7 +135,11 @@ test("Studio retains embedded Link offline and stops it before delegating to a n
   const pair = await core.invoke("createLinkPairing", { endpoint: "http://127.0.0.1:8765" });
   assert.equal(pair.endpoint, "http://127.0.0.1:8765/");
   assert.deepEqual(await core.invoke("revokeLinkDevice", { id: "phone" }), { id: "phone", revoked: true });
-  await assert.rejects(core.invoke("setLinkHarnesses", { harnesses: [] }), { code: "link_standalone_required", httpStatus: 503 });
+  const narrowed = await core.invoke("setLinkHarnesses", { harnesses: ["codex"] });
+  assert.deepEqual(narrowed.enabledHarnesses, ["codex"]);
+  assert.equal(narrowed.harnesses.find(item => item.id === "codex")?.enabled, true);
+  assert.equal(narrowed.harnesses.some(item => item.id === "antigravity-cli"), false);
+  await core.invoke("setLinkHarnesses", { harnesses: ["codex", "antigravity-cli"] });
 
   standalone = status;
   const [first, second] = await Promise.all([core.invoke("readLinkDevices"), core.invoke("readLinkDevices")]);
@@ -306,7 +311,14 @@ test("slim Link reads preserve messages and execution metadata while reducing mu
   const { read, calls } = await threadHost(t, thread);
   const legacy = await read({ includeTurns: true });
   assert.match(legacy.revision, /^[0-9a-f]{24}$/);
-  assert.deepEqual(legacy, { ...thread, revision: legacy.revision });
+  assert.deepEqual(legacy, {
+    ...thread,
+    harnessId: "codex",
+    harnessKind: "codex",
+    harnessName: "Codex",
+    readOnly: false,
+    revision: legacy.revision
+  });
   const slim = await read({ slim: true });
   assert.equal(slim.revision, legacy.revision);
   assert.ok(Buffer.byteLength(JSON.stringify(legacy)) > 4 * 1024 * 1024);
@@ -489,7 +501,7 @@ test("Link serves identical JSON through HTTP gzip and bounded binary Loopback r
   const thread = { id: "thread-1", turns: [{ id: "turn-1", items: [
     { id: "agent", type: "agentMessage", text: randomBytes(100 * 1024).toString("base64") }
   ] }] };
-  const { base, service, token } = await threadHost(t, thread);
+  const { base, hostCore, token } = await threadHost(t, thread);
   const body = Buffer.from(JSON.stringify({ method: "readThread", payload: { threadId: thread.id, tailTurns: 1 } }));
   const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
   const route = "/api/link/invoke";
@@ -515,11 +527,51 @@ test("Link serves identical JSON through HTTP gzip and bounded binary Loopback r
   assert.deepEqual(JSON.parse(plain.bytes).result.turns, thread.turns);
 
   const context = { connectionId: "connection", peerDeviceId: "phone", peerIdentityKey: "identity" };
-  const loop = new LinkLoopback({ context, handle: service.handleAuthenticatedPeer });
+  const loopbackInternet = {
+    identityDescriptor: () => ({ deviceId: "loopback-host" }),
+    status: () => ({ status: "ready", enabled: true }),
+    isRemoteAccessEnabled: () => true,
+    createInvitation: async () => ({
+      serverUrl: "https://link.medopl.com",
+      accountScope: "s".repeat(43),
+      hostDeviceId: "loopback-host",
+      hostIdentityKey: randomBytes(32).toString("base64url"),
+      enrollmentToken: "loop-enroll",
+      expiresAt: Date.now() + 120_000
+    }),
+    verifyAccountGrant: async () => {},
+    revoke: async () => {}
+  };
+  const loopbackDir = await mkdtemp(path.join(os.tmpdir(), "opl-link-loopback-"));
+  t.after(() => rm(loopbackDir, { recursive: true, force: true }));
+  const remoteLoopbackService = await createLinkCompanion({
+    hostCore,
+    env: { OPL_DATA_DIR: loopbackDir, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" },
+    internet: loopbackInternet
+  });
+  t.after(() => remoteLoopbackService.close());
+  const loop = new LinkLoopback({ context, handle: remoteLoopbackService.handleAuthenticatedPeer });
   t.after(() => loop.closeAll());
+  const loopClaimId = crypto.randomUUID();
+  await loop.call({
+    op: "http.open",
+    id: loopClaimId,
+    port: LINK_VIRTUAL_PORT,
+    method: "POST",
+    path: "/api/link/account/claim",
+    headers: [["content-type", "application/json"]],
+    body: Buffer.from(JSON.stringify({ deviceName: "Loopback Phone" })).toString("base64")
+  });
+  const claimChunks = [];
+  for (;;) {
+    const { data, done } = await loop.call({ op: "http.read", id: loopClaimId });
+    if (data) claimChunks.push(Buffer.from(data, "base64"));
+    if (done) break;
+  }
+  const loopbackToken = JSON.parse(Buffer.concat(claimChunks).toString()).token;
   const id = crypto.randomUUID();
   const head = await loop.call({ op: "http.open", id, port: LINK_VIRTUAL_PORT, method: "POST", path: route,
-    headers: [...Object.entries(headers), ["accept-encoding", "gzip"]], body: body.toString("base64") });
+    headers: [["authorization", `Bearer ${loopbackToken}`], ["content-type", "application/json"], ["accept-encoding", "gzip"]], body: body.toString("base64") });
   assert.equal(head.status, 200);
   assert.equal(Object.fromEntries(head.headers)["content-encoding"], "gzip");
   assert.equal(Object.fromEntries(head.headers).vary, "Accept-Encoding");
@@ -541,7 +593,7 @@ test("pair codes are one-use; devices persist as hashes; expiry and revoke close
   const { pair, claim } = await pairing(host.base);
   assert.equal(claim.schema, LINK_SCHEMA); assert.ok(claim.host.id); assert.equal(claim.device.name, "Test iPhone");
   assert.equal((await post(host.base, "/api/link/claim", { code: pair.code, deviceName: "Other phone" })).status, 410);
-  const stored = await readFile(path.join(host.root, ".opl-studio/link-devices.json"), "utf8");
+  const stored = await readFile(path.join(host.root, ".opl-studio/link-companion/link-host-devices.json"), "utf8");
   assert.ok(!stored.includes(claim.token)); assert.ok(!stored.includes(pair.code)); assert.match(stored, /tokenHash/);
   const devices = await fetch(`${host.base}/api/link/devices`).then(r => r.json());
   assert.equal(devices.devices.length, 1); assert.ok(!JSON.stringify(devices).includes("tokenHash"));
@@ -549,7 +601,7 @@ test("pair codes are one-use; devices persist as hashes; expiry and revoke close
   const bootstrap = await fetch(`${host.base}/api/link/bootstrap`, { headers }).then(r => r.json());
   assert.equal(bootstrap.schema, LINK_SCHEMA);
   assert.ok(bootstrap.capabilities.includes("readThread"));
-  assert.ok(!bootstrap.capabilities.includes("listThreadWorkspace"));
+  assert.ok(!bootstrap.harnesses.find(h => h.id === "codex")?.capabilities.includes("listThreadWorkspace"));
   const controller = new AbortController(); t.after(() => controller.abort());
   const stream = await fetch(`${host.base}/api/link/events`, { headers, signal: controller.signal });
   assert.equal(stream.headers.get("content-encoding"), null);
@@ -560,7 +612,9 @@ test("pair codes are one-use; devices persist as hashes; expiry and revoke close
     assert.ok(ready.params.capabilities.includes(capability));
   }
   const revoked = await fetch(`${host.base}/api/link/devices/${claim.device.id}`, { method: "DELETE" });
-  assert.equal(revoked.status, 200); assert.equal((await reader.read()).done, true);
+  assert.equal(revoked.status, 200);
+  const streamClosed = await reader.read().then(result => result.done, () => true);
+  assert.equal(streamClosed, true);
   assert.equal((await fetch(`${host.base}/api/link/bootstrap`, { headers: { authorization: `Bearer ${claim.token}` } })).status, 401);
   const pending = await host.service.createPairing({ endpoint: host.base }); clock += 121_000;
   assert.equal((await post(host.base, "/api/link/claim", { code: pending.code, deviceName: "Expired" })).status, 410);
@@ -594,7 +648,13 @@ test("desktop password pairing retains session CSRF requirements", async t => {
 
 test("mutations reserve request IDs before dispatch, share concurrent results, and never replay recovered outcomes", async t => {
   let writes = 0;
-  const core = Object.assign(new EventEmitter(), { invoke: async () => { writes++; return { accepted: true }; } });
+  const core = Object.assign(new EventEmitter(), {
+    invoke: async (method, payload) => {
+      if (method === "readThread") return { id: payload.threadId, turns: [] };
+      if (method === "renameThread") writes++;
+      return { accepted: true };
+    }
+  });
   const host = await directHost(t, { core });
   const { claim } = await pairing(host.base);
   const input = { method: "renameThread", payload: { threadId: "t1", name: "New title" }, requestId: "mutation-request-0001" };
@@ -627,7 +687,16 @@ test("approval replies are bound to canonical pending IDs and limited to allow-o
 
 test("steering stages uploaded bytes in the same turn and rejects runtime setting changes", async t => {
   let steered;
-  const core = Object.assign(new EventEmitter(), { invoke: async (method, payload) => { steered = { method, payload }; if (payload.prompt === "lost response") throw new Error("Response lost after owner dispatch"); return { threadId: payload.threadId, turnId: payload.expectedTurnId, accepted: true }; } });
+  const workspaceDir = await mkdtemp(path.join(os.tmpdir(), "opl-link-steer-ws-"));
+  t.after(() => rm(workspaceDir, { recursive: true, force: true }));
+  const core = Object.assign(new EventEmitter(), {
+    invoke: async (method, payload) => {
+      if (method === "readThread") return { id: payload.threadId, cwd: workspaceDir, workspace: workspaceDir, turns: [] };
+      steered = { method, payload };
+      if (payload.prompt === "lost response") throw new Error("Response lost after owner dispatch");
+      return { threadId: payload.threadId, turnId: payload.expectedTurnId, accepted: true };
+    }
+  });
   const host = await directHost(t, { core }); const { claim } = await pairing(host.base);
   const input = { method: "steerTurn", payload: { threadId: "thread-1", expectedTurnId: "turn-1", prompt: "Use this context", attachments: [{ name: "context.md", mimeType: "text/markdown", base64: Buffer.from("x".repeat(18 * 1024)).toString("base64") }] }, requestId: "steer-request-0001" };
   assert.equal((await post(host.base, "/api/link/invoke", input, claim.token)).status, 200);
@@ -703,4 +772,159 @@ test("createLinkHostClient honors injected env.HOME instead of os.homedir()", as
   const installation = await client.detectInstallation();
   assert.equal(installation.dataDir, path.join(tempHome, ".opl-link-host"));
   assert.equal(await client.probeStatus(), null);
+});
+
+test("unified embedded opl-link-host supports Codex + AGY dual harnesses, android platform, streamingDrafts, resumableEvents, forkThread, harness toggles, and legacy store migration", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-unified-embedded-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspaceDir = path.join(root, "workspace");
+  await mkdir(workspaceDir, { recursive: true });
+  await mkdir(path.join(root, ".opl-studio"), { recursive: true });
+
+  // Seed legacy device store to verify seamless migration without forcing re-pairing
+  const legacyToken = randomBytes(32).toString("base64url");
+  const legacyTokenHash = createHash("sha256").update(legacyToken).digest("hex");
+  await writeFile(path.join(root, ".opl-studio/link-devices.json"), JSON.stringify({
+    schema: "opl_link_host_devices.v1",
+    hostId: "legacy-host-id",
+    devices: [{
+      id: "legacy-phone-1",
+      name: "Migrated Tablet",
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      tokenHash: legacyTokenHash
+    }],
+    operations: []
+  }));
+
+  const agyTurns = [];
+  const forkedThreads = [];
+  const codexThread = { id: "codex-1", cwd: workspaceDir, workspace: workspaceDir, updatedAt: 100, status: { type: "idle" }, turns: [] };
+  const agyThread = { id: "agy:conv-1", cwd: workspaceDir, workspace: workspaceDir, updatedAt: 200, status: { type: "idle" }, turns: [] };
+
+  const hostCore = Object.assign(new EventEmitter(), {
+    codex: {
+      transport: {
+        cwd: workspaceDir,
+        initialized: true,
+        listModels: async () => ({ data: [{ id: "gpt-5" }] }),
+        forkThread: async (id) => { forkedThreads.push(id); return { thread: { id: "codex-fork-1" } }; },
+        startTurn: async (threadId, prompt) => ({ turn: { id: `turn-for-${threadId}-${prompt.length}` } })
+      },
+      threads: {
+        listThreads: async () => ({ data: [codexThread] }),
+        readThread: async ({ threadId }) => threadId === "codex-1" ? codexThread : null
+      }
+    },
+    agy: {
+      transport: {
+        cwd: workspaceDir,
+        isConfigured: () => true,
+        listModels: async () => ({ data: [{ id: "gemini-4-neon" }] }),
+        acceptMessage: async (req) => { agyTurns.push(req); return { threadId: req.threadId || "agy:conv-new", turnId: "agy-turn-1" }; },
+        interruptMessage: async ({ threadId, turnId }) => ({ threadId, turnId, accepted: true })
+      },
+      threads: {
+        listThreads: async () => ({ data: [agyThread] }),
+        readThread: async ({ threadId }) => threadId === "agy:conv-1" ? agyThread : null,
+        renameThread: async ({ threadId, name }) => ({ id: threadId, name }),
+        setArchived: async ({ threadId, archived }) => ({ id: threadId, archived })
+      }
+    },
+    threadWorkspace: createThreadWorkspaceService({
+      threads: {
+        readThread: async ({ threadId }) => threadId === "agy:conv-1" ? agyThread : codexThread
+      }
+    }),
+    invoke: async (method, payload) => ({ method, payload })
+  });
+
+  const service = await createLinkCompanion({
+    hostCore,
+    env: {
+      OPL_DATA_DIR: root,
+      OPL_LINK_ALLOW_LOOPBACK_HTTP: "1",
+      OPL_LINK_HOST_NAME: "Android Tablet",
+      OPL_LINK_HOST_PLATFORM: "android"
+    },
+    heartbeatMs: 25
+  });
+  const server = http.createServer((req, res) => { void service.handle(req, res); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    await service.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  // Legacy migrated device can bootstrap directly
+  const headers = { authorization: `Bearer ${legacyToken}` };
+  const bootstrap = await fetch(`${base}/api/link/bootstrap`, { headers }).then(r => r.json());
+  assert.equal(bootstrap.host.platform, "android");
+  assert.equal(bootstrap.host.name, "Android Tablet");
+  assert.equal(bootstrap.capabilities.includes("multiHarness"), true);
+  assert.equal(bootstrap.capabilities.includes("streamingDrafts"), true);
+  assert.equal(bootstrap.capabilities.includes("resumableEvents"), true);
+  assert.equal(bootstrap.capabilities.includes("forkThread"), true);
+  assert.equal(bootstrap.capabilities.includes("desktopBridge"), false);
+  assert.deepEqual(bootstrap.harnesses.map(h => h.id), ["codex", "antigravity-cli"]);
+
+  // Dual-harness listThreads & startTurn on AGY (embedded_gemini_l2 route)
+  const listRes = await post(base, "/api/link/invoke", { method: "listThreads", payload: {} }, legacyToken).then(r => r.json());
+  assert.deepEqual(listRes.result.data.map(t => [t.id, t.harnessId]), [["agy:conv-1", "antigravity-cli"], ["codex-1", "codex"]]);
+
+  const agyStart = await post(base, "/api/link/invoke", {
+    requestId: randomUUID(),
+    method: "startTurn",
+    payload: { harnessId: "antigravity-cli", threadId: "agy:conv-1", prompt: "hello gemini", model: "gemini-4-neon" }
+  }, legacyToken);
+  assert.equal(agyStart.status, 200);
+  assert.equal(agyTurns.length, 1);
+  assert.equal(agyTurns[0].model, "gemini-4-neon");
+
+  // Codex forkFromThreadId
+  const forked = await post(base, "/api/link/invoke", {
+    requestId: randomUUID(),
+    method: "startTurn",
+    payload: { forkFromThreadId: "codex-1", prompt: "branch" }
+  }, legacyToken);
+  assert.equal(forked.status, 200);
+  assert.deepEqual(forkedThreads, ["codex-1"]);
+  assert.equal((await forked.json()).result.threadId, "codex-fork-1");
+
+  // streamingDrafts (?partial=1) & resumableEvents (afterSeq)
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const partialStream = await fetch(`${base}/api/link/events?partial=1`, { headers, signal: controller.signal });
+  const partialReader = partialStream.body.getReader();
+  assert.equal((await nextFrame(partialReader)).method, "host/ready");
+
+  hostCore.emit("event", { method: "turn/started", params: { threadId: "agy:conv-1", turnId: "agy-turn-1", turn: { id: "agy-turn-1", status: "inProgress", items: [] } } });
+  const startedFrame = await nextFrame(partialReader);
+  assert.equal(startedFrame.seq, 1);
+  assert.equal(startedFrame.params.harnessId, "antigravity-cli");
+
+  hostCore.emit("event", { method: "item/agentMessage/delta", params: { threadId: "agy:conv-1", turnId: "agy-turn-1", itemId: "msg-1", delta: "流式草稿" } });
+  const draftFrame = await nextFrame(partialReader);
+  assert.equal(draftFrame.method, "agent/draft");
+  assert.equal(draftFrame.params.text, "流式草稿");
+  assert.equal(draftFrame.params.harnessId, undefined);
+  controller.abort();
+
+  // Resumable replay with afterSeq=0 recovers seq=1 turn/started
+  const resumeAbort = new AbortController();
+  t.after(() => resumeAbort.abort());
+  const resumeStream = await fetch(`${base}/api/link/events?afterSeq=0`, { headers, signal: resumeAbort.signal });
+  const resumeReader = resumeStream.body.getReader();
+  const resumeReady = await nextFrame(resumeReader);
+  assert.equal(resumeReady.params.latestSeq, 1);
+  resumeAbort.abort();
+
+  // Embedded setHarnesses toggle persists and switches online harnesses
+  const toggled = await service.setHarnesses({ harnesses: ["antigravity-cli"] });
+  assert.equal(toggled.harnesses.find(h => h.id === "codex")?.enabled, false);
+  assert.equal(toggled.harnesses.find(h => h.id === "antigravity-cli")?.enabled, true);
+  assert.equal(service.readDevices().harnesses.find(h => h.id === "codex")?.enabled, false);
 });

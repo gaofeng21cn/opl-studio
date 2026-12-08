@@ -223,3 +223,39 @@ test("supports standalone background daemon controls, menu bar cooperation, and 
   await act(async () => button("打开菜单栏面板").click());
   expect(launchedMenuBar).toBe(1);
 });
+
+test("displays and toggles remote AI harnesses in embedded mode for Cloud and Android hosts", async () => {
+  let enabledHarnesses = new Set(["codex", "antigravity-cli"]);
+  const readback = (): LinkDeviceReadback => ({
+    schema: "opl_link_studio_wire.v2",
+    host: { id: "android-1", name: "Android Tablet" },
+    internet: { status: "ready", enabled: true },
+    devices: [],
+    hostMode: "embedded",
+    harnesses: [
+      { id: "codex", kind: "codex", name: "Codex", mode: "readwrite", online: enabledHarnesses.has("codex"), enabled: enabledHarnesses.has("codex") },
+      { id: "antigravity-cli", kind: "antigravity", name: "Antigravity", mode: "readwrite", online: enabledHarnesses.has("antigravity-cli"), enabled: enabledHarnesses.has("antigravity-cli") }
+    ]
+  });
+  const bridge = {
+    readDevices: async () => readback(),
+    enableInternet: async () => ({ status: "ready" as const, enabled: true }),
+    disableInternet: async () => ({ status: "disabled" as const, enabled: false }),
+    reconnectInternet: async () => ({ status: "ready" as const, enabled: true }),
+    createPairing: async () => ({ schema: "opl_link_studio_wire.v2" as const, code: "c", expiresAt: new Date(Date.now() + 60_000).toISOString(), pairingURL: "opllink://pair?code=c" }),
+    revokeDevice: async () => ({ id: "", revoked: true }),
+    setHarnesses: async ({ harnesses }: { harnesses: string[] }) => {
+      enabledHarnesses = new Set(harnesses);
+      return { harnesses: readback().harnesses ?? [], enabledHarnesses: harnesses };
+    }
+  };
+  (browser as any).oplStudio = { linkCompanion: bridge };
+  await act(async () => root.render(<LinkCompanionSection locale="zh" />));
+  const codexSwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Codex"]');
+  const agySwitch = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Antigravity"]');
+  expect(codexSwitch).not.toBeNull();
+  expect(agySwitch).not.toBeNull();
+  await act(async () => agySwitch!.click());
+  expect(enabledHarnesses.has("antigravity-cli")).toBe(false);
+  expect(enabledHarnesses.has("codex")).toBe(true);
+});

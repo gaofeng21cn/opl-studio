@@ -60,12 +60,9 @@ keeps the acknowledgement available until the encrypted connection closes.
 
 ## Ownership and transport
 
-Studio composes the public `ConnectionController`, `HostServerConnection`,
-`HostServerApi`, `IdentityStore`, `ServerCredentialStore` and `RpcRouter` from
-[ds-harness-remote](https://github.com/liguobao/ds-harness-remote) at
-`f214c5abb39434d0e8358956bfca8d4529981fee` (MIT). The committed upstream Host
-bundle is byte-identical. The only enabled business RPC is upstream
-`loopback.call`, carrying `http.open`, `http.read` and `close`.
+Desktop carriers delegate OPL Link to the standalone **OPL Fleet Bridge** (`@one-person-lab/opl-link-host`), while headless Cloud and Android carriers embed the exact same `@one-person-lab/opl-link-host` companion core and `MultiHarnessRouter` in-process via `vendor/opl-link-host/embedded.mjs`.
+
+Both desktop and embedded carriers expose Codex and Antigravity/Gemini harnesses, `streamingDrafts` (`?partial=1`), `resumableEvents` (`afterSeq` / `Last-Event-ID`), `forkThread`, and `e2eePush`, backed by `ConnectionController`, `HostServerConnection`, `HostServerApi`, `IdentityStore`, `ServerCredentialStore` and `RpcRouter` from [ds-harness-remote](https://github.com/liguobao/ds-harness-remote) at `f214c5abb39434d0e8358956bfca8d4529981fee` (MIT). The only enabled business RPC is upstream `loopback.call`, carrying `http.open`, `http.read` and `close`.
 
 A per-peer in-process adapter supplies the fixed virtual target
 `http://127.0.0.1:43177`. It does not bind a socket. It accepts only phone
