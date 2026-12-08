@@ -65,7 +65,7 @@ def should_prune(name, is_dir):
         parts = pathlib.PurePosixPath(normalized).parts
         if any(part in PRUNED_NODE_MODULE_DIRS for part in parts):
             return True
-        if "/prebuilds/" in f"/{normalized}/":
+        if "/prebuilds/" in normalized:
             after = normalized.split("/prebuilds/", 1)[1]
             arch_dir = after.split("/", 1)[0]
             if arch_dir and arch_dir not in ("linux-arm64", "linux-arm64v8"):
