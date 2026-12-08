@@ -27,12 +27,17 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canUninstall: true,
     settingsDestination: "capabilities",
     upstreamUrl: "https://github.com/deepseek-ai/dsh-libreoffice-kit",
+    sourceLabel: "npm · @deepseek-ai/libreoffice-kit",
     approximateDownloadBytes: 70_674_022,
     approximateUnpackedBytes: 167_772_160,
     labelI18n: { zh: "Office 高保真预览引擎", en: "Office Document Preview Engine" },
     descriptionI18n: {
       zh: "按需下载 LibreOffice Kit，免重启启用 Word 和 PowerPoint 高保真预览。卸载可释放约 160 MB。",
       en: "Download LibreOffice Kit to preview Word and PowerPoint without restarting. Uninstall to reclaim about 160 MB."
+    },
+    permissionsI18n: {
+      zh: ["在本地进程中转换与预览已授权的工作区 Office 文档", "从官方 npm 源经 SHA-512 校验按需下载，全程禁用生命周期脚本"],
+      en: ["Converts and previews authorized workspace Office documents locally", "Downloaded on demand from npm with SHA-512 verification and lifecycle scripts disabled"]
     }
   },
   {
@@ -736,16 +741,38 @@ export function buildDshPluginCatalog({
     : [externalPluginEntryFromBillionContext(billionContext)];
   const externalMap = new Map(resolvedExternalEntries.map(entry => [entry.pluginId, entry]));
 
+  const normalizePermissionsI18n = (value) => ({
+    zh: Array.isArray(value?.zh) ? value.zh : [],
+    en: Array.isArray(value?.en) ? value.en : []
+  });
+  const defaultExternalState = (descriptor) => ({
+    installed: false,
+    enabled: false,
+    active: false,
+    version: null,
+    activeVersion: null,
+    availableVersion: null,
+    updateAvailable: false,
+    startupFailed: false,
+    pendingRestart: false,
+    pendingOperation: null,
+    pendingVersion: null,
+    sourceLabel: descriptor.sourceLabel ?? `npm · ${descriptor.packageName}`
+  });
+
   let restartRequired = false;
   const descriptors = nativeWeixin ? DSH_PLUGIN_DESCRIPTORS
     : DSH_PLUGIN_DESCRIPTORS.filter(descriptor => descriptor.pluginId !== "opl-channel-weixin");
   const entries = descriptors.map(descriptor => {
     const adapterEntry = externalMap.get(descriptor.pluginId);
     if (descriptor.tier === "external_plugin") {
-      const state = adapterEntry ?? externalPluginEntryFromBillionContext(undefined);
+      const state = adapterEntry ?? (descriptor.pluginId === "billion-context"
+        ? externalPluginEntryFromBillionContext(billionContext)
+        : defaultExternalState(descriptor));
       if (state.pendingRestart) restartRequired = true;
       return {
         ...descriptor,
+        permissionsI18n: normalizePermissionsI18n(descriptor.permissionsI18n),
         installed: Boolean(state.installed),
         enabled: Boolean(state.enabled),
         active: Boolean(state.active),
@@ -782,6 +809,7 @@ export function buildDshPluginCatalog({
     if (pendingRestart) restartRequired = true;
     return {
       ...descriptor,
+      permissionsI18n: normalizePermissionsI18n(descriptor.permissionsI18n),
       installed: Boolean(currentInstalledVersion),
       enabled,
       active,

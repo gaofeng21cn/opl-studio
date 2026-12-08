@@ -579,10 +579,16 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     return entry.installed ? "installed" : "not_installed";
   };
 
+  const dshEntryPermissions = (entry: DshPluginCatalogEntry): readonly string[] => {
+    const lines = entry.permissionsI18n?.[locale];
+    return Array.isArray(lines) ? lines : [];
+  };
+
   const dshPluginSortableEntry = (entry: DshPluginCatalogEntry): SortableOwnerEntry => {
     const state = dshEntryState(entry);
-    const title = entry.labelI18n[locale] ?? entry.pluginId;
-    const description = entry.descriptionI18n[locale] ?? "";
+    const title = entry.labelI18n?.[locale] ?? entry.pluginId;
+    const description = entry.descriptionI18n?.[locale] ?? "";
+    const permissions = dshEntryPermissions(entry);
     const entryBusy = busy || dshBusyId === entry.pluginId;
     const restarting = dshRestartingId === entry.pluginId;
     const canManage = Boolean(dshBridge?.manageDshPlugin || (entry.pluginId === "billion-context" && dshBridge?.manageBillionContext));
@@ -663,9 +669,9 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
             {entry.enabled && entry.settingsDestination && props.onOpenSettings ? <Button size="sm" variant="outline" disabled={entryBusy} onClick={() => props.onOpenSettings?.(entry.settingsDestination!, { packageId: entry.pluginId, ...(category === "channel" && entry.settingsDestination === "resources" ? { section: "remote" } : {}) })}>{isZh ? "打开设置" : "Open settings"}</Button> : null}
           </div> : !entry.installed && entry.canInstall && canManage ? <Button size="sm" variant="primary" disabled={entryBusy} onClick={() => setDshPendingConfirm({ entry, operation: "install" })}>{entryBusy ? (isZh ? "安装中…" : "Installing…") : (isZh ? "安装" : "Install")}</Button> : null}
         </section>
-        <section className="opl-dsh-owner-section"><h4>{isZh ? "权限与运行方式" : "Permissions & runtime"}</h4>
-          <ul>{entry.permissionsI18n[locale].map(line => <li key={line}>{line}</li>)}</ul>
-        </section>
+        {permissions.length ? <section className="opl-dsh-owner-section"><h4>{isZh ? "权限与运行方式" : "Permissions & runtime"}</h4>
+          <ul>{permissions.map(line => <li key={line}>{line}</li>)}</ul>
+        </section> : null}
       </>
     };
     return {
@@ -679,7 +685,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const dshMatches = (entry: DshPluginCatalogEntry) => {
     const state = dshEntryState(entry);
     if (!matchesState(state)) return false;
-    const text = `${entry.pluginId} ${entry.packageName} ${entry.labelI18n.zh} ${entry.labelI18n.en} ${entry.descriptionI18n.zh} ${entry.descriptionI18n.en}`.toLowerCase();
+    const text = `${entry.pluginId} ${entry.packageName} ${entry.labelI18n?.zh ?? ""} ${entry.labelI18n?.en ?? ""} ${entry.descriptionI18n?.zh ?? ""} ${entry.descriptionI18n?.en ?? ""}`.toLowerCase();
     return !query.trim() || text.includes(query.trim().toLowerCase());
   };
   const visibleOptionalAndExternalDsh = dshCatalogEntries
@@ -760,10 +766,10 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       toolbar={<>{openNpmPluginSupported && scope !== "external" ? <Button variant="primary" size="sm" data-testid="opl-toolbar-open-dsh-install" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension…"}</Button> : null}{props.onTabChange ? <Button variant="outline" size="sm" onClick={() => props.onTabChange?.("sources")}>{isZh ? "管理软件源" : "Manage sources"}</Button> : null}{model.officialProfileRestore ? <Button variant="outline" size="sm" data-testid="settings-agents-restore-official-profile" disabled={busy} onClick={() => onAction({ key: "official-profile:restore", actionId: model.officialProfileRestore!.id, label: isZh ? "恢复官方组合" : "Restore official combination", payload: { intent: "explicit_restore" }, confirmationRequired: true, dryRunSupported: model.officialProfileRestore!.dryRunSupported })}>{isZh ? "恢复官方组合" : "Restore official combination"}</Button> : null}</>} empty={<p>{props.stateStatus === "loading" ? (isZh ? "正在读取软件目录…" : "Reading the software catalog…") : (isZh ? scope === "components" ? "当前没有单独列出的运行组件。" : "没有符合条件的软件。请调整筛选或刷新目录。" : scope === "components" ? "No runtime components are listed separately." : "No matching software. Adjust filters or refresh the catalog.")}</p>} />
     {dshPendingConfirm ? <Modal open onClose={() => setDshPendingConfirm(null)} closeLabel={isZh ? "关闭" : "Close"} title={
       dshPendingConfirm.operation === "install"
-        ? (isZh ? `确认安装 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm install ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)
+        ? (isZh ? `确认安装 ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm install ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}`)
         : dshPendingConfirm.operation === "update"
-          ? (isZh ? `确认更新 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm update ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)
-          : (isZh ? `确认卸载 ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm uninstall ${dshPendingConfirm.entry.labelI18n[locale] ?? dshPendingConfirm.entry.pluginId}`)
+          ? (isZh ? `确认更新 ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm update ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}`)
+          : (isZh ? `确认卸载 ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}` : `Confirm uninstall ${dshPendingConfirm.entry.labelI18n?.[locale] ?? dshPendingConfirm.entry.pluginId}`)
     } description={
       dshPendingConfirm.entry.requiresRestartOnMutate
         ? (isZh ? "操作完成后需要重启 OPL App 生效，安装期间不执行第三方脚本。" : "Takes effect after restarting OPL App; package lifecycle scripts are disabled.")
@@ -780,7 +786,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           {dshPendingConfirm.entry.availableVersion ? <div><dt>{isZh ? "目标版本" : "Target version"}</dt><dd>{dshPendingConfirm.entry.availableVersion}</dd></div> : null}
           {formatSoftwareBytes(dshPendingConfirm.entry.approximateDownloadBytes) ? <div><dt>{isZh ? "预计下载" : "Download size"}</dt><dd>{formatSoftwareBytes(dshPendingConfirm.entry.approximateDownloadBytes)}</dd></div> : null}
         </dl>
-        {dshPendingConfirm.entry.permissionsI18n[locale].length ? <><h4>{isZh ? "所需权限与运行说明" : "Permissions & runtime notes"}</h4><ul>{dshPendingConfirm.entry.permissionsI18n[locale].map(line => <li key={line}>{line}</li>)}</ul></> : null}
+        {dshEntryPermissions(dshPendingConfirm.entry).length ? <><h4>{isZh ? "所需权限与运行说明" : "Permissions & runtime notes"}</h4><ul>{dshEntryPermissions(dshPendingConfirm.entry).map(line => <li key={line}>{line}</li>)}</ul></> : null}
       </div>
     </Modal> : null}
     {openPluginModalOpen ? <Modal open onClose={() => { if (!dshBusyId) { setOpenPluginModalOpen(false); setDshError(""); } }} closeLabel={isZh ? "关闭" : "Close"} title={isZh ? "按包名安装 npm 扩展" : "Install npm extension"} description={isZh ? "输入公开 npm 包名（例如 @scope/extension-pkg）。安装过程会自动校验兼容性与运行环境，并禁用第三方安装脚本。" : "Enter a public npm package name. OPL validates compatibility and installs safely with lifecycle scripts disabled."} footer={<><Button variant="outline" disabled={dshBusyId !== null} onClick={() => { setOpenPluginModalOpen(false); setDshError(""); }}>{isZh ? "取消" : "Cancel"}</Button><Button variant="primary" data-testid="opl-open-dsh-install-submit" disabled={!openPluginPackageName.trim() || !openNpmPluginSupported || busy || dshBusyId !== null} onClick={() => { void submitOpenNpmInstall(); }}>{dshBusyId !== null ? (isZh ? "正在校验并安装…" : "Verifying & installing…") : (isZh ? "校验并安装" : "Verify & install")}</Button></>}>
