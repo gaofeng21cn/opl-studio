@@ -998,8 +998,18 @@ export class AgyStreamTransport extends EventEmitter {
                 content: contextualPrompt
               }
             });
-            child.stdin.write(`${inputPayload}\n`);
-            child.stdin.end();
+            child.stdin?.on("error", (err) => {
+              if (err?.code === "EPIPE" || err?.code === "ERR_STREAM_DESTROYED") return;
+              turnError = err instanceof Error ? err.message : String(err);
+            });
+            try {
+              if (child.stdin && !child.stdin.destroyed && child.stdin.writable) {
+                child.stdin.write(`${inputPayload}\n`);
+                child.stdin.end();
+              }
+            } catch (err) {
+              if (err?.code !== "EPIPE" && err?.code !== "ERR_STREAM_DESTROYED") throw err;
+            }
           });
           if (!activeState.interrupted && launchEnv?.GEMINI_API_KEY?.trim() && !accumulatedText && !explicitResultText) {
             console.warn("[opl-agy-native] agy L1 returned empty output under API-key mode; falling back to embedded_gemini_l2");

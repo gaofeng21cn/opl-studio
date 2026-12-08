@@ -126,9 +126,15 @@ files = [
     ("app/node_modules/pkg/index.js.map", b"map"),
     ("app/node_modules/pkg/index.d.ts", b"dts"),
     ("app/node_modules/pkg/test/spec.js", b"test"),
+    ("app/node_modules/pkg/prebuilds/darwin-arm64/addon.node", b"mac"),
+    ("app/node_modules/pkg/prebuilds/linux-arm64/addon.node", b"arm64"),
     ("opt/agy/bin/agy", b"binary"),
 ]
 with tarfile.open(sys.argv[1], "w") as archive:
+    prebuilds_dir = tarfile.TarInfo("app/node_modules/pkg/prebuilds")
+    prebuilds_dir.type = tarfile.DIRTYPE
+    prebuilds_dir.mode = 0o755
+    archive.addfile(prebuilds_dir)
     for name, body in files:
         entry = tarfile.TarInfo(name)
         entry.size = len(body)
@@ -142,6 +148,9 @@ with tarfile.open(sys.argv[1], "r:") as archive:
     assert "usr/local/bin/node" in names
     assert "usr/share/locale/zh_CN/LC_MESSAGES/a.mo" in names
     assert "app/node_modules/pkg/index.js" in names
+    assert "app/node_modules/pkg/prebuilds" in names
+    assert "app/node_modules/pkg/prebuilds/linux-arm64/addon.node" in names
+    assert "app/node_modules/pkg/prebuilds/darwin-arm64/addon.node" not in names
     assert "usr/share/doc/pkg/README" not in names
     assert "usr/share/man/man1/ls.1" not in names
     assert "usr/share/locale/fr/LC_MESSAGES/a.mo" not in names
