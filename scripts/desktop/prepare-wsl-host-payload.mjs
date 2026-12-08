@@ -32,19 +32,88 @@ const PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES = [
   'node_modules/@napi-rs/canvas',
 ];
 
+const WSL_EXCLUDED_BROWSER_SUBDIRS_PACKAGES = new Set([
+  'mermaid',
+  'cytoscape',
+  'cytoscape-fcose',
+  'cytoscape-cose-bilkent',
+  'cose-base',
+  'layout-base',
+  'elkjs',
+  'simple-icons',
+  'lucide-react',
+  'shiki',
+  'dagre-d3-es',
+  'khroma',
+  'katex',
+  'pdfjs-dist',
+]);
+const WSL_EXCLUDED_BROWSER_SUBDIR_NAMES = new Set([
+  'dist',
+  'build',
+  'legacy',
+  'web',
+  'cmaps',
+  'standard_fonts',
+  'wasm',
+  'icons',
+  'chunks',
+]);
+const WSL_EXCLUDED_NON_RUNTIME_DIR_NAMES = new Set([
+  'test',
+  'tests',
+  '__tests__',
+  'example',
+  'examples',
+  'benchmark',
+  'benchmarks',
+  'docs',
+  'doc',
+  'demo',
+  'demos',
+  '.github',
+  'website',
+]);
+const WSL_EXCLUDED_DOC_BASENAME_RE = /^(?:README|CHANGELOG|CHANGES|HISTORY|CONTRIBUTING|AUTHORS)\./i;
+const WSL_EXCLUDED_EXT_RE = /\.(?:map|d\.ts|d\.mts|d\.cts|flow|pdb|ipdb|iobj|ilk|exp|lib|cc|cpp|cxx|c|h|hpp|hxx|gyp|gypi|o|obj|a)$/i;
+
 export function isPackagerExcludedNodeModulesEntry(relativePath) {
   const normalized = relativePath.replaceAll('\\', '/').replace(/^\/+/, '');
-  const isExcludedPackage = PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES.some((prefix) => (
+  if (normalized !== 'node_modules' && !normalized.startsWith('node_modules/')) return false;
+  const base = path.posix.basename(normalized);
+  if (PACKAGER_EXCLUDED_NODE_MODULES_NAMES.has(base)) return true;
+  if (normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit-')) return true;
+  if (
+    normalized === 'node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding'
+    || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/')
+  ) {
+    return true;
+  }
+  if (PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES.some((prefix) => (
     normalized === prefix
     || normalized.startsWith(`${prefix}/`)
     || normalized.startsWith(`${prefix}-`)
-  ));
-  return (normalized === 'node_modules' || normalized.startsWith('node_modules/'))
-    && (PACKAGER_EXCLUDED_NODE_MODULES_NAMES.has(path.posix.basename(normalized))
-      || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit-')
-      || normalized === 'node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding'
-      || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/')
-      || isExcludedPackage);
+  ))) {
+    return true;
+  }
+  if (/\/prebuilds\/(?:darwin|win32|android)-[^/]+(?:\/|$)/.test(normalized)) return true;
+  const parts = normalized.split('/');
+  // Ignore directories named test/tests/docs/examples inside any dependency package, keeping root @gaofeng21cn workspaces intact
+  const pkgName = parts[1]?.startsWith('@') && parts[2] ? `${parts[1]}/${parts[2]}` : parts[1];
+  const insidePkgParts = parts.slice(parts[1]?.startsWith('@') ? 3 : 2);
+  if (insidePkgParts.some((seg) => WSL_EXCLUDED_NON_RUNTIME_DIR_NAMES.has(seg))) return true;
+  if (WSL_EXCLUDED_EXT_RE.test(base) || WSL_EXCLUDED_DOC_BASENAME_RE.test(base)) return true;
+  const isBrowserLib = pkgName && (
+    WSL_EXCLUDED_BROWSER_SUBDIRS_PACKAGES.has(pkgName)
+    || pkgName.startsWith('@shikijs/')
+    || pkgName.startsWith('@fortune-sheet/')
+  );
+  if (isBrowserLib && insidePkgParts.length > 0) {
+    if (WSL_EXCLUDED_BROWSER_SUBDIR_NAMES.has(insidePkgParts[0])) return true;
+    if ((pkgName === 'elkjs' || pkgName === 'cytoscape-fcose') && insidePkgParts[0] === 'lib') return true;
+    if (pkgName === 'simple-icons' && (insidePkgParts[0] === 'index.js' || insidePkgParts[0] === 'index.mjs')) return true;
+  }
+  return false;
 }
 
 export function copyMaterializedTree(source, destination, root, ancestors = new Set(), relative = '') {

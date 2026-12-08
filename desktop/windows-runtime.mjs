@@ -115,6 +115,66 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
       ...["OPL_APP_PROCESS_INSTANCE_ID", "OPL_STUDIO_DSH_MCP_TOKEN"].filter(key => source[key])])].join(":")
   });
 
+  const sha256Hex = filePath => `sha256:${crypto.createHash("sha256").update(readFile(filePath)).digest("hex")}`;
+
+  const maybeSyncBundledGuestRuntime = async (currentReceipt, currentFresh) => {
+    if (!resourcesPath || closing) return { receipt: currentReceipt, fresh: currentFresh };
+    const hostPayloadDir = path.join(resourcesPath, "opl-wsl-host");
+    const manifestPath = path.join(hostPayloadDir, "manifest.json");
+    let manifest;
+    try {
+      manifest = JSON.parse(String(readFile(manifestPath, "utf8")));
+    } catch {
+      return { receipt: currentReceipt, fresh: currentFresh };
+    }
+    const inspectPath = path.join(hostPayloadDir, "desktop", "windows-guest-inspect.mjs");
+    let bundledInspectDigest = null;
+    try { bundledInspectDigest = sha256Hex(inspectPath); } catch {}
+    const bundledNode = String(manifest?.bootstrap?.node?.version ?? "").replace(/^v/, "");
+    const bundledCodex = String(manifest?.bootstrap?.codex?.version ?? "");
+    const needsUpgrade = currentFresh.opld_available === false
+      || (bundledInspectDigest && currentFresh.bootstrap_digest !== bundledInspectDigest)
+      || (bundledNode && currentFresh.node_version && currentFresh.node_version !== bundledNode)
+      || (bundledCodex && currentFresh.codex_version && currentFresh.codex_version !== bundledCodex);
+    if (!needsUpgrade) return { receipt: currentReceipt, fresh: currentFresh };
+    onProgress?.({ stage: "updating_guest_runtime" });
+    const projected = await collected(["--distribution", DISTRIBUTION, "--user", "root", "--exec", "/usr/bin/wslpath", "-a", "-u", hostPayloadDir]);
+    const guestPayload = projected.stdout.trim();
+    if (projected.exitCode !== 0 || !/^\/mnt\/.*\/opl-wsl-host$/.test(guestPayload)) throw error("wsl_path_projection_failed");
+    const upgraded = await collected(["--distribution", DISTRIBUTION, "--user", "root", "--exec", "/bin/bash", `${guestPayload}/desktop/windows-bootstrap.sh`, guestPayload], { timeout: 1_200_000 });
+    if (upgraded.exitCode !== 0) {
+      const detail = upgraded.stderr?.trim() || upgraded.stdout?.trim() || "";
+      const err = error("wsl_bootstrap_upgrade_failed");
+      if (detail) err.detail = detail.slice(-400);
+      throw err;
+    }
+    const inspection = ["/usr/local/bin/node", "/opt/opl/studio-bootstrap/inspect.mjs", "--json"];
+    const reinspected = await collected(guestArgs(inspection));
+    if (reinspected.exitCode !== 0) throw error("wsl_inspection_failed");
+    const updatedFresh = validateWindowsRuntimeIdentity(JSON.parse(reinspected.stdout));
+    if (updatedFresh.guest_install_id !== currentReceipt.guest_install_id
+      || updatedFresh.distribution_generation !== currentReceipt.distribution_generation) {
+      throw error("wsl_foreign_distribution");
+    }
+    try {
+      const receiptFile = path.join(userDataPath, "installer", "receipts", "windows-wsl2-ready.json");
+      const nextReceipt = {
+        schema: "opl_windows_wsl2_provisioning_receipt.v1",
+        status: "ready",
+        distribution: DISTRIBUTION,
+        completed_at: new Date().toISOString(),
+        identity: updatedFresh
+      };
+      const bytes = Buffer.from(JSON.stringify(nextReceipt, null, 2) + "\n", "utf8");
+      fs.mkdirSync(path.dirname(receiptFile), { recursive: true });
+      fs.writeFileSync(receiptFile, bytes);
+      fs.writeFileSync(`${receiptFile}.sha256`, `${crypto.createHash("sha256").update(bytes).digest("hex")}  windows-wsl2-ready.json\n`);
+    } catch {
+      // Non-fatal: runtime already synced; next boot will re-verify.
+    }
+    return { receipt: updatedFresh, fresh: updatedFresh };
+  };
+
   const runtime = {
     get identity() { return identity; },
     async ensureReady() {
@@ -136,7 +196,8 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
         catch (cause) { if (cause.code) throw cause; throw error("wsl_inspection_invalid"); }
         if (fresh.guest_install_id !== receipt.guest_install_id
           || fresh.distribution_generation !== receipt.distribution_generation) throw error("wsl_foreign_distribution");
-        identity = fresh;
+        const synced = await maybeSyncBundledGuestRuntime(receipt, fresh);
+        identity = synced.fresh;
         return { status: "available", identity, workspaceRoot: identity.workspace_root };
       })();
       try { return await readyPromise; } catch (cause) { readyPromise = undefined; throw cause; }
@@ -163,7 +224,12 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
       const progress = setInterval(() => onProgress?.({ stage: "initializing_guest", elapsedSeconds: Math.floor((Date.now() - started) / 1000), heartbeat: true }), 15000);
       try {
         const result = await collected(guestArgs(["/usr/local/bin/node", `${source}/desktop/windows-guest-stage.mjs`, source, manifestDigest]), { timeout: 1200000 });
-        if (result.exitCode !== 0) throw error("wsl_guest_host_stage_failed");
+        if (result.exitCode !== 0) {
+          const detail = result.stderr?.trim() || result.stdout?.trim() || "";
+          const err = error("wsl_guest_host_stage_failed");
+          if (detail) err.detail = detail.slice(-400);
+          throw err;
+        }
         const staged = JSON.parse(result.stdout);
         if (staged.entry !== `/home/opl/.opl/studio-host/${manifestDigest}/opl-wsl-host/desktop/windows-guest-host.mjs`) throw error("wsl_guest_host_entry_invalid");
         return staged.entry;

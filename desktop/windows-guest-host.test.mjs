@@ -8,6 +8,8 @@ import crypto from "node:crypto";
 import test from "node:test";
 import { startWindowsGuestHost } from "./windows-guest-host.mjs";
 import { createWindowsGuestHost, verifyGuestPayloadFiles } from "./windows-guest-proxy.mjs";
+import { stageWindowsGuestHost } from "./windows-guest-stage.mjs";
+import { spawnSync } from "node:child_process";
 
 function fixture({ verifyPayload = () => {} } = {}) {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
@@ -80,6 +82,7 @@ test("guest stdio proxy retains Linux Framework/Codex ownership and forwards eve
   assert.equal(fx.bootOptions().canonicalThreadHost, "NATIVE-WINDOWS");
   assert.equal(fx.bootOptions().channelBindingFile, "/mnt/c/UserData/channel-transport-bindings.json");
   assert.equal(fx.bootOptions().env.OPL_DATA_DIR, "/mnt/c/UserData");
+  assert.equal(fx.bootOptions().env.OPL_STATE_DIR, "/home/opl/.local/state/opl");
   assert.equal(fx.bootOptions().env.OPL_APP_HOST_KIND, "desktop");
   assert.equal(fx.bootOptions().env.OPL_FRAMEWORK_PACKAGE_ROOT, "/home/opl/.opl/one-person-lab");
   assert.equal(fx.bootOptions().env.OPL_FRAMEWORK_UPDATE_TARGET_ROOT, fx.bootOptions().env.OPL_FRAMEWORK_PACKAGE_ROOT);
@@ -129,6 +132,46 @@ test("guest payload admission validates exact files and bytes before launching L
   fs.unlinkSync(path.join(root, "unexpected.js"));
   fs.writeFileSync(path.join(root, "package-lock.json"), "tampered");
   await assert.rejects(verifyGuestPayloadFiles(root, manifest), /bytes differ/);
+});
+
+test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-listing archives safely", context => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-wsl-stage-test-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const src = path.join(root, "src");
+  const cache = path.join(root, "cache");
+  fs.mkdirSync(path.join(src, "desktop"), { recursive: true });
+  const entryBody = "console.log('ready');\n";
+  const sha = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
+  fs.writeFileSync(path.join(src, "desktop/windows-guest-host.mjs"), entryBody);
+  const tarPath = path.join(src, "guest-host.tar.gz");
+  const tarRes = spawnSync("tar", ["-czf", tarPath, "-C", src, "desktop/windows-guest-host.mjs"], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+    encoding: "utf8"
+  });
+  assert.equal(tarRes.status, 0, tarRes.stderr);
+  const tarDigest = sha(fs.readFileSync(tarPath));
+  const manifest = {
+    schema: "opl_studio_windows_guest_host.v1",
+    entry: "desktop/windows-guest-host.mjs",
+    files: [
+      { path: "guest-host.tar.gz", sha256: tarDigest },
+      { path: "desktop/windows-guest-host.mjs", sha256: sha(Buffer.from(entryBody)) }
+    ]
+  };
+  const manifestBytes = Buffer.from(JSON.stringify(manifest));
+  fs.writeFileSync(path.join(src, "manifest.json"), manifestBytes);
+  const expectedDigest = sha(manifestBytes);
+
+  // Seed a corrupted cached extraction first and verify auto-clean + re-extract recovers.
+  const cachedRoot = path.join(cache, expectedDigest, "opl-wsl-host", "desktop");
+  fs.mkdirSync(cachedRoot, { recursive: true });
+  fs.writeFileSync(path.join(cachedRoot, "windows-guest-host.mjs"), "corrupted");
+
+  const first = stageWindowsGuestHost(src, expectedDigest, cache);
+  assert.equal(first.reused, false);
+  assert.equal(fs.readFileSync(first.entry, "utf8"), entryBody);
+  const second = stageWindowsGuestHost(src, expectedDigest, cache);
+  assert.equal(second.reused, true);
 });
 
 

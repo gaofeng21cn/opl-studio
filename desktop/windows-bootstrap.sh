@@ -11,7 +11,7 @@ payload=${1:?Missing packaged Linux payload}
 [[ "$(id -u)" == 0 ]] || { printf 'OPL guest bootstrap requires root.\n' >&2; exit 64; }
 [[ -x "$payload/runtime/node/bin/node" ]] || { printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
 legacy_identity=0
-if [[ -f /etc/opl/identity.json ]]; then legacy_identity=1; fi
+if [[ -f /etc/opl/identity.json ]] || [[ -f /etc/opl-studio/identity.json ]]; then legacy_identity=1; fi
 
 # The host already verifies the full payload inventory. Recheck the exact
 # bootstrap paths before privileged guest installation, without eval or shell text.
@@ -77,18 +77,16 @@ ln -sfn /opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/
 install -d -o opl -g opl -m 0700 /home/opl/.codex /home/opl/code
 # Persist the first-install intent before Framework creates owner state. Existing
 # upgrades retain their receipt and never enter this path.
+install -d -m 0700 -o opl -g opl /home/opl/.local/state /home/opl/.local/state/opl
 stage profile_admission
-runuser -u opl -- env HOME=/home/opl OPL_STATE_DIR='/home/opl/Library/Application Support/OPL/state' \
-  OPL_STUDIO_OFFICIAL_PROFILE_MODULE="$payload/packages/host-kit/official-profile.mjs" \
-  /usr/local/bin/node --input-type=module -e 'import { pathToFileURL } from "node:url"; const module = await import(pathToFileURL(process.env.OPL_STUDIO_OFFICIAL_PROFILE_MODULE).href); module.captureOfficialProfileAdmission({ homeDir: "/home/opl", env: process.env });'
-runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex \
+runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_STATE_DIR=/home/opl/.local/state/opl \
   /usr/local/bin/node --input-type=module - "$payload" <<'NODE'
 import { pathToFileURL } from 'node:url';
 const {captureOfficialProfileAdmission}=await import(pathToFileURL(process.argv[2]+'/packages/host-kit/official-profile.mjs').href);
-captureOfficialProfileAdmission({homeDir:'/home/opl',env:{HOME:'/home/opl',CODEX_HOME:'/home/opl/.codex'}});
+captureOfficialProfileAdmission({homeDir:'/home/opl',env:{HOME:'/home/opl',CODEX_HOME:'/home/opl/.codex',OPL_STATE_DIR:'/home/opl/.local/state/opl'}});
 NODE
 stage framework_install
-runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_CODEX_BIN=/usr/local/bin/codex \
+runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_STATE_DIR=/home/opl/.local/state/opl OPL_CODEX_BIN=/usr/local/bin/codex \
   OPL_WORKSPACE_ROOT=/home/opl/code PATH=/usr/local/bin:/usr/bin:/bin \
   /usr/local/bin/node "$payload/desktop/windows-framework-install.mjs" "$payload"
 

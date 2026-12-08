@@ -13,6 +13,18 @@ export function inspectStudioGuest({ root = "/", env = process.env } = {}) {
   const codexPath = "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex";
   if (codex !== at(codexPath) || node !== at("opt/opl/studio-runtime/node/bin/node")) throw new Error("Studio guest runtime executable owner mismatch");
   const digest = file => `sha256:${crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex")}`;
+  const hasExecutable = candidate => {
+    try { fs.accessSync(candidate, fs.constants.X_OK); return true; } catch { return false; }
+  };
+  const opldAvailable = [
+    at("home/opl/.opl/one-person-lab/packages/daemon/bin/opld"),
+    at("home/opl/.opl/one-person-lab/bin/opld"),
+    at("home/opl/.local/bin/opld")
+  ].some(hasExecutable);
+  let codexVersion = null;
+  try {
+    codexVersion = JSON.parse(fs.readFileSync(at("opt/opl/studio-runtime/codex-root/package.json"), "utf8")).version ?? null;
+  } catch { codexVersion = null; }
   const processes = fs.existsSync(at("proc")) ? fs.readdirSync(at("proc")).filter(pid => /^[0-9]+$/.test(pid)) : [];
   const activeOperations = processes.filter(pid => {
     try {
@@ -33,6 +45,9 @@ export function inspectStudioGuest({ root = "/", env = process.env } = {}) {
     codex_command_path: "/usr/local/bin/codex", codex_digest: digest(codex), codex_command_digest: digest(codex),
     framework_path: root === "/" ? framework : `/${path.relative(root, framework)}`, framework_digest: digest(framework),
     framework_ref: identity.framework_ref, carrier_activation_digest: digest(node),
+    node_version: process.version.replace(/^v/, ""),
+    codex_version: codexVersion,
+    opld_available: opldAvailable,
     bootstrap_digest: digest(at("opt/opl/studio-bootstrap/inspect.mjs"))
   };
 }

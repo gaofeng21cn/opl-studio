@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
@@ -78,4 +81,72 @@ test("Windows Codex and Framework reuse one guest and cancellation targets its e
   assert.equal(execs[0].options.env.WSLENV, "OPL_APP_PROCESS_INSTANCE_ID");
   assert.equal(fake.calls.some(call => call.args.includes("--shutdown") || call.args.includes("--unregister")), false);
   assert.throws(() => runtime.spawnOpl("opl", ["app", "state"]), { code: "wsl_runtime_not_ready" });
+});
+
+test("Windows runtime syncs guest bootstrap automatically when bundled inspect digest or opld readiness upgrades", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-win-runtime-upgrade-"));
+  try {
+    const resDir = path.join(tmpDir, "resources", "opl-wsl-host");
+    fs.mkdirSync(path.join(resDir, "desktop"), { recursive: true });
+    fs.writeFileSync(path.join(resDir, "manifest.json"), JSON.stringify({
+      bootstrap: { node: { version: "26.14.0" }, codex: { version: "0.174.0" } }
+    }));
+    const newInspectBytes = Buffer.from("// upgraded inspect\n");
+    fs.writeFileSync(path.join(resDir, "desktop", "windows-guest-inspect.mjs"), newInspectBytes);
+    const newDigest = `sha256:${crypto.createHash("sha256").update(newInspectBytes).digest("hex")}`;
+
+    let upgraded = false;
+    const calls = [];
+    const spawnImpl = (_exe, args) => {
+      calls.push(args);
+      const child = Object.assign(new EventEmitter(), {
+        stdin: Object.assign(new EventEmitter(), { end() {} }),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill() {}
+      });
+      queueMicrotask(() => {
+        if (args.includes("/usr/bin/wslpath")) {
+          child.stdout.write("/mnt/c/resources/opl-wsl-host\n");
+        } else if (args.some(a => String(a).endsWith("windows-bootstrap.sh"))) {
+          upgraded = true;
+        } else if (args.some(a => String(a).endsWith("inspect.mjs") || String(a).endsWith("opl-runtime-inspect"))) {
+          const id = identity(upgraded
+            ? { opld_available: true, node_version: "26.14.0", codex_version: "0.174.0", bootstrap_digest: newDigest }
+            : { opld_available: false, node_version: "24.21.0", codex_version: "0.157.0" });
+          child.stdout.write(Buffer.from(JSON.stringify(id)));
+        }
+        child.emit("close", 0);
+      });
+      return child;
+    };
+
+    const userData = path.join(tmpDir, "userData");
+    const receiptPath = path.join(userData, "installer", "receipts", "windows-wsl2-ready.json");
+    const receiptBytes = Buffer.from(JSON.stringify({
+      schema: "opl_windows_wsl2_provisioning_receipt.v1",
+      status: "ready",
+      distribution: "OPL-Linux",
+      identity: identity()
+    }));
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
+    fs.writeFileSync(receiptPath, receiptBytes);
+    fs.writeFileSync(`${receiptPath}.sha256`, `${crypto.createHash("sha256").update(receiptBytes).digest("hex")}  windows-wsl2-ready.json\n`);
+
+    const stages = [];
+    const runtime = createWindowsRuntime({
+      platform: "win32",
+      userDataPath: userData,
+      resourcesPath: path.join(tmpDir, "resources"),
+      spawnImpl,
+      onProgress: ev => stages.push(ev.stage)
+    });
+    const ready = await runtime.ensureReady();
+    assert.equal(upgraded, true);
+    assert.equal(ready.identity.opld_available, true);
+    assert.equal(stages.includes("updating_guest_runtime"), true);
+    assert.equal(calls.some(a => a.includes("root") && a.some(x => String(x).endsWith("windows-bootstrap.sh"))), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

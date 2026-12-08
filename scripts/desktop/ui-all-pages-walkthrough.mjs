@@ -8,19 +8,19 @@ import { CdpSession, capturePageScreenshot, waitForPageReady } from "./cdp.mjs";
 export const UI_WALKTHROUGH_SCHEMA = "opl_ui_all_pages_walkthrough.v1";
 
 export const SETTINGS_DESTINATIONS_MATRIX = Object.freeze([
-  { id: "overview", zh: "概览", en: "Overview" },
-  { id: "account", zh: "账户与访问", en: "Account & Access" },
-  { id: "models", zh: "模型与执行", en: "Models & execution" },
-  { id: "resources", zh: "资料与连接", en: "Libraries & connections" },
-  { id: "workspace", zh: "工作目录", en: "Working Directory" },
-  { id: "storage", zh: "数据与存储", en: "Data & Storage" },
-  { id: "capabilities", zh: "能力配置", en: "Capability settings" },
-  { id: "instructions", zh: "指令与上下文", en: "Instructions & Context" },
-  { id: "services", zh: "服务状态", en: "Service Status" },
-  { id: "updates", zh: "更新与修复", en: "Updates & Repair" },
-  { id: "diagnostics", zh: "日志与诊断", en: "Logs & Diagnostics" },
-  { id: "preferences", zh: "偏好", en: "Preferences" },
-  { id: "about", zh: "关于", en: "About" }
+  { id: "overview", zh: "概览", en: "Overview", groupZh: "概览", groupEn: "Overview" },
+  { id: "account", zh: "账户与访问", en: "Account & Access", groupZh: "账户与模型", groupEn: "Account & Models" },
+  { id: "models", zh: "模型与执行", en: "Models & execution", groupZh: "账户与模型", groupEn: "Account & Models" },
+  { id: "resources", zh: "资料与连接", en: "Libraries & connections", groupZh: "资料与连接", groupEn: "Libraries & Connections" },
+  { id: "workspace", zh: "工作目录", en: "Working Directory", groupZh: "工作区", groupEn: "Workspace" },
+  { id: "storage", zh: "数据与存储", en: "Data & Storage", groupZh: "工作区", groupEn: "Workspace" },
+  { id: "capabilities", zh: "能力配置", en: "Capability settings", groupZh: "能力与指令", groupEn: "Capabilities & Instructions" },
+  { id: "instructions", zh: "指令与上下文", en: "Instructions & Context", groupZh: "能力与指令", groupEn: "Capabilities & Instructions" },
+  { id: "services", zh: "服务状态", en: "Service Status", groupZh: "运行与维护", groupEn: "Runtime & Maintenance" },
+  { id: "updates", zh: "更新与修复", en: "Updates & Repair", groupZh: "运行与维护", groupEn: "Runtime & Maintenance" },
+  { id: "diagnostics", zh: "日志与诊断", en: "Logs & Diagnostics", groupZh: "运行与维护", groupEn: "Runtime & Maintenance" },
+  { id: "preferences", zh: "偏好", en: "Preferences", groupZh: "偏好", groupEn: "Preferences" },
+  { id: "about", zh: "关于", en: "About", groupZh: "关于", groupEn: "About" }
 ]);
 
 export const UI_SURFACE_DOMAINS = Object.freeze([
@@ -127,13 +127,23 @@ function buildDomInspectionExpression() {
     const root = document.getElementById("root");
     const visibleTextNodes = [];
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    const isElementHidden = (el) => {
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        if (cur.hasAttribute("hidden") || cur.getAttribute("aria-hidden") === "true") return true;
+        const st = window.getComputedStyle(cur);
+        if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+
     let node;
     while ((node = walker.nextNode())) {
       const parent = node.parentElement;
       if (!parent) continue;
-      if (parent.closest("script, style, noscript, code, pre, [hidden], [aria-hidden='true']")) continue;
-      const style = window.getComputedStyle(parent);
-      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+      if (parent.closest("script, style, noscript, code, pre")) continue;
+      if (isElementHidden(parent)) continue;
       const txt = node.nodeValue?.trim();
       if (txt) visibleTextNodes.push(txt);
     }
@@ -143,9 +153,7 @@ function buildDomInspectionExpression() {
     );
     const interactiveControls = [];
     for (const el of candidates) {
-      if (el.closest("[hidden], [aria-hidden='true']")) continue;
-      const style = window.getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+      if (isElementHidden(el)) continue;
       const rect = el.getBoundingClientRect();
       if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) continue;
       const disabled = Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true";
@@ -323,15 +331,98 @@ export async function runAllPagesWalkthrough({
     });
   };
 
-  const clickButtonByLabelsExpr = (labels) => `(() => {
+  const visibilityGuardSource = `const isHidden = (el) => {
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        if (cur.hasAttribute("hidden") || cur.getAttribute("aria-hidden") === "true") return true;
+        const st = window.getComputedStyle(cur);
+        if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };`;
+
+  const clickButtonByLabelsExpr = (labels, rootSelector = null) => `(() => {
     const targets = ${JSON.stringify(labels)};
-    const btn = [...document.querySelectorAll("button, [role='button'], [role='tab'], a")].find((el) => {
-      const aria = (el.getAttribute("aria-label") || "").trim();
-      const txt = (el.innerText || el.textContent || "").trim();
-      return targets.some((t) => aria === t || txt === t || txt.includes(t));
+    ${visibilityGuardSource}
+    const scope = ${rootSelector ? `document.querySelector(${JSON.stringify(rootSelector)}) || document` : "document"};
+    const candidates = [...scope.querySelectorAll("button, [role='button'], [role='tab'], a")].filter((el) => !isHidden(el));
+    const readLabels = (el) => ({
+      aria: (el.getAttribute("aria-label") || "").trim(),
+      txt: (el.innerText || el.textContent || "").trim()
     });
-    if (btn) { btn.click(); return true; }
+    const exact = candidates.find((el) => {
+      const { aria, txt } = readLabels(el);
+      return targets.some((t) => aria === t || txt === t);
+    });
+    const matched = exact || candidates.find((el) => {
+      const { txt } = readLabels(el);
+      return targets.some((t) => txt.includes(t));
+    });
+    if (matched) { matched.click(); return true; }
     return false;
+  })()`;
+
+  const openSettingsModalExpr = () => `(async () => {
+    if (document.querySelector("[data-testid='opl-settings-panel']")) return true;
+    ${visibilityGuardSource}
+    const candidates = [...document.querySelectorAll("button, [role='button'], [role='tab'], a")].filter((el) => !isHidden(el));
+    const readLabels = (el) => ({
+      aria: (el.getAttribute("aria-label") || "").trim(),
+      txt: (el.innerText || el.textContent || "").trim()
+    });
+    const clickByTargets = (targets) => {
+      const exact = candidates.find((el) => {
+        const { aria, txt } = readLabels(el);
+        return targets.some((t) => aria === t || txt === t);
+      });
+      const hit = exact || candidates.find((el) => {
+        const { txt } = readLabels(el);
+        return targets.some((t) => txt.includes(t));
+      });
+      if (!hit) return false;
+      hit.click();
+      return true;
+    };
+    const opened = clickByTargets(["设置", "Settings"]) || clickByTargets(["运行状态", "Run status"]);
+    if (opened) {
+      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 80));
+    }
+    return Boolean(document.querySelector("[data-testid='opl-settings-panel']"));
+  })()`;
+
+  const clickSettingsDestExpr = (dest) => `(async () => {
+    ${visibilityGuardSource}
+    const dest = ${JSON.stringify(dest)};
+    const clickVisible = (targets) => {
+      const panel = document.querySelector("[data-testid='opl-settings-panel']") || document;
+      const list = [...panel.querySelectorAll("button, [role='button'], [role='tab'], a")].filter((el) => !isHidden(el));
+      const readLabels = (el) => ({
+        aria: (el.getAttribute("aria-label") || "").trim(),
+        txt: (el.innerText || el.textContent || "").trim()
+      });
+      const exact = list.find((el) => {
+        const { aria, txt } = readLabels(el);
+        return targets.some((t) => aria === t || txt === t);
+      });
+      const hit = exact || list.find((el) => {
+        const { txt } = readLabels(el);
+        return targets.some((t) => txt.includes(t));
+      });
+      if (hit) { hit.click(); return true; }
+      return false;
+    };
+    if (dest.groupZh && dest.groupZh !== dest.zh) {
+      clickVisible([dest.groupZh, dest.groupEn].filter(Boolean));
+      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 80));
+    }
+    const panel = document.querySelector("[data-testid='opl-settings-panel']");
+    const tab = panel?.querySelector("#settings-tab-" + dest.id);
+    if (tab && !isHidden(tab)) {
+      tab.click();
+      return true;
+    }
+    return clickVisible([dest.zh, dest.en].filter(Boolean));
   })()`;
 
   try {
@@ -347,27 +438,36 @@ export async function runAllPagesWalkthrough({
     );
     await visitAndAudit("UI-03", "左侧工作区与会话目录树", null);
 
-    // Open Settings for UI-01, UI-04, UI-05, UI-06
-    await evaluate(clickButtonByLabelsExpr(["设置", "Settings", "运行状态", "Run status"]));
+    // Open Settings for UI-01 & UI-04
+    await evaluate(openSettingsModalExpr());
 
     // UI-01: Account & Gateway Login Card
-    await visitAndAudit("UI-01", "账户与网关访问页", clickButtonByLabelsExpr(["账户与模型", "Account & Models", "账户与访问", "Account & Access"]));
+    await visitAndAudit(
+      "UI-01",
+      "账户与网关访问页",
+      clickSettingsDestExpr(SETTINGS_DESTINATIONS_MATRIX.find((d) => d.id === "account"))
+    );
 
     // UI-04: Walk all Settings destinations systematically
     for (const dest of SETTINGS_DESTINATIONS_MATRIX) {
-      await visitAndAudit(
-        "UI-04",
-        `设置-${dest.zh}`,
-        clickButtonByLabelsExpr([dest.zh, dest.en])
-      );
+      await visitAndAudit("UI-04", `设置-${dest.zh}`, clickSettingsDestExpr(dest));
     }
 
     // UI-05: Software Center
     await visitAndAudit("UI-05", "软件中心与智能体页", clickButtonByLabelsExpr(["软件中心", "Software Center"]));
 
-    // UI-06: Updates & Channel Switcher + Data & Storage
-    await visitAndAudit("UI-06", "运行与维护-更新与通道切换", clickButtonByLabelsExpr(["运行与维护", "Runtime & Maintenance", "更新与修复", "Updates & Repair"]));
-    await visitAndAudit("UI-06", "工作区-数据与存储盘点", clickButtonByLabelsExpr(["工作区", "Workspace", "数据与存储", "Data & Storage"]));
+    // Re-open Settings for UI-06 (Updates & Repair / Data & Storage)
+    await evaluate(openSettingsModalExpr());
+    await visitAndAudit(
+      "UI-06",
+      "运行与维护-更新与通道切换",
+      clickSettingsDestExpr(SETTINGS_DESTINATIONS_MATRIX.find((d) => d.id === "updates"))
+    );
+    await visitAndAudit(
+      "UI-06",
+      "工作区-数据与存储盘点",
+      clickSettingsDestExpr(SETTINGS_DESTINATIONS_MATRIX.find((d) => d.id === "storage"))
+    );
 
     // UI-07: Bilingual (zh/en) & Dual-Theme (light/dark) Matrix
     for (const combo of [

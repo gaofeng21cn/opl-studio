@@ -386,12 +386,11 @@ test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP 
     assert.match(agyInvocations[0].contextualPrompt, /<opl_standard_agent_selection>/);
     assert.match(agyInvocations[0].contextualPrompt, /<opl_invoked_skills>/);
     assert.match(agyInvocations[0].contextualPrompt, /<opl_developer_instructions>/);
-    assert.ok(savedSettingsSnapshot.mcpServers.opl_studio_dsh, "opl_studio_dsh MCP must be injected into AGY");
-    assert.ok(savedSettingsSnapshot.mcpServers["opl-apps"], "opl-apps MCP must be injected into AGY");
-    assert.ok(savedSettingsSnapshot.mcpServers.mas_pubmed, "installed package MCP must be injected into AGY");
-    assert.deepEqual(savedSettingsSnapshot["agy-plugin-marketplaces"], []);
-    assert.equal(savedSettingsSnapshot["enable-marketplace-search-tool"], false);
-    assert.equal(savedSettingsSnapshot.skillDirs.length, 1);
+    assert.equal("agy-plugin-marketplaces" in savedSettingsSnapshot, false);
+    assert.equal("enable-marketplace-search-tool" in savedSettingsSnapshot, false);
+    assert.equal("mcpServers" in savedSettingsSnapshot, false);
+    assert.equal("skillDirs" in savedSettingsSnapshot, false);
+    assert.equal(savedSettingsSnapshot.modelProvider, "gemini");
 
     // Workspace service works seamlessly on agy:* threads
     const wsListing = await core.invoke("listThreadWorkspace", { threadId: geminiTurn.threadId });
@@ -590,8 +589,12 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
     "process.stdin.on('data', (c) => { input += c; });",
     "process.stdin.on('end', () => {",
     "  const settings = JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1]));",
-    "  fs.writeFileSync(process.env.AGY_INVOCATION_FILE, JSON.stringify({ input, settings, geminiHome: process.env.GEMINI_HOME, delegationUnavailable: process.env.OPL_CODEX_DELEGATION_UNAVAILABLE }));",
-    "  console.log(JSON.stringify({ type: 'result', result: `AGY[${source}]`, conversation_id: 'conv-native-1' }));",
+    "  const reqObj = JSON.parse(input.trim().split('\\n').pop());",
+    "  if (reqObj.event !== 'user') { console.error('invalid event:', reqObj.event); process.exit(1); }",
+    "  fs.writeFileSync(process.env.AGY_INVOCATION_FILE, JSON.stringify({ args, input, settings, geminiHome: process.env.GEMINI_HOME, delegationUnavailable: process.env.OPL_CODEX_DELEGATION_UNAVAILABLE }));",
+    "  console.log(JSON.stringify({ event: 'init', conversation_id: 'conv-native-1', init: { model: 'gemini-4-neon' } }));",
+    "  console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-native-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: `AGY[${source}]` } }));",
+    "  console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'conv-native-1', status: 'SUCCESS', response: `AGY[${source}]` } }));",
     "});"
   ].join("\n") + "\n", { mode: 0o755 });
 
@@ -662,7 +665,11 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
   const invocation = JSON.parse(await fs.readFile(invocationFile, "utf8"));
   assert.equal(invocation.geminiHome, managedHome);
   assert.equal(invocation.delegationUnavailable, "1");
-  assert.deepEqual(invocation.settings.hooks, hooks);
+  assert.equal(invocation.args[0], "--print=");
+  assert.equal(invocation.settings.modelProvider, "gemini");
+  assert.equal("hooks" in invocation.settings, false);
+  const syncedMcp = JSON.parse(await fs.readFile(path.join(managedHome, ".gemini", "config", "mcp_config.json"), "utf8"));
+  assert.ok(syncedMcp.mcpServers, "mcp_config.json must be synced into managedHome");
   assert.match(invocation.input, /<opl_runtime_capabilities>Codex delegation is unavailable in this environment/);
   await agy.transport.sendMessage({ threadId: gwTurn.threadId, prompt: "Continue directly in Antigravity", model: "gemini-4-neon" });
   assert.doesNotMatch(JSON.parse(await fs.readFile(invocationFile, "utf8")).input, /<opl_runtime_capabilities>/);
