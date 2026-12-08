@@ -36,13 +36,43 @@ export function stageWindowsGuestHost(source, expectedDigest, cacheRoot = "/home
     if (digest(fs.readFileSync(path.join(root, "manifest.json"))) !== expectedDigest
       || files.some(item => digest(fs.readFileSync(path.join(root, item.path))) !== item.sha256)) throw new Error("Guest Host cache byte mismatch");
   };
-  if (fs.existsSync(target)) { verify(target); return { entry: path.join(target, manifest.entry), reused: true }; }
+  if (fs.existsSync(target)) {
+    if (!fs.existsSync(path.join(target, "manifest.json"))) {
+      fs.rmSync(target, { recursive: true, force: true });
+    } else {
+      verify(target);
+      return { entry: path.join(target, manifest.entry), reused: true };
+    }
+  }
   const archivePath = path.join(source, archiveName);
-  if (digest(fs.readFileSync(archivePath)) !== archive.sha256) throw new Error("Guest Host archive digest mismatch");
-  const listing = spawnSync("tar", ["-tzf", archivePath], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  if (listing.status !== 0 || JSON.stringify(listing.stdout.trimEnd().split("\n").sort()) !== JSON.stringify(files.map(item => item.path).sort())) throw new Error("Guest Host archive inventory mismatch");
-  const types = spawnSync("tar", ["-tvzf", archivePath], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  if (types.status !== 0 || types.stdout.trimEnd().split("\n").some(line => !line.startsWith("-"))) throw new Error("Guest Host archive contains nonregular files");
+  const hashArchive = (file) => {
+    const hash = crypto.createHash("sha256");
+    const fd = fs.openSync(file, "r");
+    const buf = Buffer.allocUnsafe(1024 * 1024);
+    try {
+      let bytesRead = 0;
+      while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+        hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
+      }
+      return hash.digest("hex");
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  if (hashArchive(archivePath) !== archive.sha256) throw new Error("Guest Host archive digest mismatch");
+  const tarMaxBuffer = 128 * 1024 * 1024;
+  const listing = spawnSync("tar", ["-tzf", archivePath], { encoding: "utf8", maxBuffer: tarMaxBuffer });
+  if (listing.status !== 0) {
+    throw new Error(`Guest Host archive listing failed (${listing.error?.code ?? listing.status ?? listing.signal}): ${String(listing.stderr ?? "").trim()}`);
+  }
+  if (JSON.stringify(listing.stdout.trimEnd().split("\n").sort()) !== JSON.stringify(files.map(item => item.path).sort())) {
+    throw new Error("Guest Host archive inventory mismatch");
+  }
+  const types = spawnSync("tar", ["-tvzf", archivePath], { encoding: "utf8", maxBuffer: tarMaxBuffer });
+  if (types.status !== 0) {
+    throw new Error(`Guest Host archive inspect failed (${types.error?.code ?? types.status ?? types.signal}): ${String(types.stderr ?? "").trim()}`);
+  }
+  if (types.stdout.trimEnd().split("\n").some(line => !line.startsWith("-"))) throw new Error("Guest Host archive contains nonregular files");
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   const temporary = fs.mkdtempSync(path.join(path.dirname(target), ".staging-"));
   try {

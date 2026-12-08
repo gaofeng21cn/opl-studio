@@ -28,15 +28,146 @@ function writeJsonAtomic(filePath, value) {
   }
 }
 
+const CROSS_BACKEND_HANDOFF_PREFIX_RE = /^<opl_cross_backend_handoff>[\s\S]*?<\/opl_cross_backend_handoff>\s*/;
+
+export function stripCrossBackendHandoffEnvelope(text) {
+  if (typeof text !== "string" || !text.startsWith("<opl_cross_backend_handoff>")) {
+    return text;
+  }
+  return text.replace(CROSS_BACKEND_HANDOFF_PREFIX_RE, "");
+}
+
+function sanitizeUserMessageItem(item) {
+  if (!item || typeof item !== "object") return item;
+  if (item.type !== "userMessage" && item.type !== "user" && item.role !== "user") {
+    return item;
+  }
+  let changed = false;
+  let nextText = item.text;
+  if (typeof item.text === "string") {
+    const stripped = stripCrossBackendHandoffEnvelope(item.text);
+    if (stripped !== item.text) {
+      nextText = stripped;
+      changed = true;
+    }
+  }
+  let nextContent = item.content;
+  if (Array.isArray(item.content)) {
+    const mapped = item.content.map((part) => {
+      if (part && typeof part === "object" && typeof part.text === "string") {
+        const stripped = stripCrossBackendHandoffEnvelope(part.text);
+        if (stripped !== part.text) {
+          changed = true;
+          return { ...part, text: stripped };
+        }
+      }
+      return part;
+    });
+    if (changed) nextContent = mapped;
+  }
+  if (!changed) return item;
+  return {
+    ...item,
+    ...(typeof nextText === "string" ? { text: nextText } : {}),
+    ...(Array.isArray(nextContent) ? { content: nextContent } : {})
+  };
+}
+
+function sanitizeTurnForDisplay(turn) {
+  if (!turn || typeof turn !== "object" || !Array.isArray(turn.items)) return turn;
+  const items = turn.items.map(sanitizeUserMessageItem);
+  return items.some((item, i) => item !== turn.items[i]) ? { ...turn, items } : turn;
+}
+
+function sanitizeThreadForDisplay(thread) {
+  if (!thread || typeof thread !== "object") return thread;
+  let changed = false;
+  const out = { ...thread };
+  for (const field of ["preview", "summary"]) {
+    if (typeof thread[field] === "string") {
+      const stripped = stripCrossBackendHandoffEnvelope(thread[field]);
+      if (stripped !== thread[field]) {
+        out[field] = stripped;
+        changed = true;
+      }
+    }
+  }
+  if (Array.isArray(thread.turns)) {
+    const turns = thread.turns.map(sanitizeTurnForDisplay);
+    if (turns.some((t, i) => t !== thread.turns[i])) {
+      out.turns = turns;
+      changed = true;
+    }
+  }
+  return changed ? out : thread;
+}
+
+function sanitizeEventForDisplay(event) {
+  if (!event || typeof event !== "object" || !event.params || typeof event.params !== "object") {
+    return event;
+  }
+  const params = event.params;
+  const nextItem = params.item ? sanitizeUserMessageItem(params.item) : params.item;
+  const nextTurn = params.turn ? sanitizeTurnForDisplay(params.turn) : params.turn;
+  const nextThread = params.thread ? sanitizeThreadForDisplay(params.thread) : params.thread;
+  if (nextItem === params.item && nextTurn === params.turn && nextThread === params.thread) {
+    return event;
+  }
+  return {
+    ...event,
+    params: {
+      ...params,
+      ...(params.item ? { item: nextItem } : {}),
+      ...(params.turn ? { turn: nextTurn } : {}),
+      ...(params.thread ? { thread: nextThread } : {})
+    }
+  };
+}
+
+function sanitizeMessageResultForDisplay(result) {
+  if (!result || typeof result !== "object") return result;
+  let changed = false;
+  const out = { ...result };
+  if (result.completed && typeof result.completed === "object") {
+    const comp = { ...result.completed };
+    let compChanged = false;
+    if (comp.turn) {
+      const nextTurn = sanitizeTurnForDisplay(comp.turn);
+      if (nextTurn !== comp.turn) { comp.turn = nextTurn; compChanged = true; }
+    }
+    if (comp.thread) {
+      const nextThread = sanitizeThreadForDisplay(comp.thread);
+      if (nextThread !== comp.thread) { comp.thread = nextThread; compChanged = true; }
+    }
+    if (compChanged) { out.completed = comp; changed = true; }
+  }
+  if (result.canonicalThread) {
+    const nextCanonical = sanitizeThreadForDisplay(result.canonicalThread);
+    if (nextCanonical !== result.canonicalThread) { out.canonicalThread = nextCanonical; changed = true; }
+  }
+  if (result.canonicalThreadReadback && typeof result.canonicalThreadReadback === "object" && result.canonicalThreadReadback.thread) {
+    const nextRb = sanitizeThreadForDisplay(result.canonicalThreadReadback.thread);
+    if (nextRb !== result.canonicalThreadReadback.thread) {
+      out.canonicalThreadReadback = { ...result.canonicalThreadReadback, thread: nextRb };
+      changed = true;
+    }
+  }
+  return changed ? out : result;
+}
+
 function extractTurnUserText(turn) {
   for (const item of Array.isArray(turn?.items) ? turn.items : []) {
     if (item?.type === "userMessage") {
-      if (typeof item.text === "string" && item.text.trim()) return item.text.trim();
+      if (typeof item.text === "string" && item.text.trim()) {
+        return stripCrossBackendHandoffEnvelope(item.text.trim());
+      }
       if (Array.isArray(item.content)) {
-        const joined = item.content
-          .map((part) => (typeof part?.text === "string" ? part.text : ""))
-          .join("\n")
-          .trim();
+        const joined = stripCrossBackendHandoffEnvelope(
+          item.content
+            .map((part) => (typeof part?.text === "string" ? part.text : ""))
+            .join("\n")
+            .trim()
+        );
         if (joined) return joined;
       }
     }
@@ -144,25 +275,25 @@ export class OplExecutionRouter {
 
   rewriteOutgoingEvent(event) {
     const rawThreadId = event?.params?.threadId ?? event?.params?.thread?.id;
-    if (!rawThreadId) return event;
+    if (!rawThreadId) return sanitizeEventForDisplay(event);
     const anchorThreadId = this.activeCompanionRewrites.get(rawThreadId);
     if (!anchorThreadId) {
       if (event.method === "thread/started" && this.#hiddenCompanionIds().has(rawThreadId)) {
         return null;
       }
-      return event;
+      return sanitizeEventForDisplay(event);
     }
     if (event.method === "thread/started") {
       return null;
     }
-    return {
+    return sanitizeEventForDisplay({
       ...event,
       params: {
         ...event.params,
         ...(event.params?.threadId ? { threadId: anchorThreadId } : {}),
         ...(event.params?.thread ? { thread: { ...event.params.thread, id: anchorThreadId } } : {})
       }
-    };
+    });
   }
 
   async listModels() {
@@ -279,7 +410,7 @@ export class OplExecutionRouter {
     const limited = Number.isFinite(payload.limit) && payload.limit > 0
       ? combined.slice(0, payload.limit)
       : combined;
-    return { data: limited, nextCursor: null };
+    return { data: limited.map(sanitizeThreadForDisplay), nextCursor: null };
   }
 
   #adapterForThread(threadId) {
@@ -296,10 +427,10 @@ export class OplExecutionRouter {
     const { threadId, includeTurns = false } = payload;
     const primaryOwner = this.#adapterForThread(threadId);
     const primaryThread = await primaryOwner.threads.readThread(payload);
-    if (!includeTurns) return primaryThread;
+    if (!includeTurns) return sanitizeThreadForDisplay(primaryThread);
 
     const handoff = this.#getAnchorRecord(threadId);
-    if (!handoff?.companionThreadId) return primaryThread;
+    if (!handoff?.companionThreadId) return sanitizeThreadForDisplay(primaryThread);
 
     const companionOwner = this.#adapterForThread(handoff.companionThreadId);
     let companionThread = null;
@@ -309,12 +440,12 @@ export class OplExecutionRouter {
         includeTurns: true
       });
     } catch {
-      return primaryThread;
+      return sanitizeThreadForDisplay(primaryThread);
     }
 
     const primaryTurns = Array.isArray(primaryThread?.turns) ? primaryThread.turns : [];
     const companionTurns = Array.isArray(companionThread?.turns) ? companionThread.turns : [];
-    if (companionTurns.length === 0) return primaryThread;
+    if (companionTurns.length === 0) return sanitizeThreadForDisplay(primaryThread);
 
     const byId = new Map();
     for (const turn of primaryTurns) if (turn?.id) byId.set(turn.id, turn);
@@ -343,18 +474,18 @@ export class OplExecutionRouter {
     }
 
     const activeTurn = [...ordered].reverse().find((t) => t?.status === "inProgress") ?? null;
-    return {
+    return sanitizeThreadForDisplay({
       ...primaryThread,
       updatedAt: Math.max(Number(primaryThread?.updatedAt ?? 0), Number(companionThread?.updatedAt ?? 0)),
       turns: ordered,
       ...(activeTurn ? { activeTurnId: activeTurn.id } : {})
-    };
+    });
   }
 
   async resumeThread(payload = {}) {
     const resumed = await this.#adapterForThread(payload.threadId).threads.resumeThread(payload);
     const handoff = this.#getAnchorRecord(payload.threadId);
-    if (!handoff?.companionThreadId) return resumed;
+    if (!handoff?.companionThreadId) return sanitizeThreadForDisplay(resumed);
     return this.readThread({ threadId: payload.threadId, includeTurns: true });
   }
 
@@ -435,7 +566,7 @@ export class OplExecutionRouter {
     // Case 1: Brand new conversation
     if (!payload.threadId) {
       const owner = targetBackend === "agy_cli" ? this.agy : this.codex;
-      return owner.transport[mode](payload);
+      return sanitizeMessageResultForDisplay(await owner.transport[mode](payload));
     }
 
     const anchorThreadId = payload.threadId;
@@ -445,7 +576,7 @@ export class OplExecutionRouter {
     // Case 2: Same backend as anchor, and never handed off before -> pure zero-overhead fast path!
     if (targetBackend === primaryBackend && !existingHandoff) {
       const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
-      return owner.transport[mode](payload);
+      return sanitizeMessageResultForDisplay(await owner.transport[mode](payload));
     }
 
     // Case 3: Cross-backend turn OR returning to primary backend after a companion turn!
@@ -505,7 +636,7 @@ export class OplExecutionRouter {
           { turnId: response.turnId, backend: targetBackend, threadId: anchorThreadId }
         ]
       }));
-      return response;
+      return sanitizeMessageResultForDisplay(response);
     }
 
     // Executing on the companion backend!
@@ -553,7 +684,7 @@ export class OplExecutionRouter {
         ? await this.readThread({ threadId: anchorThreadId, includeTurns: true })
         : undefined;
 
-      return {
+      return sanitizeMessageResultForDisplay({
         ...response,
         threadId: anchorThreadId,
         companionThreadId: resolvedCompanionId,
@@ -561,7 +692,7 @@ export class OplExecutionRouter {
           canonicalThread,
           canonicalThreadReadback: { thread: canonicalThread }
         } : {})
-      };
+      });
     } finally {
       companionOwner.off("event", onCompanionThreadStarted);
     }

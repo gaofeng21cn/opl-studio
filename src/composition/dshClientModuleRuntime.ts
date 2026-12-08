@@ -14,7 +14,10 @@ export function desktopClientResource(reference: string): string {
 }
 
 /** Execute the official boot table; discovery and activation stay in DSH. */
-export async function bootDesktopDshClient(container: HTMLElement): Promise<AppWebEntry> {
+export async function bootDesktopDshClient(
+  container: HTMLElement,
+  options?: { onBeforeMount?: () => void }
+): Promise<AppWebEntry> {
   const bridge = window.oplStudio as DesktopBridge | undefined;
   if (!bridge?.readClientModuleBoot) {
     throw new Error("Desktop DSH client module transport is unavailable");
@@ -27,6 +30,8 @@ export async function bootDesktopDshClient(container: HTMLElement): Promise<AppW
     document.head.append(script);
   });
   await applyIndexInjections(await bridge.readClientModuleBoot(), loadBundle);
+  options?.onBeforeMount?.();
+  container.querySelector("[data-opl-preboot-setup='true']")?.remove();
   const entry = new AppWebEntry(container, { loadBundle, resolveAsset: desktopClientResource });
   let failure: unknown;
   await entry.run(reason => { failure = reason; });

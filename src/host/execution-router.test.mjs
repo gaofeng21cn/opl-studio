@@ -386,12 +386,11 @@ test("OplHostCore merges dual-backend catalogs, injects unified Agent/Skill/MCP 
     assert.match(agyInvocations[0].contextualPrompt, /<opl_standard_agent_selection>/);
     assert.match(agyInvocations[0].contextualPrompt, /<opl_invoked_skills>/);
     assert.match(agyInvocations[0].contextualPrompt, /<opl_developer_instructions>/);
-    assert.ok(savedSettingsSnapshot.mcpServers.opl_studio_dsh, "opl_studio_dsh MCP must be injected into AGY");
-    assert.ok(savedSettingsSnapshot.mcpServers["opl-apps"], "opl-apps MCP must be injected into AGY");
-    assert.ok(savedSettingsSnapshot.mcpServers.mas_pubmed, "installed package MCP must be injected into AGY");
-    assert.deepEqual(savedSettingsSnapshot["agy-plugin-marketplaces"], []);
-    assert.equal(savedSettingsSnapshot["enable-marketplace-search-tool"], false);
-    assert.equal(savedSettingsSnapshot.skillDirs.length, 1);
+    assert.equal("agy-plugin-marketplaces" in savedSettingsSnapshot, false);
+    assert.equal("enable-marketplace-search-tool" in savedSettingsSnapshot, false);
+    assert.equal("mcpServers" in savedSettingsSnapshot, false);
+    assert.equal("skillDirs" in savedSettingsSnapshot, false);
+    assert.equal(savedSettingsSnapshot.modelProvider, "gemini");
 
     // Workspace service works seamlessly on agy:* threads
     const wsListing = await core.invoke("listThreadWorkspace", { threadId: geminiTurn.threadId });
@@ -590,8 +589,12 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
     "process.stdin.on('data', (c) => { input += c; });",
     "process.stdin.on('end', () => {",
     "  const settings = JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1]));",
-    "  fs.writeFileSync(process.env.AGY_INVOCATION_FILE, JSON.stringify({ input, settings, geminiHome: process.env.GEMINI_HOME, delegationUnavailable: process.env.OPL_CODEX_DELEGATION_UNAVAILABLE }));",
-    "  console.log(JSON.stringify({ type: 'result', result: `AGY[${source}]`, conversation_id: 'conv-native-1' }));",
+    "  const reqObj = JSON.parse(input.trim().split('\\n').pop());",
+    "  if (reqObj.event !== 'user') { console.error('invalid event:', reqObj.event); process.exit(1); }",
+    "  fs.writeFileSync(process.env.AGY_INVOCATION_FILE, JSON.stringify({ args, input, settings, geminiHome: process.env.GEMINI_HOME, delegationUnavailable: process.env.OPL_CODEX_DELEGATION_UNAVAILABLE }));",
+    "  console.log(JSON.stringify({ event: 'init', conversation_id: 'conv-native-1', init: { model: 'gemini-4-neon' } }));",
+    "  console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'conv-native-1', step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: `AGY[${source}]` } }));",
+    "  console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'conv-native-1', status: 'SUCCESS', response: `AGY[${source}]` } }));",
     "});"
   ].join("\n") + "\n", { mode: 0o755 });
 
@@ -662,7 +665,11 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
   const invocation = JSON.parse(await fs.readFile(invocationFile, "utf8"));
   assert.equal(invocation.geminiHome, managedHome);
   assert.equal(invocation.delegationUnavailable, "1");
-  assert.deepEqual(invocation.settings.hooks, hooks);
+  assert.equal(invocation.args[0], "--print=");
+  assert.equal(invocation.settings.modelProvider, "gemini");
+  assert.equal("hooks" in invocation.settings, false);
+  const syncedMcp = JSON.parse(await fs.readFile(path.join(managedHome, ".gemini", "config", "mcp_config.json"), "utf8"));
+  assert.ok(syncedMcp.mcpServers, "mcp_config.json must be synced into managedHome");
   assert.match(invocation.input, /<opl_runtime_capabilities>Codex delegation is unavailable in this environment/);
   await agy.transport.sendMessage({ threadId: gwTurn.threadId, prompt: "Continue directly in Antigravity", model: "gemini-4-neon" });
   assert.doesNotMatch(JSON.parse(await fs.readFile(invocationFile, "utf8")).input, /<opl_runtime_capabilities>/);
@@ -846,4 +853,119 @@ test("OplAgyNative parses modern agy 1.5.24+ tab-separated effort-suffixed `agy 
   assert.equal(list.data[1].displayName, "Gemini 4 Carbon");
   assert.equal(list.data[1].defaultReasoningEffort, "high");
   assert.deepEqual(list.data[1].supportedReasoningEfforts.map((r) => r.reasoningEffort), ["medium", "high"]);
+});
+
+test("OplExecutionRouter strips <opl_cross_backend_handoff> envelope from display readbacks and events while preserving upstream prompt", async () => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const stateDir = await fs.mkdtemp(path.join(hostDir, "fixture-router-strip-"));
+  const threads = new Map();
+  const codexCalls = [];
+  const rawEnvelopePrompt = "<opl_cross_backend_handoff>\nWorkspace: /tmp/work\n\nUser: Earlier question\n</opl_cross_backend_handoff>\n\nSummarize final step";
+
+  const makeAdapter = () => ({
+    on() {},
+    off() {},
+    transport: {
+      async listModels() { return { data: [{ id: "gpt-5.6-sol" }], nextCursor: null }; },
+      async listCapabilities() { return { skills: [], plugins: [], apps: [], errors: [] }; },
+      async sendMessage(payload) {
+        codexCalls.push(payload);
+        const turn = {
+          id: "t-codex-handoff",
+          status: "completed",
+          items: [
+            { id: "u-1", type: "userMessage", content: [{ type: "text", text: payload.prompt }] },
+            { id: "a-1", type: "agentMessage", text: "Clean reply" }
+          ]
+        };
+        const thread = {
+          id: payload.threadId ?? "codex-anchor-1",
+          cwd: "/tmp/work",
+          preview: payload.prompt,
+          updatedAt: 200,
+          turns: [turn]
+        };
+        threads.set(thread.id, thread);
+        return {
+          executor: "codex_app_server",
+          threadId: thread.id,
+          turnId: turn.id,
+          completed: { threadId: thread.id, turn },
+          canonicalThread: thread,
+          canonicalThreadReadback: { thread }
+        };
+      }
+    },
+    threads: {
+      async listThreads() { return { data: [...threads.values()], nextCursor: null }; },
+      async readThread({ threadId, includeTurns }) {
+        const t = threads.get(threadId);
+        return includeTurns ? t : { ...t, turns: [] };
+      },
+      async resumeThread({ threadId }) {
+        return threads.get(threadId);
+      }
+    }
+  });
+
+  try {
+    const codex = makeAdapter();
+    threads.set("codex-anchor-1", {
+      id: "codex-anchor-1",
+      cwd: "/tmp/work",
+      preview: "Earlier question",
+      updatedAt: 100,
+      turns: [{
+        id: "t-1",
+        status: "completed",
+        items: [{ id: "u-0", type: "userMessage", content: [{ type: "text", text: "Earlier question" }] }]
+      }]
+    });
+    const agy = {
+      on() {},
+      off() {},
+      transport: {
+        async listModels() { return { data: [{ id: "gemini-4-neon" }], nextCursor: null }; },
+        async sendMessage(payload) {
+          return {
+            executor: "agy_cli",
+            executionTier: "agy_cli_l1",
+            threadId: payload.threadId ?? "agy:comp-1",
+            turnId: "t-agy-1",
+            completed: { threadId: payload.threadId ?? "agy:comp-1", turn: { id: "t-agy-1", status: "completed", items: [{ id: "a-0", type: "agentMessage", text: "AGY did it" }] } }
+          };
+        }
+      },
+      threads: {
+        async listThreads() { return { data: [], nextCursor: null }; },
+        async readThread({ threadId }) {
+          return { id: threadId, updatedAt: 150, turns: [{ id: "t-agy-1", status: "completed", items: [{ id: "a-0", type: "agentMessage", text: "AGY did it" }] }] };
+        }
+      }
+    };
+
+    const router = new OplExecutionRouter({ codex, agy, stateDir });
+    await router.sendMessage({ threadId: "codex-anchor-1", prompt: "Step two in AGY", model: "gemini-4-neon" });
+    const handoffResp = await router.sendMessage({ threadId: "codex-anchor-1", prompt: "Summarize final step", model: "gpt-5.6-sol" });
+
+    assert.match(codexCalls.at(-1).prompt, /<opl_cross_backend_handoff>/);
+    assert.equal(handoffResp.completed.turn.items[0].content[0].text, "Summarize final step");
+    const readback = await router.readThread({ threadId: "codex-anchor-1", includeTurns: true });
+    const codexReturnTurn = readback.turns.find((t) => t.id === "t-codex-handoff");
+    assert.equal(codexReturnTurn.items[0].content[0].text, "Summarize final step");
+    const listRes = await router.listThreads();
+    assert.equal(listRes.data[0].preview, "Summarize final step");
+
+    const outgoing = router.rewriteOutgoingEvent({
+      method: "item/completed",
+      params: {
+        threadId: "codex-anchor-1",
+        item: { id: "u-live", type: "userMessage", text: rawEnvelopePrompt, content: [{ type: "text", text: rawEnvelopePrompt }] }
+      }
+    });
+    assert.equal(outgoing.params.item.text, "Summarize final step");
+    assert.equal(outgoing.params.item.content[0].text, "Summarize final step");
+  } finally {
+    await fs.rm(stateDir, { recursive: true, force: true });
+  }
 });

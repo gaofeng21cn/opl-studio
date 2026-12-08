@@ -6,7 +6,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parse } from "yaml";
-import { FileMatcher } from "app-builder-lib/out/fileMatcher.js";
+import { getConfig } from "app-builder-lib/out/util/config/config.js";
+import { FileMatcher, getMainFileMatchers, getNodeModuleFileMatcher } from "app-builder-lib/out/fileMatcher.js";
+import { Platform } from "app-builder-lib";
+import { isPackagerExcludedNodeModulesEntry } from "./desktop/prepare-wsl-host-payload.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -56,5 +59,59 @@ for (const name of ["electron-builder.yml", "electron-builder.stable.yml"]) {
     ]).createFilter();
     assert.equal(macFilter(path.join(root, "node_modules/node-pty/prebuilds/win32-x64/conpty.node"), { isDirectory: () => false }), false);
     assert.equal(macFilter(path.join(root, "node_modules/node-pty/prebuilds/darwin-arm64/pty.node"), { isDirectory: () => false }), true);
+
+    const builderCfg = await getConfig(root, path.join(root, name), null);
+    for (const plat of [Platform.MAC, Platform.WINDOWS, Platform.LINUX]) {
+      const platKey = plat.buildConfigurationKey;
+      const packagerInfo = {
+        info: {
+          projectDir: root,
+          buildResourcesDir: path.join(root, "assets"),
+          config: builderCfg,
+          debugLogger: { isEnabled: false }
+        }
+      };
+      const mainMatchers = getMainFileMatchers(
+        root,
+        temp,
+        value => value,
+        builderCfg[platKey],
+        packagerInfo,
+        path.join(root, "out"),
+        false
+      );
+      const mainFilter = mainMatchers[0].createFilter();
+      assert.equal(mainMatchers[0].patterns.includes("**/*"), false, `${name} [${platKey}] must not fall back to **/*`);
+      assert.equal(mainFilter(path.join(root, "resources/opl-wsl-host/manifest.json"), { isDirectory: () => false }), false, `${name} [${platKey}] must exclude resources/opl-wsl-host`);
+      assert.equal(mainFilter(path.join(root, "tests/desktop/stable-build-plan.test.mjs"), { isDirectory: () => false }), false, `${name} [${platKey}] must exclude tests/`);
+      assert.equal(mainFilter(path.join(root, "docs/README.md"), { isDirectory: () => false }), false, `${name} [${platKey}] must exclude docs/`);
+      assert.equal(mainFilter(path.join(root, "dist/desktop/index.html"), { isDirectory: () => false }), true, `${name} [${platKey}] must include dist/desktop`);
+      assert.equal(mainFilter(path.join(root, "desktop/main.mjs"), { isDirectory: () => false }), true, `${name} [${platKey}] must include desktop/`);
+      assert.equal(mainFilter(path.join(root, "package.json"), { isDirectory: () => false }), true, `${name} [${platKey}] must include package.json`);
+      const nmFilter = getNodeModuleFileMatcher(root, temp, value => value, builderCfg[platKey], packagerInfo.info).createFilter();
+      assert.equal(nmFilter(path.join(root, "node_modules/mermaid/dist/mermaid.js"), { isDirectory: () => false }), false, `${name} [${platKey}] nm must prune mermaid/dist`);
+      assert.equal(nmFilter(path.join(root, "node_modules/zod/package.json"), { isDirectory: () => false }), true, `${name} [${platKey}] nm must keep zod`);
+    }
   });
 }
+
+test("WSL host node_modules pruning keeps nested runtime dirs like yaml/dist/doc while pruning top-level non-runtime dirs", () => {
+  for (const kept of [
+    "node_modules/yaml/dist/doc/directives.js",
+    "node_modules/yaml/browser/dist/doc/directives.js",
+    "node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/templates/mcp/docs/index.md",
+    "node_modules/@iconify/utils/lib/emoji/test/find.mjs"
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(kept), false, `must keep runtime path: ${kept}`);
+  }
+  for (const pruned of [
+    "node_modules/undici/docs/index.md",
+    "node_modules/foo/tests/unit.js",
+    "node_modules/a/node_modules/b/examples/demo.js",
+    "node_modules/mermaid/dist/mermaid.js",
+    "node_modules/foo/lib/index.d.ts",
+    "node_modules/foo/lib/index.js.map"
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(pruned), true, `must prune non-runtime path: ${pruned}`);
+  }
+});

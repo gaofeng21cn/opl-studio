@@ -104,3 +104,38 @@ test("Windows feature enablement preserves UAC and an explicit restart-resume st
   assert.ok(fx.calls.some(call => call.args.at(-1).includes("RunOnce")));
   assert.equal(fx.calls.some(call => call.args.includes("--install")), false);
 });
+
+test("bootstrap installs libatomic1 before payload_validation when packaged Node fails shared-lib preflight", context => {
+  const script = fs.readFileSync(new URL("./windows-bootstrap.sh", import.meta.url), "utf8");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-bootstrap-libatomic-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin");
+  const payload = path.join(root, "mnt", "c", "opl-wsl-host");
+  const marker = path.join(root, "libatomic-installed");
+  const callsLog = path.join(root, "apt-calls.log");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(path.join(payload, "runtime/node/bin"), { recursive: true });
+  fs.writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "apt-get"), `#!/bin/sh\necho "$*" >> "${callsLog}"\ncase "$*" in *libatomic1*) touch "${marker}";; esac\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(payload, "runtime/node/bin/node"), `#!/bin/sh\n[ -f "${marker}" ] || exit 127\necho "v26.14.0"\n`, { mode: 0o755 });
+  const preflight = script.slice(0, script.indexOf("# The host already verifies"));
+  const harness = preflight
+    .replace('payload=${1:?Missing packaged Linux payload}', `payload="${payload}"`)
+    .replace('[[ "$payload" == /mnt/*/opl-wsl-host ]]', '[[ "$payload" == */mnt/*/opl-wsl-host ]]');
+  const res = spawnSync("bash", ["-c", harness], {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    encoding: "utf8"
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(fs.existsSync(marker), true);
+  assert.match(fs.readFileSync(callsLog, "utf8"), /install -y --no-install-recommends libatomic1/);
+  const bootstrapSource = fs.readFileSync(new URL("./windows-bootstrap.sh", import.meta.url), "utf8");
+  assert.match(
+    bootstrapSource,
+    /install -d -m 0700 -o opl -g opl \/home\/opl\/\.local \/home\/opl\/\.local\/state \/home\/opl\/\.local\/state\/opl/
+  );
+  assert.match(
+    bootstrapSource,
+    /chown opl:opl \/home\/opl\/\.local \/home\/opl\/\.local\/state \/home\/opl\/\.local\/state\/opl/
+  );
+});

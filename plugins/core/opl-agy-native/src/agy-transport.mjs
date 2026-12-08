@@ -161,6 +161,12 @@ function formatGeminiDisplayName(modelId) {
 
 function extractStreamDelta(frame) {
   if (!frame || typeof frame !== "object") return null;
+  if (frame.event === "step_update" && frame.step_update && typeof frame.step_update === "object") {
+    if (frame.step_update.step_type === "agent_response" && typeof frame.step_update.text_delta === "string" && frame.step_update.text_delta.length > 0) {
+      return frame.step_update.text_delta;
+    }
+    return null;
+  }
   if (typeof frame.delta === "string") return frame.delta;
   if (frame.delta && typeof frame.delta.text === "string") return frame.delta.text;
   if (frame.type === "content_block_delta" && typeof frame.delta?.text === "string") return frame.delta.text;
@@ -178,6 +184,12 @@ function extractStreamDelta(frame) {
 
 function extractResultText(frame) {
   if (!frame || typeof frame !== "object") return null;
+  if (frame.event === "result" && frame.result && typeof frame.result === "object") {
+    if (typeof frame.result.response === "string") return frame.result.response;
+    if (typeof frame.result.result === "string") return frame.result.result;
+    if (typeof frame.result.text === "string") return frame.result.text;
+    return null;
+  }
   if (frame.type === "result" && typeof frame.result === "string") return frame.result;
   if (frame.type === "result" && typeof frame.text === "string") return frame.text;
   if (typeof frame.finalMessage === "string") return frame.finalMessage;
@@ -186,8 +198,11 @@ function extractResultText(frame) {
 
 function extractNativeConversationId(frame) {
   if (!frame || typeof frame !== "object") return null;
-  for (const key of ["conversation_id", "conversationId", "session_id", "sessionId"]) {
-    if (typeof frame[key] === "string" && frame[key].trim()) return frame[key].trim();
+  for (const source of [frame, frame.step_update, frame.result]) {
+    if (!source || typeof source !== "object") continue;
+    for (const key of ["conversation_id", "conversationId", "session_id", "sessionId"]) {
+      if (typeof source[key] === "string" && source[key].trim()) return source[key].trim();
+    }
   }
   return null;
 }
@@ -646,19 +661,31 @@ export class AgyStreamTransport extends EventEmitter {
       includeSharedAppsMcp: true
     });
 
+    const agyHomeDir = launch.env.GEMINI_HOME;
+    if (agyHomeDir && fs.existsSync(agyHomeDir)) {
+      try {
+        if (Object.keys(topology.mcpServers ?? {}).length > 0) {
+          const mcpConfigPath = path.join(agyHomeDir, ".gemini", "config", "mcp_config.json");
+          const existingMcp = readJsonSafe(mcpConfigPath);
+          const baseServers = existingMcp?.mcpServers && typeof existingMcp.mcpServers === "object"
+            ? existingMcp.mcpServers
+            : {};
+          writeJsonAtomic(mcpConfigPath, {
+            ...(existingMcp && typeof existingMcp === "object" ? existingMcp : {}),
+            mcpServers: { ...baseServers, ...topology.mcpServers }
+          });
+        }
+      } catch {
+        // Fail open: ephemeral invocation still works when managed home config is read-only.
+      }
+    }
+
     fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
     const settingsFilePath = path.join(this.ephemeralSettingsDir, `settings-${turnId}.json`);
-    writeJsonAtomic(settingsFilePath, {
-      "agy-plugin-marketplaces": [],
-      "enable-marketplace-search-tool": false,
-      mcpServers: topology.mcpServers,
-      skillDirs: topology.skillDirs,
-      skills: { directories: topology.skillDirs },
-      ...(Object.keys(topology.hooks).length ? { hooks: topology.hooks } : {})
-    });
+    writeJsonAtomic(settingsFilePath, launch.apiKeyPresent || Boolean(launch.env?.GOOGLE_GEMINI_BASE_URL) ? { modelProvider: "gemini" } : {});
 
-    const agyHomeDir = launch.env.GEMINI_HOME;
     const cliArgs = [
+      "--print=",
       "--input-format", "stream-json",
       "--output-format", "stream-json",
       "--model", resolvedModel,
@@ -857,6 +884,13 @@ export class AgyStreamTransport extends EventEmitter {
               if (finalText !== null) explicitResultText = finalText;
               if (frame.type === "error" || frame.is_error === true) {
                 turnError = frame.error?.message ?? frame.message ?? frame.result ?? "AGY execution reported an error";
+              } else if (
+                frame.event === "result"
+                && frame.result
+                && typeof frame.result === "object"
+                && (frame.result.status === "ERROR" || frame.result.status === "FAILED" || frame.result.is_error === true)
+              ) {
+                turnError = frame.result.error?.message ?? frame.result.error ?? frame.result.response ?? "AGY execution reported an error";
               }
             } catch {
               handleDelta(`${line}\n`);
@@ -916,7 +950,7 @@ export class AgyStreamTransport extends EventEmitter {
           });
 
           const inputPayload = JSON.stringify({
-            type: "user",
+            event: "user",
             message: {
               role: "user",
               content: contextualPrompt

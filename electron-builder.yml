@@ -67,6 +67,32 @@ mac:
         - opl-fleet-bridge/OPL-Fleet-Bridge-Embedded.tar.zst
         - "opl-fleet-bridge/OPL Fleet Bridge.app/**"
   files:
+    - desktop/**/*
+    - dist/desktop/**/*
+    - src/host/**/*
+    - packages/host-kit/**/*.mjs
+    - packages/host-contracts/thread-error.mjs
+    - package.json
+    - "!node_modules/**/*.map"
+    - "!node_modules/**/*.ts"
+    - "!node_modules/**/*.tsx"
+    - "!node_modules/**/*.d.mts"
+    - "!node_modules/**/*.d.cts"
+    - "!node_modules/**/*.flow"
+    - "!node_modules/**/*.{pdb,ipdb,iobj,ilk,exp}"
+    - "!node_modules/**/{prebuilds,build}/**/*.lib"
+    - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
+    - "!node_modules/@deepseek-ai/libreoffice-kit-*/**"
+    - "!node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/**"
+    - "!node_modules/sherpa-onnx-*/**"
+    - "!node_modules/sherpa-onnx-node/**"
+    - "!node_modules/@napi-rs/canvas-*/**"
+    - "!node_modules/@napi-rs/canvas/**"
+    - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc,demo,demos,.github,website}/**"
+    - "!node_modules/**/{README.*,CHANGELOG.*,CHANGES.*,HISTORY.*,CONTRIBUTING.*,AUTHORS*}"
+    - "!node_modules/{mermaid,cytoscape,cytoscape-fcose,cytoscape-cose-bilkent,cose-base,layout-base,elkjs,simple-icons,lucide-react,shiki,@shikijs/*,@fortune-sheet/*,dagre-d3-es,khroma,katex,pdfjs-dist}/{dist,build,legacy,web,cmaps,standard_fonts,wasm,icons,chunks}/**"
+    - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
+    - "!node_modules/simple-icons/{index.js,index.mjs}"
     - "!node_modules/**/prebuilds/{win32-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.icns
   category: public.app-category.developer-tools
@@ -85,6 +111,32 @@ dmg:
   format: ULFO
 win:
   files:
+    - desktop/**/*
+    - dist/desktop/**/*
+    - src/host/**/*
+    - packages/host-kit/**/*.mjs
+    - packages/host-contracts/thread-error.mjs
+    - package.json
+    - "!node_modules/**/*.map"
+    - "!node_modules/**/*.ts"
+    - "!node_modules/**/*.tsx"
+    - "!node_modules/**/*.d.mts"
+    - "!node_modules/**/*.d.cts"
+    - "!node_modules/**/*.flow"
+    - "!node_modules/**/*.{pdb,ipdb,iobj,ilk,exp}"
+    - "!node_modules/**/{prebuilds,build}/**/*.lib"
+    - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
+    - "!node_modules/@deepseek-ai/libreoffice-kit-*/**"
+    - "!node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/**"
+    - "!node_modules/sherpa-onnx-*/**"
+    - "!node_modules/sherpa-onnx-node/**"
+    - "!node_modules/@napi-rs/canvas-*/**"
+    - "!node_modules/@napi-rs/canvas/**"
+    - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc,demo,demos,.github,website}/**"
+    - "!node_modules/**/{README.*,CHANGELOG.*,CHANGES.*,HISTORY.*,CONTRIBUTING.*,AUTHORS*}"
+    - "!node_modules/{mermaid,cytoscape,cytoscape-fcose,cytoscape-cose-bilkent,cose-base,layout-base,elkjs,simple-icons,lucide-react,shiki,@shikijs/*,@fortune-sheet/*,dagre-d3-es,khroma,katex,pdfjs-dist}/{dist,build,legacy,web,cmaps,standard_fonts,wasm,icons,chunks}/**"
+    - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
+    - "!node_modules/simple-icons/{index.js,index.mjs}"
     - "!node_modules/**/prebuilds/{darwin-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   target:
@@ -94,6 +146,32 @@ nsis:
   guid: a1f6388a-3f9a-5543-b06c-e3debfa55a91
 linux:
   files:
+    - desktop/**/*
+    - dist/desktop/**/*
+    - src/host/**/*
+    - packages/host-kit/**/*.mjs
+    - packages/host-contracts/thread-error.mjs
+    - package.json
+    - "!node_modules/**/*.map"
+    - "!node_modules/**/*.ts"
+    - "!node_modules/**/*.tsx"
+    - "!node_modules/**/*.d.mts"
+    - "!node_modules/**/*.d.cts"
+    - "!node_modules/**/*.flow"
+    - "!node_modules/**/*.{pdb,ipdb,iobj,ilk,exp}"
+    - "!node_modules/**/{prebuilds,build}/**/*.lib"
+    - "!node_modules/**/*.{cc,cpp,cxx,c,h,hpp,hxx,gyp,gypi,o,obj,a}"
+    - "!node_modules/@deepseek-ai/libreoffice-kit-*/**"
+    - "!node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/**"
+    - "!node_modules/sherpa-onnx-*/**"
+    - "!node_modules/sherpa-onnx-node/**"
+    - "!node_modules/@napi-rs/canvas-*/**"
+    - "!node_modules/@napi-rs/canvas/**"
+    - "!node_modules/{*,@*/*}/{test,tests,__tests__,example,examples,benchmark,benchmarks,docs,doc,demo,demos,.github,website}/**"
+    - "!node_modules/**/{README.*,CHANGELOG.*,CHANGES.*,HISTORY.*,CONTRIBUTING.*,AUTHORS*}"
+    - "!node_modules/{mermaid,cytoscape,cytoscape-fcose,cytoscape-cose-bilkent,cose-base,layout-base,elkjs,simple-icons,lucide-react,shiki,@shikijs/*,@fortune-sheet/*,dagre-d3-es,khroma,katex,pdfjs-dist}/{dist,build,legacy,web,cmaps,standard_fonts,wasm,icons,chunks}/**"
+    - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
+    - "!node_modules/simple-icons/{index.js,index.mjs}"
     - "!node_modules/**/prebuilds/{darwin-*,win32-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   category: Development
