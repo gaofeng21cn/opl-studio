@@ -451,3 +451,68 @@ test("Liquid Glass catalog cards project size, date, sort modes, local CLI host 
     expect(openedSettings).toEqual(["account"]);
   });
 });
+
+test("ApplicationManagementPage mounts full built-in DSH plugin catalog (including libreoffice-kit) without slot errors across zh and en", async () => {
+  const { buildDshPluginCatalog, DSH_PLUGIN_DESCRIPTORS } = await import("../../packages/host-kit/dsh-plugin-catalog.mjs");
+  const { ApplicationManagementPage } = await import("../../plugins/core/opl-studio-client/src/client/workbench/ApplicationManagementPage");
+
+  for (const descriptor of DSH_PLUGIN_DESCRIPTORS) {
+    expect(typeof descriptor.labelI18n?.zh).toBe("string");
+    expect(descriptor.labelI18n.zh.length).toBeGreaterThan(0);
+    expect(typeof descriptor.labelI18n?.en).toBe("string");
+    expect(descriptor.labelI18n.en.length).toBeGreaterThan(0);
+    expect(typeof descriptor.descriptionI18n?.zh).toBe("string");
+    expect(typeof descriptor.descriptionI18n?.en).toBe("string");
+    expect(Array.isArray(descriptor.permissionsI18n?.zh)).toBe(true);
+    expect(descriptor.permissionsI18n.zh.length).toBeGreaterThan(0);
+    expect(Array.isArray(descriptor.permissionsI18n?.en)).toBe(true);
+    expect(descriptor.permissionsI18n.en.length).toBeGreaterThan(0);
+  }
+
+  const liveCatalog = buildDshPluginCatalog({ nativeWeixin: true });
+  const libreOfficeEntry = liveCatalog.entries.find((entry: { pluginId: string }) => entry.pluginId === "libreoffice-kit");
+  expect(libreOfficeEntry).toBeTruthy();
+  expect(libreOfficeEntry.sourceLabel).toBe("npm · @deepseek-ai/libreoffice-kit");
+  expect(libreOfficeEntry.permissionsI18n.zh.length).toBeGreaterThan(0);
+  expect(libreOfficeEntry.permissionsI18n.en.length).toBeGreaterThan(0);
+
+  for (const locale of ["zh", "en"] as const) {
+    await withDom(async (container, render) => {
+      Object.assign(window, {
+        oplStudio: {
+          readDshPluginCatalog: async () => liveCatalog,
+          manageDshPlugin: async () => liveCatalog
+        }
+      });
+      const state = model();
+      render(createElement(ApplicationManagementPage, {
+        model: state,
+        stateStatus: "ready",
+        settings: { ...settingsDefaults, locale },
+        managedUpdate: null,
+        actionViewModel: { actionsById: new Map(), groups: [] } as any,
+        nativeAppUpdate: null,
+        actionBusyKey: null,
+        onAction() {},
+        onRefresh() {}
+      }));
+      await act(async () => {});
+
+      const rootEl = container.querySelector('[data-testid="opl-app-management"]');
+      expect(rootEl).toBeTruthy();
+      const loRow = container.querySelector('[data-plugin-owner-package="libreoffice-kit"]')!;
+      expect(loRow).toBeTruthy();
+      expect(loRow.textContent).toContain(locale === "zh" ? "Office 高保真预览引擎" : "Office Document Preview Engine");
+
+      // Open install confirm modal for libreoffice-kit to verify modal permissions rendering
+      const installBtn = [...loRow.querySelectorAll<HTMLButtonElement>("button")].find(
+        b => b.textContent === (locale === "zh" ? "安装" : "Install")
+      )!;
+      expect(installBtn).toBeTruthy();
+      act(() => installBtn.click());
+      const confirmModal = document.querySelector('[data-testid="opl-dsh-confirm-modal"]');
+      expect(confirmModal).toBeTruthy();
+      expect(confirmModal?.textContent).toContain("@deepseek-ai/libreoffice-kit");
+    });
+  }
+});

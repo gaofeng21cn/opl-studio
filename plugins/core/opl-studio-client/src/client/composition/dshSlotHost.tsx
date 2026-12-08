@@ -231,7 +231,12 @@ export class OplStudioDshSlotHost {
         useMobile: () => mobile,
       }
     });
-    ctx.effect(() => this.core.onEntryError((key, entry, error) => console.error("OPL Studio UI slot failed", { slot: key, registrant: entry.registrant, error })));
+    ctx.effect(() => this.core.onEntryError((key, entry, error) => {
+      const detail = error instanceof Error
+        ? { name: error.name, message: error.message, stack: error.stack }
+        : error;
+      console.error("OPL Studio UI slot failed", { slot: key, registrant: entry.registrant, error: detail });
+    }));
     this.registerStaticSlots();
     installIconSprite(ctx, undefined);
     try {
