@@ -1,7 +1,14 @@
-// Product artwork is generated from the App-owned asset manifest during renderer builds.
-export { softwareArtworkById, softwareArtworkCatalogIds, genericSoftwareIconUrl } from "../generated/softwareArtwork.generated";
-import { softwareArtworkById } from "../generated/softwareArtwork.generated";
+// Product artwork is generated from the OPL Liquid Glass Retina WebP asset set (light + dark).
+export {
+  softwareArtworkById,
+  softwareDarkArtworkById,
+  softwareArtworkCatalogIds,
+  genericSoftwareIconUrl,
+  genericSoftwareDarkIconUrl
+} from "../generated/softwareArtwork.generated";
+import { softwareArtworkById, softwareDarkArtworkById } from "../generated/softwareArtwork.generated";
 
-export function localSoftwareIconUrl(identity: string): string | undefined {
-  return softwareArtworkById[identity.trim()];
+export function localSoftwareIconUrl(identity: string, dark = false): string | undefined {
+  const key = identity.trim();
+  return dark ? (softwareDarkArtworkById[key] ?? softwareArtworkById[key]) : softwareArtworkById[key];
 }
