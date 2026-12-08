@@ -124,6 +124,9 @@ files = [
     ("usr/share/locale/zh_CN/LC_MESSAGES/a.mo", b"zh"),
     ("app/node_modules/pkg/index.js", b"js"),
     ("app/node_modules/pkg/index.js.map", b"map"),
+    ("app/node_modules/pkg/index.d.ts", b"dts"),
+    ("app/node_modules/pkg/test/spec.js", b"test"),
+    ("opt/agy/bin/agy", b"binary"),
 ]
 with tarfile.open(sys.argv[1], "w") as archive:
     for name, body in files:
@@ -143,5 +146,8 @@ with tarfile.open(sys.argv[1], "r:") as archive:
     assert "usr/share/man/man1/ls.1" not in names
     assert "usr/share/locale/fr/LC_MESSAGES/a.mo" not in names
     assert "app/node_modules/pkg/index.js.map" not in names
+    assert "app/node_modules/pkg/index.d.ts" not in names
+    assert "app/node_modules/pkg/test/spec.js" not in names
+    assert "opt/agy/bin/agy" not in names
 `, normalized]);
 });

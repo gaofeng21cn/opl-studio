@@ -965,7 +965,112 @@ test("OplExecutionRouter strips <opl_cross_backend_handoff> envelope from displa
     });
     assert.equal(outgoing.params.item.text, "Summarize final step");
     assert.equal(outgoing.params.item.content[0].text, "Summarize final step");
+
+    // Time-context prefix placed before <opl_cross_backend_handoff> must also strip cleanly
+    const withTimeContext = `[Application time context: 2026-12-09T06:50:00Z; timezone: Asia/Shanghai]\n\n${rawEnvelopePrompt.replace("Summarize final step", "测试")}`;
+    const outgoingTimed = router.rewriteOutgoingEvent({
+      method: "item/completed",
+      params: {
+        threadId: "codex-anchor-1",
+        item: { id: "u-live-2", type: "userMessage", text: withTimeContext, content: [{ type: "text", text: withTimeContext }] }
+      }
+    });
+    assert.equal(outgoingTimed.params.item.text, "测试");
+    assert.equal(outgoingTimed.params.item.content[0].text, "测试");
   } finally {
     await fs.rm(stateDir, { recursive: true, force: true });
   }
+});
+
+test("OplAgyNative intersects Gateway Gemini models against supported Gemini 4+ family and supports embedded_gemini_l2 override & fallback", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-agy-intersect-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  const binDir = path.join(rootDir, "bin");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(binDir, { recursive: true });
+
+  // Crashing agy binary to verify automatic L1 -> L2 fallback when API key is configured
+  const failingAgy = path.join(binDir, "agy");
+  await fs.writeFile(failingAgy, "#!/bin/sh\necho 'simulated cli failure' >&2\nexit 1\n", { mode: 0o755 });
+
+  t.after(async () => {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  const makeMockFetch = () => async (url) => {
+    if (String(url).includes("/v1beta/models") && !String(url).includes(":streamGenerateContent")) {
+      return {
+        ok: true,
+        json: async () => ({
+          models: [
+            { name: "models/gemini-3.7-flash", displayName: "Gemini 3.7 Flash" },
+            { name: "models/gemini-3.8-flash", displayName: "Gemini 3.8 Flash" },
+            { name: "models/gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen" },
+            { name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" }
+          ]
+        })
+      };
+    }
+    const sse = [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "FALLBACK_L2_OK" }] } }] })}`,
+      "data: [DONE]",
+      ""
+    ].join("\n");
+    return {
+      ok: true,
+      headers: { get: () => "text/event-stream" },
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(sse));
+          c.close();
+        }
+      })
+    };
+  };
+
+  // 1. Intersected Gateway list excludes legacy gemini-3.7-flash / gemini-3.8-flash; L1 failure falls back to L2
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: {
+      HOME: rootDir,
+      OPL_AGY_BIN: failingAgy,
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      OPL_STATE_DIR: stateDir,
+      GEMINI_API_KEY: "sk-gw-test",
+      GOOGLE_GEMINI_BASE_URL: "https://gateway.medopl.com"
+    },
+    agyFetch: makeMockFetch()
+  });
+  await agy.start();
+  const models = await agy.transport.listModels();
+  assert.deepEqual(models.data.map((m) => m.id), ["gemini-4-neon", "gemini-4-hydrogen"]);
+  const turn = await agy.transport.sendMessage({ prompt: "Ping", model: "gemini-4-neon", cwd: workspaceDir });
+  assert.equal(turn.executionTier, "embedded_gemini_l2");
+  assert.equal(turn.finalMessage, "FALLBACK_L2_OK");
+  await agy.close();
+
+  // 2. Explicit OPL_AGY_EXECUTION_TIER=embedded_gemini_l2 bypasses agy binary cleanly
+  const agyDirectL2 = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: {
+      HOME: rootDir,
+      OPL_AGY_BIN: failingAgy,
+      OPL_AGY_EXECUTION_TIER: "embedded_gemini_l2",
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      OPL_STATE_DIR: stateDir,
+      GEMINI_API_KEY: "sk-gw-test",
+      GOOGLE_GEMINI_BASE_URL: "https://gateway.medopl.com"
+    },
+    agyFetch: makeMockFetch()
+  });
+  const caps = await agyDirectL2.start();
+  assert.equal(caps.executionTier, "embedded_gemini_l2");
+  await agyDirectL2.close();
 });

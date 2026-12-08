@@ -34,11 +34,13 @@ PRUNED_PREFIXES = (
     "var/lib/apt/lists/",
     "var/cache/apt/",
     "usr/include/",
+    "opt/agy/",
 )
 NODE_MODULES_PREFIXES = (
     "app/node_modules/",
     "opt/opl-framework/runtime/node_modules/",
 )
+PRUNED_NODE_MODULE_DIRS = ("test", "tests", "__tests__")
 KEEP_LOCALES = ("en", "zh", "locale.alias")
 
 
@@ -49,14 +51,27 @@ def should_prune(name, is_dir):
     for prefix in PRUNED_PREFIXES:
         base = prefix.rstrip("/")
         if normalized == base or normalized.startswith(prefix):
+            if normalized == "opt/agy" and is_dir:
+                return False
+            if prefix == "opt/agy/":
+                return True
             return not (is_dir and normalized == base)
     if normalized.startswith("usr/share/locale/"):
         remainder = normalized[len("usr/share/locale/"):]
         head = remainder.split("/", 1)[0]
         if head and not any(head == k or head.startswith(k + "_") or head.startswith(k + "-") or head.startswith(k + "@") for k in KEEP_LOCALES):
             return True
-    if not is_dir and normalized.endswith(".map") and normalized.startswith(NODE_MODULES_PREFIXES):
-        return True
+    if normalized.startswith(NODE_MODULES_PREFIXES):
+        parts = pathlib.PurePosixPath(normalized).parts
+        if any(part in PRUNED_NODE_MODULE_DIRS for part in parts):
+            return True
+        if "/prebuilds/" in f"/{normalized}/":
+            after = normalized.split("/prebuilds/", 1)[1]
+            arch_dir = after.split("/", 1)[0]
+            if arch_dir and arch_dir not in ("linux-arm64", "linux-arm64v8"):
+                return True
+        if not is_dir and (normalized.endswith(".map") or normalized.endswith(".d.ts")):
+            return True
     return False
 
 

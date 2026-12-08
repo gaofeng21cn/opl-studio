@@ -35,6 +35,7 @@ mkdir -p /data/.opl-studio/node-compile-cache
 export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-/data/.opl-studio/node-compile-cache}"
 export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}"
 export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-4}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 export PATH=/opt/opl-framework/bin:/opt/codex/bin:/opt/agy/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 cd /app

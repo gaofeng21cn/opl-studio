@@ -5,6 +5,11 @@ import {
   resolveCanonicalTurn,
   shouldNotifyCanonicalCompletion
 } from "../../plugins/core/opl-studio-client/src/client/workbench/canonicalThreadReconcile";
+import {
+  deriveThreadDirectory,
+  deriveThreadMessages,
+  sanitizeDisplayUserText
+} from "../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel-threads";
 
 describe("canonical thread reconcile", () => {
   test("restores an active turn and its stable pending identity from canonical readback", () => {
@@ -86,5 +91,41 @@ describe("canonical thread reconcile", () => {
       selectedThreadId: "thread-background",
       notifiedTurnIds: new Set()
     })).toBe(false);
+  });
+
+  test("strips cross-backend handoff and time context prefixes from displayed user messages, titles, and previews", () => {
+    const wrapped = [
+      "[Application time context: 2026-12-09T00:00:00Z]",
+      "<opl_cross_backend_handoff>\nPrevious Gemini turn summary\n</opl_cross_backend_handoff>",
+      "测试"
+    ].join("\n\n");
+
+    expect(sanitizeDisplayUserText(wrapped)).toBe("测试");
+
+    const messages = deriveThreadMessages({
+      id: "thread-handoff-1",
+      items: [
+        { id: "msg-user", role: "user", text: wrapped },
+        { id: "msg-assistant", role: "assistant", text: "收到" }
+      ]
+    });
+    expect(messages.map((item) => ({ role: item.role, text: item.text }))).toEqual([
+      { role: "user", text: "测试" },
+      { role: "assistant", text: "收到" }
+    ]);
+
+    const directory = deriveThreadDirectory({
+      threads: [
+        {
+          id: "thread-handoff-1",
+          workspace: "/workspace/demo",
+          title: wrapped,
+          preview: wrapped,
+          updatedAt: "2026-12-09T00:00:00Z"
+        }
+      ]
+    });
+    expect(directory[0]?.threads[0]?.title).toBe("测试");
+    expect(directory[0]?.threads[0]?.preview).toBe("测试");
   });
 });
