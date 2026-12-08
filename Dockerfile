@@ -79,13 +79,15 @@ RUN --mount=type=bind,target=/mnt/build-context \
     agy_archive=/tmp/agy-cli.tar.gz; \
     curl -fsSL --proto '=https' --retry 2 --max-time 180 "${OPL_AGY_ARCHIVE_URL}" -o "${agy_archive}"; \
   fi; \
+  agy_source="${OPL_AGY_ARCHIVE_URL:-frozen:.opl-frozen-inputs/agy-cli.tar.gz}"; \
   printf '%s  %s\n' "${OPL_AGY_PLATFORM_SHA256}" "${agy_archive}" | sha256sum --check --status; \
   mkdir -p /opt/agy/bin; \
   tar -xOzf "${agy_archive}" antigravity > /opt/agy/bin/agy; \
   chmod 0755 /opt/agy/bin/agy; \
   agy_version="$(/opt/agy/bin/agy --version)"; \
   printf '%s\n' "${agy_version}"; \
-  if [ -n "${OPL_AGY_VERSION:-}" ]; then test "${agy_version}" = "${OPL_AGY_VERSION}"; fi
+  if [ -n "${OPL_AGY_VERSION:-}" ]; then test "${agy_version}" = "${OPL_AGY_VERSION}"; fi; \
+  node -e 'require("fs").writeFileSync("/opt/agy/metadata.json", JSON.stringify({version: process.argv[1], source: process.argv[2], archive_sha256: process.argv[3]}, null, 2) + "\n")' "${agy_version}" "${agy_source}" "${OPL_AGY_PLATFORM_SHA256}"
 
 FROM source-builder-base AS app-product-profile
 ARG OPL_APP_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab-app.git
