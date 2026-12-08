@@ -9,6 +9,7 @@ import { parse } from "yaml";
 import { getConfig } from "app-builder-lib/out/util/config/config.js";
 import { FileMatcher, getMainFileMatchers, getNodeModuleFileMatcher } from "app-builder-lib/out/fileMatcher.js";
 import { Platform } from "app-builder-lib";
+import { isPackagerExcludedNodeModulesEntry } from "./desktop/prepare-wsl-host-payload.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -93,3 +94,24 @@ for (const name of ["electron-builder.yml", "electron-builder.stable.yml"]) {
     }
   });
 }
+
+test("WSL host node_modules pruning keeps nested runtime dirs like yaml/dist/doc while pruning top-level non-runtime dirs", () => {
+  for (const kept of [
+    "node_modules/yaml/dist/doc/directives.js",
+    "node_modules/yaml/browser/dist/doc/directives.js",
+    "node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/templates/mcp/docs/index.md",
+    "node_modules/@iconify/utils/lib/emoji/test/find.mjs"
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(kept), false, `must keep runtime path: ${kept}`);
+  }
+  for (const pruned of [
+    "node_modules/undici/docs/index.md",
+    "node_modules/foo/tests/unit.js",
+    "node_modules/a/node_modules/b/examples/demo.js",
+    "node_modules/mermaid/dist/mermaid.js",
+    "node_modules/foo/lib/index.d.ts",
+    "node_modules/foo/lib/index.js.map"
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(pruned), true, `must prune non-runtime path: ${pruned}`);
+  }
+});

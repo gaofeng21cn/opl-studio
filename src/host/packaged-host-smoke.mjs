@@ -46,6 +46,9 @@ try {
   assert.ok(result.context.get("tools"), "packaged DSH tools did not load");
   assert.ok(result.context.get("oplDshToolMcp"), "packaged MCP bridge did not load");
   assert.equal(transport.initialized, true);
+  const yamlMod = await import("yaml");
+  assert.deepEqual(yamlMod.parse("ok: true\n"), { ok: true });
+  await core.invoke("readState");
   const link = await core.invoke("readLinkDevices");
   assert.equal(link.internet?.status, "disabled", "packaged smoke must not connect a live Link identity");
   assert.deepEqual(link.devices, [], "packaged smoke must not load user device grants");

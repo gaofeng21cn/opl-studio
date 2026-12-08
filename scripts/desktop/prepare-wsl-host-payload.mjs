@@ -98,10 +98,12 @@ export function isPackagerExcludedNodeModulesEntry(relativePath) {
   }
   if (/\/prebuilds\/(?:darwin|win32|android)-[^/]+(?:\/|$)/.test(normalized)) return true;
   const parts = normalized.split('/');
-  // Ignore directories named test/tests/docs/examples inside any dependency package, keeping root @gaofeng21cn workspaces intact
-  const pkgName = parts[1]?.startsWith('@') && parts[2] ? `${parts[1]}/${parts[2]}` : parts[1];
-  const insidePkgParts = parts.slice(parts[1]?.startsWith('@') ? 3 : 2);
-  if (insidePkgParts.some((seg) => WSL_EXCLUDED_NON_RUNTIME_DIR_NAMES.has(seg))) return true;
+  const lastNmIndex = parts.lastIndexOf('node_modules');
+  const afterNm = parts.slice(lastNmIndex + 1);
+  // Ignore non-runtime directories only at package top level (never deep runtime dirs like yaml/dist/doc or @iconify/utils/lib/emoji/test).
+  const pkgName = afterNm[0]?.startsWith('@') && afterNm[1] ? `${afterNm[0]}/${afterNm[1]}` : afterNm[0];
+  const insidePkgParts = afterNm.slice(afterNm[0]?.startsWith('@') ? 2 : 1);
+  if (insidePkgParts.length > 0 && WSL_EXCLUDED_NON_RUNTIME_DIR_NAMES.has(insidePkgParts[0])) return true;
   if (WSL_EXCLUDED_EXT_RE.test(base) || WSL_EXCLUDED_DOC_BASENAME_RE.test(base)) return true;
   const isBrowserLib = pkgName && (
     WSL_EXCLUDED_BROWSER_SUBDIRS_PACKAGES.has(pkgName)
@@ -321,15 +323,15 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       cwd: staging, stdio: 'inherit', env: process.env,
     });
     if (install.status !== 0) throw new Error(`Windows guest Host production dependencies failed: ${install.error?.message ?? install.status}`);
+    // NTFS resource extraction must not depend on symlink creation privileges.
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    copyMaterializedTree(staging, output, fs.realpathSync(staging));
     const smoke = spawnSync(process.execPath, ['src/host/packaged-host-smoke.mjs'], {
-      cwd: staging, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
+      cwd: output, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
     });
     if (smoke.status !== 0 || !smoke.stdout.includes('OPL_PACKAGED_HOST_READY')) {
       throw new Error(`Linux guest Host smoke failed: ${smoke.stderr || smoke.error?.message || smoke.status}`);
     }
-    // NTFS resource extraction must not depend on symlink creation privileges.
-    fs.mkdirSync(path.dirname(output), { recursive: true });
-    copyMaterializedTree(staging, output, fs.realpathSync(staging));
     // Transfer the Host closure across the mounted Windows drive as one file;
     // managed Node/Codex have their own bootstrap activation and stay outside it.
     const hostFiles = payloadFiles(output).filter(item => !item.path.startsWith('runtime/')).map(item => item.path);
