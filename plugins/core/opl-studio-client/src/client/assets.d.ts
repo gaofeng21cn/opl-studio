@@ -1,4 +1,9 @@
 declare module "*.png" {
-  const source: string;
-  export default source;
+  const src: string;
+  export default src;
+}
+
+declare module "*.webp" {
+  const src: string;
+  export default src;
 }

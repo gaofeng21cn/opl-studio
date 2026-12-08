@@ -46,23 +46,54 @@ export function isDefaultSilentManagedComponent(component: ManagedUpdateComponen
 export function managedDependencyLabel(dependencyId: string, locale: WorkbenchSettings["locale"]): string {
   const labels: Record<string, [string, string]> = {
     "codex-cli": ["Codex CLI", "Codex CLI"],
+    "agy-cli": ["Antigravity (AGY) CLI", "Antigravity (AGY) CLI"],
     "officecli": ["OfficeCLI", "OfficeCLI"],
-    "mineru-open-api": ["MinerU", "MinerU"],
+    "mineru-open-api": ["MinerU 文档解析", "MinerU Document Parser"],
+    "playwright-mcp": ["Playwright 浏览器自动化", "Playwright MCP"],
+    "bun": ["Bun 运行时", "Bun Runtime"],
+    "uv": ["uv Python 包与工具链", "uv Python Toolchain"],
+    "python": ["Python 科学运行环境", "Python Runtime"],
+    "node": ["Node.js 独立运行时", "Node.js Runtime"],
+    "go": ["Go 工具链", "Go Toolchain"],
+    "zstd": ["Zstandard 高速压缩", "Zstandard (zstd)"],
+    "rg": ["ripgrep (rg) 文本检索", "ripgrep (rg)"],
+    "fd": ["fd 高速文件查找", "fd File Finder"],
+    "jq": ["jq JSON 处理工具", "jq JSON Processor"],
+    "rtk": ["rtk 运行工具包", "rtk Runtime Toolkit"],
+    "xberg": ["xberg Office 提取引擎", "xberg Extraction Engine"],
+    "typst": ["Typst 学术排版引擎", "Typst Typesetting Engine"],
     "gh-stack": ["gh-stack", "gh-stack"],
-    "ffmpeg": ["FFmpeg", "FFmpeg"]
+    "ffmpeg": ["FFmpeg 音视频处理", "FFmpeg Media Engine"],
+    "gh": ["GitHub CLI (gh)", "GitHub CLI (gh)"],
+    "git": ["Git 版本控制", "Git"],
+    "docker": ["Docker / OrbStack 容器引擎", "Docker Container Engine"]
   };
   return labels[dependencyId]?.[locale === "zh" ? 0 : 1] ?? dependencyId;
 }
 
 export function managedDependencySummary(dependency: ManagedRuntimeDependencyRef, locale: WorkbenchSettings["locale"]): string {
   const zh = locale === "zh";
-  if (dependency.dependencyId === "codex-cli") {
-    return zh ? `核心 AI 执行引擎 · ${managedDependencyPolicyLabel(dependency.updateMode, dependency.updatePolicy, locale)}` : `Core AI execution engine · ${managedDependencyPolicyLabel(dependency.updateMode, dependency.updatePolicy, locale)}`;
-  }
+  const policy = managedDependencyPolicyLabel(dependency.updateMode, dependency.updatePolicy, locale);
+  const roleNotes: Record<string, [string, string]> = {
+    "codex-cli": ["核心 AI 执行引擎", "Core AI execution engine"],
+    "agy-cli": ["Gemini 原生 AI 执行引擎", "Gemini native AI execution engine"],
+    "officecli": ["Word / Excel / PPT 原生读写组件", "Native Office read/write CLI"],
+    "xberg": ["Office 与 PDF 高速文本提取组件", "Fast Office & PDF extraction engine"],
+    "mineru-open-api": ["复杂 PDF 与学术文献版面解析", "Academic PDF layout extraction"],
+    "playwright-mcp": ["网页交互与自动化浏览器协议服务", "Browser automation MCP server"],
+    "typst": ["现代矢量与学术文档极速编译排版", "Fast academic document typesetting"],
+    "uv": ["隔离 Python 虚拟环境与 CLI 工具管理", "Isolated Python environment & tool manager"],
+    "ffmpeg": ["本机多媒体编解码与剪辑流水线工具", "Local multimedia transcoding & editing CLI"],
+    "gh": ["本机 GitHub 仓库与软件源鉴权工具", "Local GitHub CLI & registry auth helper"],
+    "git": ["本机源码版本管理与增量同步工具", "Local Git version control"],
+    "docker": ["本机容器化运行与沙箱隔离环境", "Local container runtime"]
+  };
+  const role = roleNotes[dependency.dependencyId]?.[zh ? 0 : 1];
+  if (role) return `${role} · ${policy}`;
   if (dependency.updatePolicy === "updated_with_opl_base_framework_generation") {
-    return zh ? "随 OPL 基座更新" : "Updated with OPL Base";
+    return zh ? `随 OPL 基座更新 · ${policy}` : `Maintained with OPL Base · ${policy}`;
   }
-  return managedDependencyPolicyLabel(dependency.updateMode, dependency.updatePolicy, locale);
+  return policy;
 }
 
 export function managedDependencyMissingPackages(value: ManagedRuntimeDependencyRef["version"] | undefined): string[] {

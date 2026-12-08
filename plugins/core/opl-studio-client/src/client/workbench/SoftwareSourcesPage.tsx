@@ -27,7 +27,7 @@ function sourceDetail(source: SoftwareSourceRef, zh: boolean): string {
   if (isCatalogIndex(source)) return zh ? "提供 OPL 软件目录和可用版本。公开软件可直接匿名安装，受限软件按 OPL 账号权限下载安装。" : "Provides the OPL software catalog and available versions. Public software installs without sign-in; restricted software checks your OPL account.";
   if (isCloudEntitlementSource(source)) {
     if (source.status === "authorized") return zh ? "已绑定当前 OPL 账号。安装或更新受限软件时会自动校验 OPL Cloud 授权；公开软件保持匿名直装。" : "Linked to your OPL account. Restricted packages verify OPL Cloud entitlement automatically; public software remains available without sign-in.";
-    if (source.status === "signed_out") return zh ? "公开软件可直接匿名安装。如需安装或更新受限软件，请先在「服务连接」登录 OPL 账号。" : "Public packages install anonymously. Sign in to your OPL account under Connections to install or update restricted packages.";
+    if (source.status === "signed_out") return zh ? "公开软件可直接匿名安装。如需安装或更新受限软件，请先登录 OPL 账号。" : "Public packages install anonymously. Sign in to your OPL account to install or update restricted packages.";
     if (source.status === "forbidden") return zh ? "当前 OPL 账号暂未获得受限软件授权，公开软件仍可正常安装。如需权限请联系管理员并重新检查。" : "Your OPL account currently has no restricted package entitlements; public packages remain available. Ask an administrator for access, then check again.";
     if (source.status === "expired") return zh ? "OPL 登录状态已过期，公开软件仍可安装。请重新登录 OPL 账号后刷新授权状态。" : "Your OPL sign-in has expired; public packages remain available. Sign in to your OPL account again and re-check access.";
     if (source.status === "revoked") return zh ? "受限软件授权已撤销。已安装软件保留在本机，新的受限下载和更新已暂停。" : "Restricted package entitlement was revoked. Installed software remains on this device. New downloads and updates are paused.";
@@ -49,17 +49,19 @@ function checkedAt(value: string | undefined, locale: WorkbenchSettings["locale"
   return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", { dateStyle: "medium", timeStyle: "short" }).format(timestamp);
 }
 
-function SourceRow({ source, locale, actionBusyKey, onAction }: {
+function SourceRow({ source, locale, actionBusyKey, onAction, onOpenAccountSettings }: {
   source: SoftwareSourceRef;
   locale: WorkbenchSettings["locale"];
   actionBusyKey: string | null;
   onAction: (request: SettingsActionRequest) => void;
+  onOpenAccountSettings?: () => void;
 }) {
   const zh = locale === "zh";
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedHandle, setAdvancedHandle] = useState("provider:github_packages:gh-cli");
   const catalogIndex = isCatalogIndex(source);
   const cloudEntitlement = isCloudEntitlementSource(source);
+  const needsOplSignIn = cloudEntitlement && (source.status === "signed_out" || source.status === "expired") && Boolean(onOpenAccountSettings);
   const href = sourceHref(source.sourceRef);
   const catalogCache = source.catalogCache;
   const observedAt = checkedAt(catalogCache ? catalogCache.fetchedAt : source.verifiedAt, locale);
@@ -113,6 +115,7 @@ function SourceRow({ source, locale, actionBusyKey, onAction }: {
     <div className="opl-software-source-footer">
       <span className="opl-software-source-checked">{lastObservation}</span>
       <div className="opl-software-source-actions">
+        {needsOplSignIn ? <button className="settings-action-button primary" type="button" disabled={actionBusyKey !== null} onClick={onOpenAccountSettings}><KeyRound aria-hidden="true" size={14} />{zh ? "登录 OPL 账号" : "Sign in to OPL"}</button> : null}
         {check && !catalogIndex ? <button className="settings-action-button" type="button" disabled={actionBusyKey !== null || !actionPayloadComplete(check.payload, check.payloadFields)} onClick={() => run(check)}>{actionBusyKey === `source:${source.sourceId}:source_check` ? <LoaderCircle className="spin" aria-hidden="true" size={14} /> : <RefreshCw aria-hidden="true" size={14} />}{zh ? "检查访问" : "Check access"}</button> : null}
         {refresh ? <button className="settings-action-button" type="button" disabled={actionBusyKey !== null || !actionPayloadComplete(refresh.payload, refresh.payloadFields)} onClick={() => run(refresh)}>{actionBusyKey === `source:${source.sourceId}:source_refresh` ? <LoaderCircle className="spin" aria-hidden="true" size={14} /> : <RefreshCw aria-hidden="true" size={14} />}{softwareSourceActionLabel(refresh.actionId, locale, refresh.label)}</button> : null}
         {configure && !cloudEntitlement ? <button className={`settings-action-button${source.status !== "authorized" || source.enabled === false ? " primary" : ""}`} type="button" disabled={actionBusyKey !== null || !canConfigure} onClick={() => run(configure, defaultPayload)}>{actionBusyKey === `source:${source.sourceId}:source_configure` ? <LoaderCircle className="spin" aria-hidden="true" size={14} /> : <Link2 aria-hidden="true" size={14} />}{source.status === "authorized" && source.enabled !== false ? (zh ? "重新连接" : "Reconnect") : (zh ? "连接 GitHub 账户" : "Connect GitHub account")}</button> : null}
@@ -130,12 +133,13 @@ function SourceRow({ source, locale, actionBusyKey, onAction }: {
   </article>;
 }
 
-export function SoftwareSourcesPage({ projection, locale, actionBusyKey, onAction, onRefresh }: {
+export function SoftwareSourcesPage({ projection, locale, actionBusyKey, onAction, onRefresh, onOpenAccountSettings }: {
   projection?: SoftwareSourcesProjection;
   locale: WorkbenchSettings["locale"];
   actionBusyKey: string | null;
   onAction: (request: SettingsActionRequest) => void;
   onRefresh: () => void;
+  onOpenAccountSettings?: () => void;
 }) {
   const zh = locale === "zh";
   const sources = projection?.entries ?? [];
@@ -155,7 +159,7 @@ export function SoftwareSourcesPage({ projection, locale, actionBusyKey, onActio
   ].filter(group => group.entries.length);
   return <div className="opl-software-sources" data-testid="opl-software-sources">
     <div className="opl-software-sources-heading"><div><h2>{zh ? "软件源" : "Software sources"}</h2><p>{zh ? "查看公共目录与软件源账户授权状态。" : "View the public catalog and software-source account access."}</p></div><button className="settings-action-button" type="button" disabled={actionBusyKey !== null} onClick={onRefresh}><RefreshCw aria-hidden="true" size={14} />{zh ? "重新读取软件源" : "Reload sources"}</button></div>
-    {sourceGroups.length ? sourceGroups.map(group => <section key={group.id} className="opl-software-source-group" data-source-group={group.id} aria-labelledby={`opl-source-group-${group.id}`}><div className="opl-software-source-group-heading"><h2 id={`opl-source-group-${group.id}`}>{group.label}</h2><p>{group.description}</p></div><div className="opl-software-source-list">{group.entries.map(source => <SourceRow key={source.sourceId} source={source} locale={locale} actionBusyKey={actionBusyKey} onAction={onAction} />)}</div></section>) : <div className="opl-software-sources-empty"><h3>{zh ? "软件源尚未返回" : "Software sources are not available yet"}</h3><p>{zh ? "刷新以读取当前环境的软件源和访问状态。" : "Refresh to read software sources and access status for this environment."}</p><button className="settings-action-button" type="button" disabled={actionBusyKey !== null} onClick={onRefresh}>{zh ? "重新读取" : "Read again"}</button></div>}
+    {sourceGroups.length ? sourceGroups.map(group => <section key={group.id} className="opl-software-source-group" data-source-group={group.id} aria-labelledby={`opl-source-group-${group.id}`}><div className="opl-software-source-group-heading"><h2 id={`opl-source-group-${group.id}`}>{group.label}</h2><p>{group.description}</p></div><div className="opl-software-source-list">{group.entries.map(source => <SourceRow key={source.sourceId} source={source} locale={locale} actionBusyKey={actionBusyKey} onAction={onAction} onOpenAccountSettings={onOpenAccountSettings} />)}</div></section>) : <div className="opl-software-sources-empty"><h3>{zh ? "软件源尚未返回" : "Software sources are not available yet"}</h3><p>{zh ? "刷新以读取当前环境的软件源和访问状态。" : "Refresh to read software sources and access status for this environment."}</p><button className="settings-action-button" type="button" disabled={actionBusyKey !== null} onClick={onRefresh}>{zh ? "重新读取" : "Read again"}</button></div>}
     <p className="opl-software-sources-note">{zh ? "软件包的安装、更新与修复由 OPL Framework 管理；普通用户无需配置 GitHub 账户，GitHub Packages 仅作为开发者回退源。" : "OPL Framework manages package installation, updates, and repair. Standard users need no GitHub account; GitHub Packages serves as a developer fallback."}</p>
   </div>;
 }

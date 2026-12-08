@@ -4,7 +4,7 @@ import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { softwareAttentionItems, softwareCanStart } from "./softwareExperience";
 import { packageActivity } from "./packageOperations";
 import { SoftwareCenterOverview } from "./SoftwareCenterOverview";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { CodexCapabilityCatalog, DshPluginCatalogProjection, NativeAppUpdateResult } from "../bridge/oplBridge";
 import type { ActionReceiptView } from "./actionReceiptView";
@@ -63,7 +63,7 @@ export type ApplicationManagementPageProps = {
   onDshReloadReady?: () => void;
 };
 
-export function ApplicationManagementPage({ packageOperations, model, stateStatus = "ready", stateError, onApproveConnectionAccess, settings, managedUpdate, actionViewModel, nativeAppUpdate, actionBusyKey, onAction, onActionBatch, onHostAction, onRefresh, manifestInstallAction, onOpenSettings, initialTab = "applications", requestedFocus, onTabChange, actionFeedback, actionReceipt, capabilityCatalog, capabilityStatus, capabilityError, onRefreshCapabilities, onUseSoftware, onPickKnowledgeDirectory, onOpenInstallationLocation, dshPluginRestartRequired = false, dshPluginReloadReady = false, onDshRestartRequired, onDshReloadReady }: ApplicationManagementPageProps) {
+export function ApplicationManagementPage({ packageOperations, model, stateStatus = "ready", stateError, settings, managedUpdate, actionViewModel, nativeAppUpdate, actionBusyKey, onAction, onActionBatch, onHostAction, onRefresh, manifestInstallAction, onOpenSettings, initialTab = "applications", requestedFocus, onTabChange, actionFeedback, actionReceipt, capabilityCatalog, capabilityStatus, capabilityError, onRefreshCapabilities, onUseSoftware, onOpenInstallationLocation, dshPluginRestartRequired = false, dshPluginReloadReady = false, onDshRestartRequired, onDshReloadReady }: ApplicationManagementPageProps) {
   const [tab, setTab] = useState<ApplicationManagementTab>(initialTab);
   useEffect(() => setTab(initialTab), [initialTab]);
   const zh = settings.locale === "zh";
@@ -140,6 +140,7 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
     : inventory;
   const dshUpdateCount = dshCatalog?.entries.filter(entry => entry.updateAvailable).length ?? 0;
   const refreshAll = () => { accessChecks.current.clear(); setDshCatalogRevision(n => n + 1); onRefresh(); packageOperations?.refresh(); };
+  const openAccountSignIn = onOpenSettings ? () => onOpenSettings("account") : undefined;
   const updatesProps: UpdatesPageProps = {
     actionViewModel,
     managedUpdate,
@@ -177,7 +178,7 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
           readyPackageIds={stateStatus === "ready" ? model.packageLifecycle.filter(softwareCanStart).map(item => item.packageId) : []}
           onOpenLocation={onOpenInstallationLocation} />
       : <p className="opl-app-management-feedback">{zh ? "暂无安装、更新或恢复记录。" : "No installation, update or recovery activity yet."}</p> },
-    ...(tab === "sources" ? [{ id: "sources", label: zh ? "软件源" : "Software sources", content: <SoftwareSourcesPage projection={model.softwareSources} locale={settings.locale} actionBusyKey={effectiveBusyKey} onAction={onAction} onRefresh={onRefresh} /> }] : [])
+    ...(tab === "sources" ? [{ id: "sources", label: zh ? "软件源" : "Software sources", content: <SoftwareSourcesPage projection={model.softwareSources} locale={settings.locale} actionBusyKey={effectiveBusyKey} onAction={onAction} onRefresh={onRefresh} onOpenAccountSettings={openAccountSignIn} /> }] : [])
   ];
   const headerStatus = <div className="opl-app-management-status">
     {dshPluginRestartRequired && tab !== "updates" ? <div className="opl-software-continuation" data-testid="opl-dsh-restart-banner">
@@ -203,12 +204,15 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
         {issues.map(issue => <div className="opl-software-attention-row" key={issue.id}>
           <div><strong>{issue.title}</strong><p>{issue.detail}</p>
             {issue.products.length ? <small>{issue.products.join(zh ? "、" : ", ")}</small> : null}</div>
-          <Button size="sm" variant="outline" onClick={() => {
-            navigate(issue.destination, { packageId: issue.productIds[0], resourceId: issue.id });
-            if (issue.packageId) setFocus({ packageId: issue.packageId, revision: Date.now() });
-          }}>{issue.destination === "sources" ? (zh ? "管理软件源" : "Manage sources")
-            : issue.destination === "resources" ? (zh ? "打开资料与连接" : "Open resource settings")
-              : (zh ? "在目录中查看" : "Find in catalog")}</Button>
+          <div className="opl-catalog-row-actions">
+            {issue.id.startsWith("source:opl-cloud") && openAccountSignIn ? <Button size="sm" variant="primary" onClick={openAccountSignIn}>{zh ? "登录 OPL 账号" : "Sign in to OPL"}</Button> : null}
+            <Button size="sm" variant="outline" onClick={() => {
+              navigate(issue.destination, { packageId: issue.productIds[0], resourceId: issue.id });
+              if (issue.packageId) setFocus({ packageId: issue.packageId, revision: Date.now() });
+            }}>{issue.destination === "sources" ? (zh ? "管理软件源" : "Manage sources")
+              : issue.destination === "resources" ? (zh ? "打开资料与连接" : "Open resource settings")
+                : (zh ? "在目录中查看" : "Find in catalog")}</Button>
+          </div>
         </div>)}
       </details> : null}
       {pendingPackageReady && onUseSoftware ? <div className="opl-software-continuation">

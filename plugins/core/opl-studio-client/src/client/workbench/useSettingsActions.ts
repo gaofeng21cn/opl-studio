@@ -26,6 +26,59 @@ const modelRefreshActionIds = new Set([
   "agy_import"
 ]);
 
+export function humanizeSoftwareActionError(
+  rawMessage: string | undefined,
+  locale: WorkbenchSettings["locale"],
+  fallbackLabel?: string
+): string {
+  const zh = locale === "zh";
+  const cleaned = (rawMessage ?? "")
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
+  if (!cleaned) {
+    return fallbackLabel
+      ? (zh ? `${fallbackLabel}未完成。` : `${fallbackLabel} did not complete.`)
+      : (zh ? "操作未完成，请稍后重试。" : "The action did not complete. Try again.");
+  }
+  if (/PACK_LOCK_MISMATCH|integrity_mismatch|sha256.*mismatch|payload_sha256|archive_sha256/i.test(cleaned)) {
+    return zh
+      ? "安装包完整性校验未通过（软件目录索引可能刚更新）。请先点击「刷新」同步最新目录后重试。"
+      : "Package integrity verification failed (the catalog index may have just updated). Refresh the catalog and try again.";
+  }
+  if (/gateway_session_expired|auth_expired|session_expired|token_expired|oauth_token_expired/i.test(cleaned)) {
+    return zh
+      ? "OPL 账号登录状态已过期。请前往「设置 - 账号与模型」重新登录 OPL 账号后再试。"
+      : "Your OPL account session has expired. Sign in again under Settings - Account & Models and retry.";
+  }
+  if (/package_not_entitled|entitlement_required|not_entitled|package_access_forbidden/i.test(cleaned)) {
+    return zh
+      ? "当前 OPL 账号尚未开通此受限软件的安装授权。请确认所登录账号权限，或在「软件源」中重新检查访问状态。"
+      : "Your OPL account is not entitled to install this restricted software. Verify your account permissions or re-check access in Software sources.";
+  }
+  if (/TRUSTED_HOST_REQUIRED|untrusted_manifest_host|untrusted_host/i.test(cleaned)) {
+    return zh
+      ? "出于安全保护，仅允许从受信任的 HTTPS 软件源导入或安装清单。请核实清单地址后重试。"
+      : "For security, software manifests must use a trusted HTTPS host. Verify the manifest URL and try again.";
+  }
+  if (/ENOSPC|No space left on device|disk_full/i.test(cleaned)) {
+    return zh
+      ? "本机磁盘可用空间不足，无法完成下载与解压。请释放磁盘空间后重试。"
+      : "Not enough free disk space on this device to download and unpack. Free up disk space and try again.";
+  }
+  if (/app_server_busy|operation_in_progress|package_operation_busy/i.test(cleaned)) {
+    return zh
+      ? "当前仍有任务或安装操作正在运行，请等待其完成后再试。"
+      : "Another task or installation is still running. Wait for it to complete and try again.";
+  }
+  if (/PACK_DOWNLOAD_FAILED|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|network_unreachable/i.test(cleaned)) {
+    return zh
+      ? "连接软件下载源超时或网络不可达，请检查网络连接或代理设置后重试。"
+      : "Could not reach the software download source. Check your network or proxy settings and try again.";
+  }
+  return cleaned;
+}
+
 type SettingsActionDependencies = {
   bridge: Pick<OplBridge, "executeAction">;
   settings: Pick<WorkbenchSettings, "locale" | "runtimeProfile">;
@@ -76,11 +129,16 @@ export function useSettingsActions({
       };
     }
     if (/^(source_|knowledge_source_)/.test(receipt.actionId)) {
+      const detail = receipt.blockedReason || receipt.stderr;
+      const humanized = detail ? humanizeSoftwareActionError(detail, settings.locale) : "";
+      if (humanized && humanized !== detail?.trim()) {
+        return { tone: "attention", message: humanized };
+      }
       return { tone: "attention", message: settings.locale === "zh" ? `${label}尚未完成，请查看当前状态并重新检查；输入已保留。` : `${label} did not complete. Review the current status and check again; your input is retained.` };
     }
     return {
       tone: "attention",
-      message: receipt.blockedReason || receipt.stderr || (settings.locale === "zh" ? `${label}未完成。` : `${label} did not complete.`)
+      message: humanizeSoftwareActionError(receipt.blockedReason || receipt.stderr, settings.locale, label)
     };
   }
 
@@ -220,7 +278,8 @@ export function useSettingsActions({
           : `Diagnostics completed${diagnostic.attentionCount ? ` with ${diagnostic.attentionCount} item(s) requiring attention` : " with no items requiring attention"}.`
       } : settingsReceiptFeedback(receipt, request.label));
     } catch (error) {
-      setSettingsActionFeedback({ tone: "attention", message: error instanceof Error ? error.message : String(error) });
+      const raw = error instanceof Error ? error.message : String(error);
+      setSettingsActionFeedback({ tone: "attention", message: humanizeSoftwareActionError(raw, settings.locale, request.label) });
       settleWorkbenchAction(request.key, { status: "failed", error: String(error) });
     } finally {
       setSettingsActionBusyKey(null);
@@ -261,7 +320,8 @@ export function useSettingsActions({
       }
     } catch (error) {
       queuedActionsRef.current = [];
-      setSettingsActionFeedback({ tone: "attention", message: String(error) });
+      const raw = error instanceof Error ? error.message : String(error);
+      setSettingsActionFeedback({ tone: "attention", message: humanizeSoftwareActionError(raw, settings.locale, confirmation.request.label) });
       settleWorkbenchAction(confirmation.request.key, { status: "failed", error: String(error) });
       setSettingsActionConfirmation(null);
     } finally {

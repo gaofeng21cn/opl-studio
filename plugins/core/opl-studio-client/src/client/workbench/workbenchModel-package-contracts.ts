@@ -218,6 +218,16 @@ export type AgentPackageLifecycleRef = CatalogProvenanceRef & {
   installedVersion?: string;
   /** The version selected by the owner catalog for installation/update, when known. */
   availableVersion?: string;
+  /** Release publication timestamp (UTC ISO-8601) from official catalog. */
+  publishedAt?: string;
+  /** Local installation timestamp (UTC ISO-8601) when installed. */
+  installedAt?: string;
+  /** Local last-update timestamp (UTC ISO-8601) when installed. */
+  updatedAt?: string;
+  /** Compressed archive download size in bytes when projected by catalog. */
+  downloadBytes?: number;
+  /** Unpacked directory size in bytes when installed or projected by catalog. */
+  unpackedBytes?: number;
   /**
    * Legacy display field retained for consumers that only need one version.
    * New UI should prefer installedVersion and availableVersion.

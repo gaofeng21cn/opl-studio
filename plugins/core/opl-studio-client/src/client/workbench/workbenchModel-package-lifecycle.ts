@@ -612,6 +612,15 @@ function packageLifecycleItem(
     readiness,
     ...(installedVersion ? { installedVersion } : {}),
     ...(availableVersion ? { availableVersion } : {}),
+    ...(firstStringField(record, ["published_at", "publishedAt"]) ? { publishedAt: firstStringField(record, ["published_at", "publishedAt"]) as string } : {}),
+    ...(firstStringField(record, ["installed_at", "installedAt"]) ? { installedAt: firstStringField(record, ["installed_at", "installedAt"]) as string } : {}),
+    ...(firstStringField(record, ["updated_at", "updatedAt"]) ? { updatedAt: firstStringField(record, ["updated_at", "updatedAt"]) as string } : {}),
+    ...((asFiniteNumber(record.download_bytes) ?? asFiniteNumber(record.archive_bytes) ?? 0) > 0
+      ? { downloadBytes: Math.trunc((asFiniteNumber(record.download_bytes) ?? asFiniteNumber(record.archive_bytes))!) }
+      : {}),
+    ...((asFiniteNumber(record.unpacked_bytes) ?? 0) > 0
+      ? { unpackedBytes: Math.trunc(asFiniteNumber(record.unpacked_bytes)!) }
+      : {}),
     ...(version ? { version, versionKind: installedVersion ? "installed" as const : "available" as const } : {}),
     currentness: packageCurrentness ?? "unknown",
     sourceMode: packageSourceMode(record),

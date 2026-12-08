@@ -4,6 +4,7 @@ import { agentPackageNeedsAttention, packageAccessNeedsAttention, packagePresent
 
 export type SoftwareCatalogScope = "all" | "opl" | "external" | "components";
 export type SoftwareCatalogState = "not_installed" | "installed" | "update_available" | "attention" | "unknown";
+export type SoftwareCatalogSortMode = "recommended" | "updated" | "name";
 export const visibleSoftwareTypes = ["agent", "application", "extension", "channel"] as const satisfies readonly SoftwareProductType[];
 
 /** Maintenance origin is supplied by Framework; technical package roles never select the source. */
@@ -28,6 +29,56 @@ export function packageCatalogState(item: AgentPackageLifecycleRef): SoftwareCat
     return "installed";
   }
   return item.installed === false ? "not_installed" : "unknown";
+}
+
+export function softwareStateSortRank(state: SoftwareCatalogState): number {
+  switch (state) {
+    case "update_available":
+      return 0;
+    case "attention":
+      return 1;
+    case "installed":
+      return 2;
+    case "not_installed":
+      return 3;
+    case "unknown":
+      return 4;
+  }
+}
+
+export function formatSoftwareBytes(bytes: number | undefined | null): string | undefined {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return undefined;
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1).replace(/\.0$/, "")} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1).replace(/\.0$/, "")} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2).replace(/\.?0+$/, "")} GB`;
+}
+
+export function parseSoftwareTimestampMs(value: string | undefined | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function formatSoftwareTimestamp(value: string | undefined | null, locale: "zh" | "en"): string | undefined {
+  const ms = parseSoftwareTimestampMs(value);
+  if (!ms) return undefined;
+  const date = new Date(ms);
+  if (locale === "zh") {
+    const yyyy = date.getUTCFullYear();
+    const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(date.getUTCDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC"
+  }).format(date);
 }
 
 export function catalogStateLabel(state: SoftwareCatalogState, locale: "zh" | "en") {
@@ -136,7 +187,7 @@ export function packagePermissionsSummary(
 }
 
 export function catalogManagerLabel(manager: string | undefined, locale: "zh" | "en") {
-  return ({ codex_plugin_manager: locale === "zh" ? "Codex 插件" : "Codex plugin", opl_packages: "OPL", homebrew: "Homebrew", homebrew_formula: "Homebrew", opl_managed: "OPL Framework", opl_managed_runtime_generation: "OPL Framework", global_path: locale === "zh" ? "系统环境" : "System environment", user_managed: locale === "zh" ? "用户管理" : "User managed", opl_framework: "OPL Framework", uv: "uv", application: locale === "zh" ? "应用自身" : "Application", package_owner: locale === "zh" ? "软件自身" : "Software installer" })[manager ?? ""] ?? (locale === "zh" ? "管理器待确认" : "Manager not confirmed");
+  return ({ codex_plugin_manager: locale === "zh" ? "Codex 插件" : "Codex plugin", opl_packages: "OPL", homebrew: "Homebrew", homebrew_formula: "Homebrew", opl_managed: "OPL Framework", opl_managed_runtime_generation: "OPL Framework", global_path: locale === "zh" ? "系统环境" : "System environment", user_managed: locale === "zh" ? "用户管理" : "User managed", user: locale === "zh" ? "本机环境" : "Host environment", opl: "OPL Framework", opl_framework: "OPL Framework", uv: "uv", application: locale === "zh" ? "应用自身" : "Application", package_owner: locale === "zh" ? "软件自身" : "Software installer" })[manager ?? ""] ?? (locale === "zh" ? "管理器待确认" : "Manager not confirmed");
 }
 
 export function packageInstallationManagers(item: AgentPackageLifecycleRef): string[] {
@@ -181,7 +232,7 @@ export function runtimeDependencyStatus(dependency: ManagedRuntimeDependencyRef,
   if (["failed", "attention_required", "attention_needed", "unavailable"].includes(dependency.status)) {
     return { state: "attention", label: zh ? "运行检查未通过" : "Runtime check failed" };
   }
-  if (dependency.dependencyKind === "external_cli" && !dependency.version) {
+  if ((dependency.dependencyKind === "external_cli" || dependency.dependencyKind === "host_cli") && !dependency.version) {
     return { state: "installed", label: zh ? "已检测到，版本未读" : "Detected, version not read" };
   }
   return { state: "installed" };

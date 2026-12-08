@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { settingsEntriesForNativeAppSurface } from "./contributionProjection";
 import { latestPackageOperations, packageStagePresentation, type PackageOperation } from "../workbench/packageOperations";
-import { restartOutcomeMessage } from "../workbench/OplSoftwareUpdates";
+import { dshPluginFailureMessage, restartOutcomeMessage } from "../workbench/OplSoftwareUpdates";
 import { softwareCanStart } from "../workbench/softwareExperience";
 import { SoftwareArtwork } from "../workbench/SoftwareArtwork";
-import { managedDependencyLabel, managedDependencyMissingPackages, managedDependencySummary, managedDependencyVersion, managedDependencyVersionSummary, managedDependencyPolicyLabel } from "../workbench/settings/maintenance";
+import { managedDependencyLabel, managedDependencyMissingPackages, managedDependencySummary, managedDependencyVersion, managedDependencyVersionSummary } from "../workbench/settings/maintenance";
 import type { ManagedUpdateProjection } from "../workbench/workbenchModel";
 import { Button, Checkbox, Input, Modal, SegmentedTabs, StateDot, Switch, Tag } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { PluginManagerOwnerPage, type PluginManagerOwnerItem, type PluginManagerOwnerTab, type PluginManagerOwnerPageProps } from "@opl-vendor/dsh-plugin-manager-page";
@@ -32,7 +32,30 @@ import { actionPayloadComplete, type SettingsActionRequest } from "../workbench/
 import type { ResourceSettingsFocus, SettingsPanelProps } from "../workbench/settings/types";
 import { knowledgeLibraryLabel } from "../workbench/knowledgeSources";
 import { catalogDisplayName } from "../workbench/SoftwareCatalogMetadata";
-import { catalogInstalledVersion, catalogManagerLabel, catalogStateLabel, catalogTypeLabel, dshIntentCategory, intentCategoryLabel, packageDownloadAuthorizationRequired, packageIntentCategory, packagePermissionsSummary, visibleSoftwareTypes, packageCatalogScope, packageCatalogState, packageCatalogStatusLabel, softwareCatalogPackages, runtimeDependencyStatus, type SoftwareCatalogScope, type SoftwareCatalogState } from "../workbench/softwareCatalog";
+import {
+  catalogInstalledVersion,
+  catalogManagerLabel,
+  catalogStateLabel,
+  catalogTypeLabel,
+  dshIntentCategory,
+  formatSoftwareBytes,
+  formatSoftwareTimestamp,
+  intentCategoryLabel,
+  packageCatalogScope,
+  packageCatalogState,
+  packageCatalogStatusLabel,
+  packageDownloadAuthorizationRequired,
+  packageIntentCategory,
+  packagePermissionsSummary,
+  parseSoftwareTimestampMs,
+  runtimeDependencyStatus,
+  softwareCatalogPackages,
+  softwareStateSortRank,
+  visibleSoftwareTypes,
+  type SoftwareCatalogScope,
+  type SoftwareCatalogSortMode,
+  type SoftwareCatalogState
+} from "../workbench/softwareCatalog";
 import { formatStatus } from "../workbench/settings/presentation";
 import { agentAvailabilityDetail, agentPackageUpdateStatus, isAgentCatalogPackage, localizedPackageDescription, packageAccessStatusLabel, packageInstallAllowed, packageActionLabel, packagePresentLocally, packageAccessNeedsAttention, agentPackageNeedsAttention, packageDevelopmentLinked } from "../workbench/settings/packages";
 
@@ -71,24 +94,99 @@ export type DshPluginManagerOwnerProps = {
 
 const noop = () => {};
 
+export function formatDshCatalogError(raw: string, isZh: boolean): string {
+  const cleaned = raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
+  if (!cleaned) return isZh ? "扩展操作未完成，请稍后重试。" : "Extension action did not complete. Try again.";
+  if (/^[a-z0-9_]+$/.test(cleaned)) {
+    if (cleaned === "invalid_package_name") {
+      return isZh
+        ? "包名格式无效，请输入有效的公开 npm 包名（例如 @scope/extension-pkg）。"
+        : "Invalid package name. Enter a valid public npm package name (for example @scope/extension-pkg).";
+    }
+    if (cleaned === "package_not_found" || cleaned === "not_found") {
+      return isZh
+        ? "未在 npm 软件源中找到该扩展包，请核对包名拼写后重试。"
+        : "Package not found in the npm registry. Check the package name and try again.";
+    }
+    if (cleaned === "app_server_busy") {
+      return isZh
+        ? "当前仍有任务正在运行，请等待任务完成后再执行此操作。"
+        : "A task is currently running. Wait for it to finish before retrying.";
+    }
+    return dshPluginFailureMessage(cleaned, isZh);
+  }
+  if (/E404|404 Not Found|Not found in registry/i.test(cleaned)) {
+    return isZh
+      ? "未在 npm 软件源中找到该扩展包，请核对包名拼写与公开访问权限。"
+      : "Package was not found in the npm registry. Check the package name and public visibility.";
+  }
+  if (/ENOSPC|No space left on device/i.test(cleaned)) {
+    return isZh
+      ? "本机磁盘可用空间不足，无法安装扩展。请清理磁盘空间后重试。"
+      : "Not enough free disk space on this device to install the extension.";
+  }
+  if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(cleaned)) {
+    return isZh
+      ? "连接扩展软件源超时，请检查当前网络或代理配置后重试。"
+      : "Timed out connecting to the extension registry. Check your network or proxy settings.";
+  }
+  return cleaned;
+}
 
 function isPluginSkill(skill: CodexSkillCapability): boolean {
   return skill.scope === "plugin" || /(?:^|\/)plugins\/(?:cache|marketplaces)\//.test(skill.path.replaceAll("\\", "/"));
 }
 
-function CatalogRowFacts({ type, installedVersion, availableVersion, locale }: { type: string; installedVersion?: string; availableVersion?: string; state: SoftwareCatalogState; locale: "zh" | "en" }) {
+function CatalogRowFacts({
+  type,
+  installedVersion,
+  availableVersion,
+  downloadBytes,
+  unpackedBytes,
+  updatedAt,
+  localBadge,
+  state,
+  locale
+}: {
+  type: string;
+  installedVersion?: string;
+  availableVersion?: string;
+  downloadBytes?: number | null;
+  unpackedBytes?: number | null;
+  updatedAt?: string | null;
+  localBadge?: string;
+  state: SoftwareCatalogState;
+  locale: "zh" | "en";
+}) {
   const zh = locale === "zh";
+  const hasInstalled = Boolean(installedVersion && installedVersion !== "—");
+  const hasAvailable = Boolean(availableVersion && availableVersion !== "—");
+  const showAvailable = hasAvailable && (!hasInstalled || availableVersion !== installedVersion);
+  const sizeLabel = formatSoftwareBytes(downloadBytes ?? unpackedBytes);
+  const updatedLabel = formatSoftwareTimestamp(updatedAt, locale);
   return <span className="opl-catalog-row-facts" data-testid="opl-package-version-summary">
     <span className="opl-catalog-cell-type" data-label={zh ? "类型" : "Type"}>{type}</span>
-    <span className="opl-catalog-cell-version" data-label={zh ? "当前版本" : "In use"}>{installedVersion || "—"}</span>
-    <span className="opl-catalog-cell-version" data-label={zh ? "可用版本" : "Available"}>{availableVersion || "—"}</span>
-
+    {hasInstalled ? <span className="opl-catalog-cell-version" data-label={zh ? "当前版本" : "In use"}>{installedVersion}</span> : null}
+    {showAvailable ? <span className="opl-catalog-cell-version" data-tone={state === "update_available" ? "update" : undefined} data-label={zh ? "可用版本" : "Available"}>{availableVersion}</span> : null}
+    {sizeLabel ? <span className="opl-catalog-cell-meta" data-label={zh ? "大小" : "Size"}>{sizeLabel}</span> : null}
+    {updatedLabel ? <span className="opl-catalog-cell-meta" data-label={zh ? "更新" : "Updated"}>{updatedLabel}</span> : null}
+    {localBadge ? <span className="opl-catalog-cell-badge">{localBadge}</span> : null}
   </span>;
 }
 
 function CatalogState({ state, locale, label }: { state: SoftwareCatalogState; locale: "zh" | "en"; label?: string }) {
-  return <span className="opl-catalog-state" data-label={locale === "zh" ? "状态" : "Status"}><StateDot state={state === "installed" ? "done" : state === "attention" ? "warning" : "idle"} />{label ?? catalogStateLabel(state, locale)}</span>;
+  const dotState = state === "installed" ? "done" : (state === "attention" || state === "update_available") ? "warning" : "idle";
+  return <span className="opl-catalog-state" data-state={state} data-label={locale === "zh" ? "状态" : "Status"}><StateDot state={dotState} />{label ?? catalogStateLabel(state, locale)}</span>;
 }
+
+type SortableOwnerEntry = {
+  item: PluginManagerOwnerItem;
+  state: SoftwareCatalogState;
+  updatedMs: number;
+};
 
 /** The Package owner supplies every fact and command; the DSH page supplies presentation and navigation. */
 export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
@@ -97,23 +195,24 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SoftwareCatalogScope>("all");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [sortMode, setSortMode] = useState<SoftwareCatalogSortMode>("recommended");
   const [localStatusFilter, setLocalStatusFilter] = useState("all");
   const statusFilter = props.statusFilter ?? localStatusFilter;
   const setStatusFilter = (next: string) => { setLocalStatusFilter(next); props.onStatusFilterChange?.(next); };
-    const [installOpen, setInstallOpen] = useState(false);
-    const [manifestUrl, setManifestUrl] = useState("");
-    const [trustTier, setTrustTier] = useState("third_party_unverified");
-    const [openPluginModalOpen, setOpenPluginModalOpen] = useState(false);
-    const [openPluginPackageName, setOpenPluginPackageName] = useState("");
-    const [dshPendingConfirm, setDshPendingConfirm] = useState<{
-      entry: DshPluginCatalogEntry;
-      operation: "install" | "update" | "remove";
-    } | null>(null);
-    const navigation = useMemo(() => createNavigationStore().create(), []);
-    const useStore = useMemo<PluginManagerOwnerPageProps["useStore"]>(
-      () => (selector) => selector(useSyncExternalStore(navigation.subscribe, navigation.getSnapshot, navigation.getSnapshot)),
-      [navigation]
-    );
+  const [installOpen, setInstallOpen] = useState(false);
+  const [manifestUrl, setManifestUrl] = useState("");
+  const [trustTier, setTrustTier] = useState("third_party_unverified");
+  const [openPluginModalOpen, setOpenPluginModalOpen] = useState(false);
+  const [openPluginPackageName, setOpenPluginPackageName] = useState("");
+  const [dshPendingConfirm, setDshPendingConfirm] = useState<{
+    entry: DshPluginCatalogEntry;
+    operation: "install" | "update" | "remove";
+  } | null>(null);
+  const navigation = useMemo(() => createNavigationStore().create(), []);
+  const useStore = useMemo<PluginManagerOwnerPageProps["useStore"]>(
+    () => (selector) => selector(useSyncExternalStore(navigation.subscribe, navigation.getSnapshot, navigation.getSnapshot)),
+    [navigation]
+  );
   const modelRef = useRef(model);
   modelRef.current = model;
   useEffect(() => {
@@ -143,6 +242,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const [dshBusyId, setDshBusyId] = useState<string | null>(null);
   const [dshRestartingId, setDshRestartingId] = useState<string | null>(null);
   const [dshError, setDshError] = useState("");
+  const [localDshReloadNonce, setLocalDshReloadNonce] = useState(0);
   const dshEntriesRef = useRef<DshPluginCatalogEntry[]>([]);
 
   const synthesizeBillionContextCatalog = (bc: BillionContextPreference): DshPluginCatalogProjection => ({
@@ -159,6 +259,8 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       canToggle: true,
       canInstall: true,
       canUninstall: true,
+      approximateDownloadBytes: 245_760,
+      approximateUnpackedBytes: 696_320,
       settingsDestination: "models",
       upstreamUrl: "https://github.com/ranxianglei/billion-context",
       labelI18n: { zh: "Billion Context", en: "Billion Context" },
@@ -198,10 +300,10 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       props.onDshPluginActivityChange?.(catalog);
       if (catalog.restartRequired) props.onDshRestartRequired?.();
     }, error => {
-      if (mounted) setDshError(error instanceof Error ? error.message : String(error));
+      if (mounted) setDshError(formatDshCatalogError(error instanceof Error ? error.message : String(error), isZh));
     });
     return () => { mounted = false; };
-  }, [dshBridge, kind, props.selectedTab, props.dshCatalogRevision]);
+  }, [dshBridge, isZh, kind, props.selectedTab, props.dshCatalogRevision, localDshReloadNonce]);
 
   async function runDshPluginAction(pluginId: string, operation: DshPluginManageRequest["operation"], packageName?: string): Promise<boolean> {
     setDshBusyId(pluginId);
@@ -226,7 +328,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       }
       return true;
     } catch (error) {
-      setDshError(error instanceof Error ? error.message : String(error));
+      setDshError(formatDshCatalogError(error instanceof Error ? error.message : String(error), isZh));
       return false;
     } finally {
       setDshBusyId(null);
@@ -243,7 +345,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         setDshError(restartOutcomeMessage(outcome, isZh));
       }
     } catch (error) {
-      setDshError(error instanceof Error ? error.message : String(error));
+      setDshError(formatDshCatalogError(error instanceof Error ? error.message : String(error), isZh));
     } finally {
       setDshRestartingId(null);
     }
@@ -272,13 +374,22 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const manageSourcesAction = (installed = false) => props.onTabChange
     ? <Button size="sm" variant="outline" onClick={() => props.onTabChange?.("sources")}>{installed ? (isZh ? "检查软件源" : "Check source") : (isZh ? "管理软件源" : "Manage sources")}</Button>
     : null;
+  const signInToOplAction = (item: AgentPackageLifecycleRef) => {
+    if (!props.onOpenSettings) return null;
+    const accessStatus = item.access?.status;
+    const isOplAuth = item.access?.providerId === "opl_cloud" || (item.catalogOrigin === "opl" && item.access?.providerId !== "github" && item.access?.providerId !== "github_packages");
+    if (!isOplAuth || (accessStatus !== "signed_out" && accessStatus !== "expired")) return null;
+    return <Button size="sm" variant="primary" disabled={busy} onClick={() => props.onOpenSettings?.("account")}>{isZh ? "登录 OPL 账号" : "Sign in to OPL"}</Button>;
+  };
   const buttons = (item: AgentPackageLifecycleRef, all = false) => {
     if (operationFor(item)) return <Button size="sm" variant="outline" disabled>{isZh ? '进行中' : 'In progress'}</Button>;
     if (!all && (packageAccessNeedsAttention(item) || (!packagePresentLocally(item) && packageDownloadAuthorizationRequired(item)))) {
-      return manageSourcesAction(packagePresentLocally(item));
+      const signInBtn = signInToOplAction(item);
+      const sourcesBtn = manageSourcesAction(packagePresentLocally(item));
+      return signInBtn ? <>{signInBtn}{sourcesBtn}</> : sourcesBtn;
     }
     const actions = actionsFor(item);
-    const primaryKind = item.installed === false && !packagePresentLocally(item) ? "install"
+    const primaryKind = item.installed === false ? "install"
       : packageCatalogState(item) === "update_available" ? "update"
         : agentPackageNeedsAttention(item) ? "repair" : undefined;
     const primary = primaryKind ? actions.find(action => action.kind === primaryKind) : undefined;
@@ -307,7 +418,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       return <div key={shortcut.shortcutId} className="opl-dsh-owner-shortcut"><Checkbox checked={shortcut.visible} disabled={!action || busy || Boolean(operationFor(item))} label={isZh ? "在新任务中显示" : "Show in New Task"} onChange={value => submit(value, shortcut.sortOrder)} /><Button size="sm" disabled={!action || !prev || busy} onClick={() => prev && submit(shortcut.visible, prev.sortOrder - 1)}>{isZh ? "向前移动" : "Move earlier"}</Button><Button size="sm" disabled={!action || !next || busy} onClick={() => next && submit(shortcut.visible, next.sortOrder + 1)}>{isZh ? "向后移动" : "Move later"}</Button></div>;
     })}</section>;
   };
-  const packageItem = (item: AgentPackageLifecycleRef): PluginManagerOwnerItem => {
+  const packageSortableEntry = (item: AgentPackageLifecycleRef): SortableOwnerEntry => {
     const update = agentPackageUpdateStatus(item), state = packageCatalogState(item), name = catalogDisplayName(item.label, item.displayNameI18n, locale);
     const development = packageDevelopmentLinked(item);
     const currentVersion = catalogInstalledVersion(item, locale);
@@ -315,23 +426,57 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     const missingInstallSource = !installAuthorizationRequired && state === "not_installed" && item.installabilityReason === "package_install_source_unavailable";
     const availableVersion = missingInstallSource ? undefined : item.availableVersion;
     const typeLabel = catalogTypeLabel(packageIntentCategory(item), locale);
-    const tags = <>{development ? <Tag tone="quiet">{isZh ? "开发版" : "Development"}</Tag> : null}<CatalogRowFacts type={typeLabel} installedVersion={currentVersion} availableVersion={availableVersion} state={state} locale={locale} /></>;
+    const timestamp = item.updatedAt ?? item.publishedAt ?? item.installedAt;
+    const localOnlyCli = item.installed === false && Boolean(item.localInstallations?.some(inst => inst.mode === "installed"));
+    const localBadge = localOnlyCli
+      ? (isZh ? `本机 ${catalogManagerLabel(item.localInstallations?.[0]?.manager, locale)}` : `Local ${catalogManagerLabel(item.localInstallations?.[0]?.manager, locale)}`)
+      : undefined;
+    const downloadSizeLabel = formatSoftwareBytes(item.downloadBytes);
+    const unpackedSizeLabel = formatSoftwareBytes(item.unpackedBytes);
+    const formattedDate = formatSoftwareTimestamp(timestamp, locale);
+    const tags = <>{development ? <Tag tone="quiet">{isZh ? "开发版" : "Development"}</Tag> : null}<CatalogRowFacts type={typeLabel} installedVersion={currentVersion} availableVersion={availableVersion} downloadBytes={item.downloadBytes} unpackedBytes={item.unpackedBytes} updatedAt={timestamp} localBadge={localBadge} state={state} locale={locale} /></>;
     const rowConfigure = !softwareCanStart(item) && state === "update_available" ? configureAction(item) : null;
-    return { id: item.packageId, title: name, icon: <SoftwareArtwork identity={item.packageId} label={name} kind={item.softwareType} iconUrl={item.iconUrl} privateAsset={item.access?.visibility === "authorized_only"} />,
-      description: <span className="opl-catalog-row-description">{localizedPackageDescription(item, locale)}</span>, tags,
+    const ownerItem: PluginManagerOwnerItem = {
+      id: item.packageId,
+      title: name,
+      icon: <SoftwareArtwork identity={item.packageId} label={name} kind={item.softwareType} iconUrl={item.iconUrl} privateAsset={item.access?.visibility === "authorized_only"} />,
+      description: <span className="opl-catalog-row-description">{localizedPackageDescription(item, locale)}</span>,
+      tags,
       status: <CatalogState state={operationFor(item) ? 'unknown' : state} locale={locale} label={operationFor(item)
         ? props.operationsReadError ? (isZh ? '进度待确认' : 'Progress unavailable') : packageStagePresentation(operationFor(item)!, locale).label : packageCatalogStatusLabel(item, locale)} />,
-      actions: <span className="opl-catalog-row-actions">{props.onUseSoftware && softwareCanStart(item) && !operationFor(item) ? <>{useAction(item)}{state === "update_available" ? buttons(item) : null}</> : rowConfigure ? <>{rowConfigure}{buttons(item)}</> : buttons(item)}</span>, detailActions: <>{useAction(item)}{toggle(item)}{installAuthorizationRequired ? manageSourcesAction() : null}</>,
+      actions: <span className="opl-catalog-row-actions">{props.onUseSoftware && softwareCanStart(item) && !operationFor(item) ? <>{useAction(item)}{state === "update_available" ? buttons(item) : null}</> : rowConfigure ? <>{rowConfigure}{buttons(item)}</> : buttons(item)}</span>,
+      detailActions: <>{useAction(item)}{toggle(item)}{installAuthorizationRequired ? <>{signInToOplAction(item)}{manageSourcesAction()}</> : null}</>,
       detail: <>
-        <section className="opl-dsh-owner-section"><h4>{isZh ? "当前使用" : "Currently in use"}</h4>
-          <dl><div><dt>{isZh ? "软件 ID" : "Software ID"}</dt><dd><code>{item.packageId}</code></dd></div><div><dt>{isZh ? "类型" : "Type"}</dt><dd>{typeLabel}</dd></div><div><dt>{isZh ? "当前版本" : "Current version"}</dt><dd>{currentVersion}{development ? ` · ${isZh ? "开发版" : "Development"}` : ""}</dd></div><div><dt>{isZh ? "可用版本" : "Available version"}</dt><dd>{availableVersion ?? "—"}</dd></div><div><dt>{isZh ? "更新状态" : "Update status"}</dt><dd>{formatStatus(update, locale)}</dd></div></dl>
+        <section className="opl-dsh-owner-section"><h4>{isZh ? "版本与包体信息" : "Version & package facts"}</h4>
+          <dl>
+            <div><dt>{isZh ? "软件 ID" : "Software ID"}</dt><dd><code>{item.packageId}</code></dd></div>
+            <div><dt>{isZh ? "类型" : "Type"}</dt><dd>{typeLabel}</dd></div>
+            <div><dt>{isZh ? "当前版本" : "Current version"}</dt><dd>{currentVersion}{development ? ` · ${isZh ? "开发版" : "Development"}` : ""}</dd></div>
+            <div><dt>{isZh ? "可用版本" : "Available version"}</dt><dd>{availableVersion ?? "—"}</dd></div>
+            <div><dt>{isZh ? "更新状态" : "Update status"}</dt><dd>{formatStatus(update, locale)}</dd></div>
+            {downloadSizeLabel ? <div><dt>{isZh ? "下载体积" : "Download size"}</dt><dd>{downloadSizeLabel}</dd></div> : null}
+            {unpackedSizeLabel ? <div><dt>{isZh ? "展开占用" : "Unpacked size"}</dt><dd>{unpackedSizeLabel}</dd></div> : null}
+            {formattedDate ? <div><dt>{isZh ? "发布 / 更新时间" : "Published / Updated"}</dt><dd>{formattedDate}</dd></div> : null}
+          </dl>
+          {item.localInstallations?.length ? <div className="opl-software-installation">
+            <div className="opl-software-installation-heading">
+              <strong>{isZh ? "本机已检测到的安装实例" : "Detected local installations"}</strong>
+              <span>{item.installed === true ? (isZh ? "已接入 OPL App" : "Connected to OPL App") : (isZh ? "本机独立 CLI（可一键接入 OPL App）" : "Standalone local CLI")}</span>
+            </div>
+            <dl>
+              {item.localInstallations.map(inst => <div key={inst.installationId}>
+                <dt>{catalogManagerLabel(inst.manager, locale)}</dt>
+                <dd>{inst.version ? `v${inst.version} · ` : ""}<code>{inst.locationRef}</code></dd>
+              </div>)}
+            </dl>
+          </div> : null}
           {missingInstallSource ? <p>{isZh
             ? "软件源暂未提供可验证的安装文件。"
             : "The software source has not provided verified installation files."}</p> : null}
           {!availableVersion && !missingInstallSource && !installAuthorizationRequired ? <p>{item.catalogOrigin === "external" && item.catalogSource?.manager === "codex_plugin_manager" ? (isZh ? "此扩展由 Codex 维护；平台未提供单独的可用版本。" : "Codex maintains this extension and has not provided a separate available version.") : (isZh ? "软件源尚未提供可验证的安装目标，可在软件源中检查。" : "The source has not provided a verified installation target. Check its software source.")}</p> : null}
           {item.catalogScope === "dependency" && !missingInstallSource && !installAuthorizationRequired ? <p>{isZh ? "此组件作为软件依赖管理。" : "This component is managed as a software dependency."}</p> : null}
-          {installAuthorizationRequired ? <p data-testid="opl-package-access-gate">{isZh ? "连接有安装权限的软件源账号后即可安装。" : "Connect a source account with installation access to install this software."}</p> : null}
-          {item.access?.visibility === "authorized_only" && packageAccessNeedsAttention(item) ? <p data-testid="opl-package-access-gate">{item.access.status === "signed_out" ? (isZh ? "连接软件源账号以检查更新。" : "Connect the source account to check for updates.") : item.access.reason ?? packageAccessStatusLabel(item.access, locale)}</p> : null}
+          {installAuthorizationRequired ? <p data-testid="opl-package-access-gate">{isZh ? "登录具有安装授权的 OPL 账号或连接对应软件源后即可一键安装。" : "Sign in to an entitled OPL account or connect a source account with installation access to install this software."}</p> : null}
+          {item.access?.visibility === "authorized_only" && packageAccessNeedsAttention(item) ? <p data-testid="opl-package-access-gate">{item.access.status === "signed_out" ? (isZh ? "登录软件源账号以检查和获取更新。" : "Connect the source account to check for updates.") : item.access.reason ?? packageAccessStatusLabel(item.access, locale)}</p> : null}
           {item.requiredByPackageIds?.length ? <p>{isZh ? `此能力仍被 ${item.requiredByPackageIds.join("、")} 使用；卸载或停用前请先处理这些依赖。` : `Required by ${item.requiredByPackageIds.join(", ")}; resolve dependents before uninstalling or disabling it.`}</p> : null}
         </section>
         <section className="opl-dsh-owner-section"><h4>{isZh ? "软件来源" : "Software source"}</h4><dl><div><dt>{isZh ? "维护者" : "Publisher"}</dt><dd>{item.publisher}</dd></div><div><dt>{isZh ? "软件源" : "Source"}</dt><dd>{item.catalogSource?.marketplaceId ?? (item.catalogOrigin === "opl" ? "OPL" : "—")}{item.catalogSource?.delivery === "host_bundled" ? (isZh ? " · Codex 随附" : " · Bundled with Codex") : ""}</dd></div><div><dt>{isZh ? "安装器" : "Managed by"}</dt><dd>{catalogManagerLabel(item.catalogSource?.manager, locale)}</dd></div></dl>{installAuthorizationRequired ? null : buttons(item, true)}</section>
@@ -349,24 +494,34 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         {settings.developerDetails ? <section className="opl-dsh-owner-section"><h4>{isZh ? "技术详情" : "Technical details"}</h4><p>{agentAvailabilityDetail(item, locale)}</p><dl>{item.details.map(detail => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl></section> : null}
       </>,
     };
+    return {
+      item: ownerItem,
+      state,
+      updatedMs: parseSoftwareTimestampMs(timestamp)
+    };
   };
+
   // A plugin's exported skills belong to its package. Only independent Skill files are listed here.
   const looseSkills = scope === "external" && kind === "all" ? (props.capabilityCatalog?.skills ?? []).filter(skill => !isPluginSkill(skill)) : [];
-  const skillItem = (skill: CodexSkillCapability): PluginManagerOwnerItem => ({
-    id: `codex-skill:${skill.path || skill.name}`, title: skill.name, icon: <SoftwareArtwork identity={skill.path || skill.name} label={skill.name} kind="skill" />,
-    description: <span className="opl-catalog-row-description">{skill.description}</span>,
-    tags: <Tag tone="quiet">Skill</Tag>,
-    status: <CatalogState state="installed" locale={locale} />,
-    actions: <span className="opl-catalog-row-actions" />,
-    detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "Codex Skill" : "Codex Skill"}</h4><p>{isZh ? "独立技能由 Codex 读取，不使用 OPL 软件发布版本。" : "Codex reads this independent skill. It does not use OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>Codex</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开 Codex 能力设置" : "Open Codex capability settings"}</Button> : null}</section>
+  const skillSortableEntry = (skill: CodexSkillCapability): SortableOwnerEntry => ({
+    state: "installed",
+    updatedMs: 0,
+    item: {
+      id: `codex-skill:${skill.path || skill.name}`, title: skill.name, icon: <SoftwareArtwork identity={skill.path || skill.name} label={skill.name} kind="skill" />,
+      description: <span className="opl-catalog-row-description">{skill.description}</span>,
+      tags: <Tag tone="quiet">Skill</Tag>,
+      status: <CatalogState state="installed" locale={locale} />,
+      actions: <span className="opl-catalog-row-actions" />,
+      detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "Codex Skill" : "Codex Skill"}</h4><p>{isZh ? "独立技能由 Codex 读取，不使用 OPL 软件发布版本。" : "Codex reads this independent skill. It does not use OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>Codex</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开 Codex 能力设置" : "Open Codex capability settings"}</Button> : null}</section>
+    }
   });
-  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${skill.description}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillItem);
-  const runtimeItems: PluginManagerOwnerItem[] = [];
-  const systemTools: PluginManagerOwnerItem[] = [];
+  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${skill.description}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillSortableEntry);
+  const runtimeItems: SortableOwnerEntry[] = [];
+  const systemTools: SortableOwnerEntry[] = [];
   if (scope === "components" && kind === "all") {
     for (const component of props.managedUpdate?.components ?? []) {
       for (const dependency of component.runtimeDependencies ?? []) {
-        const systemTool = dependency.dependencyKind === "external_cli";
+        const systemTool = dependency.dependencyKind === "external_cli" || dependency.dependencyKind === "host_cli";
         if (systemTool && dependency.installed !== true) continue;
         const name = managedDependencyLabel(dependency.dependencyId, locale);
         if (query.trim() && !`${name} ${dependency.dependencyId} ${component.label}`.toLowerCase().includes(query.trim().toLowerCase())) continue;
@@ -395,11 +550,28 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           </dl>{dependency.note ? <p>{dependency.note}</p> : null}<p>{summary}</p>
           </section>
         };
-        (systemTool ? systemTools : runtimeItems).push(row);
+        (systemTool ? systemTools : runtimeItems).push({ item: row, state, updatedMs: 0 });
       }
     }
   }
-  const sortItems = (items: PluginManagerOwnerItem[]) => items.sort((a, b) => a.title.localeCompare(b.title, isZh ? "zh-CN" : "en"));
+
+  const sortEntries = (entries: SortableOwnerEntry[]): PluginManagerOwnerItem[] => {
+    const collatorLocale = isZh ? "zh-CN" : "en";
+    return [...entries]
+      .sort((a, b) => {
+        if (sortMode === "recommended") {
+          const rankDiff = softwareStateSortRank(a.state) - softwareStateSortRank(b.state);
+          if (rankDiff !== 0) return rankDiff;
+          if (b.updatedMs !== a.updatedMs) return b.updatedMs - a.updatedMs;
+        } else if (sortMode === "updated") {
+          if (b.updatedMs !== a.updatedMs) return b.updatedMs - a.updatedMs;
+          const rankDiff = softwareStateSortRank(a.state) - softwareStateSortRank(b.state);
+          if (rankDiff !== 0) return rankDiff;
+        }
+        return a.item.title.localeCompare(b.item.title, collatorLocale);
+      })
+      .map(entry => entry.item);
+  };
 
   const dshEntryState = (entry: DshPluginCatalogEntry): SoftwareCatalogState => {
     if (entry.startupFailed || entry.pendingRestart || entry.pendingOperation) return "attention";
@@ -407,7 +579,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     return entry.installed ? "installed" : "not_installed";
   };
 
-  const dshPluginItem = (entry: DshPluginCatalogEntry): PluginManagerOwnerItem => {
+  const dshPluginSortableEntry = (entry: DshPluginCatalogEntry): SortableOwnerEntry => {
     const state = dshEntryState(entry);
     const title = entry.labelI18n[locale] ?? entry.pluginId;
     const description = entry.descriptionI18n[locale] ?? "";
@@ -425,6 +597,9 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         : entry.installed && !entry.enabled && !entry.updateAvailable
           ? (isZh ? "已停用" : "Disabled")
           : undefined;
+    const downloadSizeLabel = formatSoftwareBytes(entry.approximateDownloadBytes);
+    const unpackedSizeLabel = formatSoftwareBytes(entry.approximateUnpackedBytes);
+    const formattedDate = formatSoftwareTimestamp(entry.updatedAt, locale);
 
     const rowAction = entry.tier === "core_runtime"
       ? (entry.updateAvailable && props.onTabChange
@@ -443,12 +618,12 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
                 : <Button size="sm" variant="ghost" disabled={entryBusy} onClick={() => navigation.actions.setView({ kind: "item", id: entry.pluginId })}>{isZh ? "查看详情" : "Details"}</Button>;
 
     const restartNoteForMutate = Boolean(entry.requiresRestartOnMutate ?? (entry.active && entry.tier === "external_plugin"));
-    return {
+    const ownerItem: PluginManagerOwnerItem = {
       id: entry.pluginId,
       title,
       icon: <SoftwareArtwork identity={entry.pluginId} label={title} kind={category} />,
       description: <span className="opl-catalog-row-description">{description}</span>,
-      tags: <CatalogRowFacts type={typeLabel} installedVersion={entry.version ?? undefined} availableVersion={entry.pendingVersion ?? entry.availableVersion ?? (entry.installed ? entry.version ?? undefined : undefined)} state={state} locale={locale} />,
+      tags: <CatalogRowFacts type={typeLabel} installedVersion={entry.version ?? undefined} availableVersion={entry.pendingVersion ?? entry.availableVersion ?? (entry.installed ? entry.version ?? undefined : undefined)} downloadBytes={entry.approximateDownloadBytes} unpackedBytes={entry.approximateUnpackedBytes} updatedAt={entry.updatedAt} state={state} locale={locale} />,
       status: <CatalogState state={state} locale={locale} label={statusLabel} />,
       actions: <span className="opl-catalog-row-actions">{rowAction}</span>,
       detailActions: entry.installed && canToggle
@@ -467,6 +642,9 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
             <div><dt>{isZh ? "当前版本" : "Current version"}</dt><dd>{entry.version ?? "—"}</dd></div>
             {entry.activeVersion ? <div><dt>{isZh ? "运行版本" : "Running version"}</dt><dd>{entry.activeVersion}</dd></div> : null}
             <div><dt>{isZh ? "可用版本" : "Available version"}</dt><dd>{entry.availableVersion ?? (entry.installed ? (entry.version ?? "—") : "—")}</dd></div>
+            {downloadSizeLabel ? <div><dt>{isZh ? "下载体积" : "Download size"}</dt><dd>{downloadSizeLabel}</dd></div> : null}
+            {unpackedSizeLabel ? <div><dt>{isZh ? "展开占用" : "Unpacked size"}</dt><dd>{unpackedSizeLabel}</dd></div> : null}
+            {formattedDate ? <div><dt>{isZh ? "更新时间" : "Updated"}</dt><dd>{formattedDate}</dd></div> : null}
           </dl>
           {pendingRestart ? <div className="opl-software-continuation">
             <p role="status">{entry.pendingOperation === "update"
@@ -490,6 +668,11 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         </section>
       </>
     };
+    return {
+      item: ownerItem,
+      state,
+      updatedMs: parseSoftwareTimestampMs(entry.updatedAt)
+    };
   };
 
   const dshCatalogEntries = kind === "all" ? (dshCatalog?.entries ?? []) : [];
@@ -505,25 +688,33 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     .filter(entry => typeFilter === "all" || dshIntentCategory(entry.intentCategory) === typeFilter)
     .filter(dshMatches);
   const visibleCoreRuntimeDsh = scope === "components"
-    ? dshCatalogEntries.filter(entry => (entry.tier === "core_runtime" || dshIntentCategory(entry.intentCategory) === "dependency") && dshMatches(entry)).map(dshPluginItem)
+    ? dshCatalogEntries.filter(entry => (entry.tier === "core_runtime" || dshIntentCategory(entry.intentCategory) === "dependency") && dshMatches(entry)).map(dshPluginSortableEntry)
     : [];
-  const softwareItems: Array<{ category: SoftwareProductType; item: PluginManagerOwnerItem }> = [
-    ...(scope === "components" ? [] : visible.map(entry => ({ category: packageIntentCategory(entry), item: packageItem(entry) }))),
-    ...visibleOptionalAndExternalDsh.map(entry => ({ category: dshIntentCategory(entry.intentCategory), item: dshPluginItem(entry) }))
+  const softwareItems: Array<{ category: SoftwareProductType; entry: SortableOwnerEntry }> = [
+    ...(scope === "components" ? [] : visible.map(pkg => ({ category: packageIntentCategory(pkg), entry: packageSortableEntry(pkg) }))),
+    ...visibleOptionalAndExternalDsh.map(plugin => ({ category: dshIntentCategory(plugin.intentCategory), entry: dshPluginSortableEntry(plugin) }))
   ];
+  const makeGroup = (id: string, baseLabel: string, entries: SortableOwnerEntry[]) => {
+    const items = sortEntries(entries);
+    return {
+      id,
+      label: items.length > 0 ? `${baseLabel} · ${items.length}` : baseLabel,
+      items
+    };
+  };
   const groups = scope === "components"
     ? [
-        { id: "runtime-components", label: isZh ? "软件运行组件" : "Software runtime dependencies", items: sortItems([...visible.map(packageItem), ...runtimeItems]) },
-        { id: "dsh-core-runtime", label: isZh ? "OPL 内置运行组件" : "OPL built-in runtime", items: sortItems(visibleCoreRuntimeDsh) },
-        { id: "system-tools", label: isZh ? "本机已检测的外部工具" : "Detected local tools", items: sortItems(systemTools) }
+        makeGroup("runtime-components", isZh ? "软件运行组件" : "Software runtime dependencies", [...visible.map(packageSortableEntry), ...runtimeItems]),
+        makeGroup("dsh-core-runtime", isZh ? "OPL 内置运行组件" : "OPL built-in runtime", visibleCoreRuntimeDsh),
+        makeGroup("system-tools", isZh ? "本机已检测的外部工具" : "Detected local tools", systemTools)
       ]
     : [
-        ...visibleSoftwareTypes.map(category => ({
-          id: category,
-          label: intentCategoryLabel(category, locale),
-          items: sortItems(softwareItems.filter(entry => entry.category === category).map(entry => entry.item))
-        })),
-        { id: "independent-skills", label: isZh ? "独立技能" : "Independent skills", items: sortItems(skillItems) }
+        ...visibleSoftwareTypes.map(category => makeGroup(
+          category,
+          intentCategoryLabel(category, locale),
+          softwareItems.filter(candidate => candidate.category === category).map(candidate => candidate.entry)
+        )),
+        makeGroup("independent-skills", isZh ? "独立技能" : "Independent skills", skillItems)
       ];
   const visibleGroups = groups.filter(group => group.items.length > 0);
   const dict = isZh ? zh : en;
@@ -535,10 +726,22 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     : scope === "external" ? (isZh ? "第三方扩展与软件沿用同一目录、权限预检与更新流程。" : "Third-party extensions and software share the same catalog, permissions review, and update flow.")
       : (isZh ? "底层运行组件随 OPL 基座或原安装器自动维护，无需手动单独安装。" : "Runtime dependencies are maintained with OPL Base or their original installers; no manual setup required.");
   const filters = <search className="opl-catalog-controls" aria-label={isZh ? "软件目录筛选" : "Filter software catalog"}>
+    {dshError && !openPluginModalOpen ? <div className="opl-catalog-error-banner" data-testid="opl-dsh-catalog-error" role="alert">
+      <span>{dshError}</span>
+      <div className="opl-catalog-row-actions">
+        <Button size="sm" variant="outline" disabled={dshBusyId !== null} onClick={() => { setDshError(""); setLocalDshReloadNonce(n => n + 1); props.onRefresh?.(); }}>{isZh ? "重新检查" : "Retry"}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setDshError("")}>{isZh ? "关闭" : "Dismiss"}</Button>
+      </div>
+    </div> : null}
     <div className="opl-catalog-scope"><div className="opl-catalog-scope-options" role="group" aria-label={isZh ? "软件来源" : "Software origin"}>{[{ value: "all", label: isZh ? "全部软件" : "All software" }, { value: "opl", label: isZh ? "OPL 软件" : "OPL software" }, { value: "external", label: isZh ? "其他来源" : "Other sources" }, { value: "components", label: isZh ? "运行组件" : "Runtime components" }].map(option => <Button key={option.value} id={`opl-catalog-scope-${option.value}`} size="sm" variant="outline" aria-pressed={scope === option.value} onClick={() => changeScope(option.value)}>{option.label}</Button>)}</div>{scopeNote ? <p>{scopeNote}</p> : null}</div>
-    <div className="opl-dsh-owner-filters"><Input type="search" aria-label={isZh ? "搜索软件、名称或来源" : "Search software, name or source"} value={query} placeholder={isZh ? "搜索软件或插件" : "Search software or plugins"} onChange={event => setQuery(event.target.value)} />
+    <div className="opl-dsh-owner-filters"><Input type="search" aria-label={isZh ? "搜索软件、名称或来源" : "Search software, name or source"} value={query} placeholder={isZh ? "搜索软件、插件或关键词…" : "Search software, plugins, or keywords…"} onChange={event => setQuery(event.target.value)} />
       {scope !== "components" ? <select aria-label={isZh ? "按类型筛选" : "Filter by type"} value={typeFilter} onChange={event => setTypeFilter(event.currentTarget.value)}><option value="all">{isZh ? "全部类型" : "All types"}</option>{visibleSoftwareTypes.map(category => <option key={category} value={category}>{intentCategoryLabel(category, locale)}</option>)}{scope === "external" ? <option value="skill">{isZh ? "独立技能" : "Independent Skills"}</option> : null}</select> : null}
       <select aria-label={isZh ? "按状态筛选" : "Filter by status"} value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value)}><option value="all">{isZh ? "全部状态" : "All statuses"}</option>{(["installed", "update_available", "not_installed", "attention", "unknown"] as const).map(state => <option key={state} value={state}>{catalogStateLabel(state, locale)}</option>)}</select>
+      <select aria-label={isZh ? "排序方式" : "Sort order"} data-testid="opl-catalog-sort" value={sortMode} onChange={event => setSortMode(event.currentTarget.value as SoftwareCatalogSortMode)}>
+        <option value="recommended">{isZh ? "智能排序" : "Recommended"}</option>
+        <option value="updated">{isZh ? "最近更新" : "Recently updated"}</option>
+        <option value="name">{isZh ? "名称 A–Z" : "Name A–Z"}</option>
+      </select>
     </div>
     {scope === "external" ? <div className="opl-catalog-external-status"><span>{props.capabilityStatus === "loading" ? (isZh ? "正在读取独立技能…" : "Reading independent Skills…") : props.capabilityStatus === "error" ? (props.capabilityError || (isZh ? "读取失败，请重试。" : "Could not load external extensions. Try again.")) : props.capabilityStatus === "ready" ? (isZh ? `已读取 ${softwareItems.length} 项第三方扩展与软件 · ${looseSkills.length} 项独立技能` : `${softwareItems.length} third-party items · ${looseSkills.length} independent Skills`) : (isZh ? "按需安装或检查第三方扩展。" : "Install or inspect third-party extensions on demand.")}</span>{props.onRefreshCapabilities ? <Button size="sm" variant="outline" disabled={props.capabilityStatus === "loading"} onClick={props.onRefreshCapabilities}>{isZh ? "刷新列表" : "Refresh"}</Button> : null}{openNpmPluginSupported ? <Button size="sm" variant="outline" data-testid="opl-open-dsh-install-trigger" disabled={busy || dshBusyId !== null} onClick={() => { setDshError(""); setOpenPluginModalOpen(true); }}>{isZh ? "按包名安装扩展…" : "Install extension by name…"}</Button> : null}<Button size="sm" variant="outline" disabled={busy} onClick={() => setInstallOpen(true)}>{isZh ? "从清单导入" : "Import manifest"}</Button></div> : null}
   </search>;
@@ -575,6 +778,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           <div><dt>{isZh ? "包名" : "Package"}</dt><dd><code>{dshPendingConfirm.entry.packageName}</code></dd></div>
           <div><dt>{isZh ? "来源" : "Source"}</dt><dd>{dshPendingConfirm.entry.sourceLabel ?? (dshPendingConfirm.entry.origin === "opl" ? "OPL" : "npm")}</dd></div>
           {dshPendingConfirm.entry.availableVersion ? <div><dt>{isZh ? "目标版本" : "Target version"}</dt><dd>{dshPendingConfirm.entry.availableVersion}</dd></div> : null}
+          {formatSoftwareBytes(dshPendingConfirm.entry.approximateDownloadBytes) ? <div><dt>{isZh ? "预计下载" : "Download size"}</dt><dd>{formatSoftwareBytes(dshPendingConfirm.entry.approximateDownloadBytes)}</dd></div> : null}
         </dl>
         {dshPendingConfirm.entry.permissionsI18n[locale].length ? <><h4>{isZh ? "所需权限与运行说明" : "Permissions & runtime notes"}</h4><ul>{dshPendingConfirm.entry.permissionsI18n[locale].map(line => <li key={line}>{line}</li>)}</ul></> : null}
       </div>
