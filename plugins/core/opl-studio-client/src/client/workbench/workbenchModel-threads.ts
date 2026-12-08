@@ -61,8 +61,9 @@ function threadFromRecord(
       ?? undefined,
     agentRole: firstString(record, ["agentRole", "agent_role"]) ?? undefined,
     agentNickname: firstString(record, ["agentNickname", "agent_nickname"]) ?? undefined,
-    title: firstString(record, ["title", "name", "displayName", "display_name", "summary", "preview", "subject"])
-      ?? `Thread ${id.slice(0, 8)}`,
+    title: sanitizeDisplayUserText(
+      firstString(record, ["title", "name", "displayName", "display_name", "summary", "preview", "subject"]) ?? ""
+    ) || `Thread ${id.slice(0, 8)}`,
     projectId,
     canonicalProjectId: firstString(record, ["canonicalProjectId", "canonical_project_id"])
       ?? firstString(asRecord(record.extra), ["canonicalProjectId", "canonical_project_id"])
@@ -77,7 +78,9 @@ function threadFromRecord(
       ?? firstString(nestedRecord(record, ["activeTurn", "active_turn"]), ["id", "turnId", "turn_id"])
       ?? undefined,
     status: firstString(record, ["status", "state", "phase"]) ?? "unknown",
-    preview: firstString(record, ["preview", "summary", "lastMessage", "last_message", "snippet"]) ?? "",
+    preview: sanitizeDisplayUserText(
+      firstString(record, ["preview", "summary", "lastMessage", "last_message", "snippet"]) ?? ""
+    ),
     updatedAt: timestampString(record.updatedAt ?? record.updated_at ?? record.modifiedAt ?? record.modified_at),
     archived: firstBoolean(record, ["archived", "isArchived", "is_archived"])
   };
@@ -228,6 +231,22 @@ export function deriveThreadDirectory(value: unknown, options?: DeriveThreadDire
     });
 }
 
+const CLIENT_HIDDEN_USER_PREFIX_RE = /<(?:opl_cross_backend_handoff|opl_runtime_capabilities|opl_standard_agent_selection|opl_invoked_skills|opl_local_attachments|opl_developer_instructions)>[\s\S]*?(?:<\/(?:opl_cross_backend_handoff|opl_runtime_capabilities|opl_standard_agent_selection|opl_invoked_skills|opl_local_attachments|opl_developer_instructions)>|$)\s*/gi;
+const CLIENT_TIME_CONTEXT_RE = /(?:^|\n)\[Application time context:[^\]]*\]\s*/g;
+
+export function sanitizeDisplayUserText(text: string): string {
+  if (
+    !text.includes("<opl_")
+    && !text.includes("[Application time context:")
+  ) {
+    return text;
+  }
+  return text
+    .replace(CLIENT_HIDDEN_USER_PREFIX_RE, "\n")
+    .replace(CLIENT_TIME_CONTEXT_RE, "\n")
+    .trim();
+}
+
 function textFromContent(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(textFromContent).filter(Boolean).join("\n");
@@ -286,6 +305,7 @@ function messageFromRecord(record: Record<string, unknown>, index: number): Work
   let text = firstString(record, ["text", "message", "output_text", "aggregatedOutput", "command", "query"])
     ?? textFromContent(record.content ?? record.parts ?? record.items ?? record.result)
     ?? "";
+  if (role === "user") text = sanitizeDisplayUserText(text);
   if (!text.trim() && failed) text = textFromContent(record.error) || failureText || "Execution unsuccessful";
   if (!text.trim()) return null;
   return {

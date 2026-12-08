@@ -37,7 +37,7 @@ function verifyRootfsArchive(file) {
   return expandedBytes;
 }
 
-export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs) {
+export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs, studioVersion = version) {
   const archiveBytes = fs.statSync(archive).size;
   const sha256 = execFileSync("shasum", ["-a", "256", archive], { encoding: "utf8" }).trim().split(/\s+/)[0];
   return {
@@ -45,7 +45,7 @@ export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs) {
     platform: "linux/arm64",
     artifact: { name: path.basename(archive), bytes: archiveBytes, sha256 },
     rootfsBytes,
-    studioVersion: version,
+    studioVersion,
     studioCommit: inputs.sourceRevision,
     appCommit: inputs.appRef,
     frameworkCommit: inputs.frameworkRef,
@@ -57,7 +57,7 @@ export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs) {
   };
 }
 
-function exportRootfs(image, archive, manifest, inputs) {
+function exportRootfs(image, archive, manifest, inputs, studioVersion = version) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-android-rootfs-"));
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
@@ -69,7 +69,7 @@ function exportRootfs(image, archive, manifest, inputs) {
     execFileSync("python3", [path.join(root, "scripts/oci/normalize-android-rootfs.py"), rawArchive, normalizedArchive]);
     execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", normalizedArchive, archive]);
     const rootfsBytes = verifyRootfsArchive(archive);
-    const record = createAndroidRuntimeManifest(archive, rootfsBytes, inputs);
+    const record = createAndroidRuntimeManifest(archive, rootfsBytes, inputs, studioVersion);
     fs.writeFileSync(manifest, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
     console.log(JSON.stringify(record, null, 2));
   } finally {
@@ -80,7 +80,9 @@ function exportRootfs(image, archive, manifest, inputs) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   requireCleanStudioSource();
-  const archive = path.resolve(option("--output", path.join(os.tmpdir(), defaultName)));
+  const studioVersion = option("--version", version);
+  const versionedDefault = `opl-studio-android-${studioVersion}-linux-arm64.tar.gz`;
+  const archive = path.resolve(option("--output", path.join(os.tmpdir(), versionedDefault)));
   const manifest = path.resolve(option("--manifest", `${archive}.json`));
   const image = option("--image", "opl-studio-android-runtime:local");
   if (fs.existsSync(archive) || fs.existsSync(manifest)) {
@@ -88,5 +90,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const inputs = resolveDockerBuildInputs();
   buildLocalDockerImage(image, inputs);
-  exportRootfs(image, archive, manifest, inputs);
+  exportRootfs(image, archive, manifest, inputs, studioVersion);
 }

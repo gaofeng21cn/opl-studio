@@ -44,6 +44,16 @@ export const DEFAULT_GEMINI_MODELS = Object.freeze([
 
 const AGY_SUPPORTED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const AGY_EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"];
+// Modern AGY CLI (>=1.5.x) advertises Gemini 4+ models; legacy 3.x/2.x gateway entries (e.g. gemini-3.7-flash) fail with 404.
+const AGY_SUPPORTED_GATEWAY_GEMINI_RE = /^gemini-(?:[4-9]|\d{2,})(?:[.-]|$)/i;
+
+export function isAgyGatewayModelAdmitted(modelId, env = process.env) {
+  const normalized = String(modelId ?? "").replace(/^models\//i, "").trim();
+  if (!normalized || !/^gemini(?:-|$)/i.test(normalized)) return false;
+  if (/embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(normalized)) return false;
+  if (env?.OPL_AGY_ALLOW_LEGACY_MODELS === "1") return true;
+  return AGY_SUPPORTED_GATEWAY_GEMINI_RE.test(normalized);
+}
 
 export function parseNativeAgyModelsOutput(stdout) {
   if (typeof stdout !== "string" || !stdout.trim()) return [];
@@ -321,8 +331,12 @@ export class AgyStreamTransport extends EventEmitter {
     this.ephemeralSettingsDir = path.join(indexRoot, "agy-run-settings");
   }
 
-  #resolveExecutable() {
+  #resolveExecutable(launch = null) {
     if (this.explicitCommand === "") return null;
+    if (!this.runner && this.env.OPL_AGY_EXECUTION_TIER === "embedded_gemini_l2") {
+      const resolvedLaunch = launch ?? resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+      if (resolvedLaunch.apiKeyPresent) return null;
+    }
     if (typeof this.explicitCommand === "string" && this.explicitCommand.trim()) {
       return resolveAgyExecutable({ ...this.env, OPL_AGY_BIN: this.explicitCommand.trim() }, this.stateDir);
     }
@@ -336,13 +350,14 @@ export class AgyStreamTransport extends EventEmitter {
     if (launch.gatewayWithoutGemini) return false;
     // L1 native `agy` can run with either API key or pre-logged native OAuth;
     // L2 EmbeddedGeminiHarness serves turns whenever API key credentials exist.
-    return Boolean(launch.apiKeyPresent || (launch.nativeAuthPossible && this.#resolveExecutable()));
+    return Boolean(launch.apiKeyPresent || (launch.nativeAuthPossible && this.#resolveExecutable(launch)));
   }
 
   executionTier() {
     if (this.explicitCommand === "") return "disabled";
     if (this.runner) return "custom_runner";
-    return this.#resolveExecutable() ? "agy_cli_l1" : "embedded_gemini_l2";
+    const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+    return this.#resolveExecutable(launch) ? "agy_cli_l1" : "embedded_gemini_l2";
   }
 
   async start() {
@@ -443,10 +458,11 @@ export class AgyStreamTransport extends EventEmitter {
     }
 
     const byId = new Map();
-    const recordModel = (raw) => {
+    const recordModel = (raw, { intersectGateway = false } = {}) => {
       const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
       if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) return;
       if (/embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(rawName)) return;
+      if (intersectGateway && !isAgyGatewayModelAdmitted(rawName, this.env)) return;
       if (byId.has(rawName)) return;
       const supportedEfforts = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
         ? raw.supportedEfforts
@@ -495,7 +511,7 @@ export class AgyStreamTransport extends EventEmitter {
               : Array.isArray(payload?.data)
                 ? payload.data
                 : [];
-            for (const raw of rawModels) recordModel(raw);
+            for (const raw of rawModels) recordModel(raw, { intersectGateway: true });
             if (byId.size > 0) break;
           }
         } catch {
@@ -503,7 +519,7 @@ export class AgyStreamTransport extends EventEmitter {
         }
       }
     } else if (!launch.apiKeyPresent && !this.runner && launch.nativeAuthPossible) {
-      const executable = this.#resolveExecutable();
+      const executable = this.#resolveExecutable(launch);
       if (executable?.path) {
         const nativeModels = await this.#probeNativeAgyModels(executable.path, launch.env);
         for (const raw of nativeModels) recordModel(raw);
@@ -590,8 +606,8 @@ export class AgyStreamTransport extends EventEmitter {
       throw new AppServerTransportError("invalid_request", "Execution preferences must be booleans");
     }
 
-    const executable = this.runner ? { path: "agy-runner", source: "runner" } : this.#resolveExecutable();
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
+    const executable = this.runner ? { path: "agy-runner", source: "runner" } : this.#resolveExecutable(launch);
     const nativeAgyReady = Boolean(executable) && !launch.gatewayWithoutGemini;
     if (!this.runner && !launch.apiKeyPresent && !nativeAgyReady) {
       throw new AppServerTransportError(
@@ -850,115 +866,153 @@ export class AgyStreamTransport extends EventEmitter {
           nativeConversationId = result.nativeConversationId.trim();
         }
       } else if (executablePath) {
-        await new Promise((resolve, reject) => {
-          const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", launchEnv);
-          const launchedAtMs = Date.now();
-          const child = spawn(executablePath, cliArgs, {
-            cwd: workingDirectory,
-            env: launchEnv,
-            stdio: ["pipe", "pipe", "pipe"]
+        const runEmbeddedFallback = async () => {
+          usedTier = "embedded_gemini_l2";
+          turnError = null;
+          accumulatedText = "";
+          explicitResultText = null;
+          const embeddedResult = await runEmbeddedGeminiTurn({
+            launchEnv,
+            workingDirectory,
+            agyHomeDir,
+            priorTurns,
+            contextualPrompt,
+            model: resolvedModel,
+            effort: resolvedEffort,
+            permissions,
+            topology,
+            emitDelta: handleDelta,
+            registerAbort: (fn) => { activeState.abort = fn; },
+            fetchImpl: this.fetchImpl
           });
-          const turnLease = managedSlot && child.pid
-            ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
-            : null;
-          activeState.abort = () => {
-            if (child.exitCode === null) child.kill("SIGTERM");
-          };
-          let stderrTail = "";
-          let buffered = "";
-          child.stderr.setEncoding("utf8");
-          child.stderr.on("data", (chunk) => {
-            stderrTail = `${stderrTail}${chunk}`.slice(-8_000);
-          });
-          child.stdout.setEncoding("utf8");
-          const consumeLine = (line) => {
-            const trimmed = line.trim();
-            if (!trimmed) return;
-            try {
-              const frame = JSON.parse(trimmed);
-              const convId = extractNativeConversationId(frame);
-              if (convId) nativeConversationId = convId;
-              const delta = extractStreamDelta(frame);
-              if (delta) handleDelta(delta);
-              const finalText = extractResultText(frame);
-              if (finalText !== null) explicitResultText = finalText;
-              if (frame.type === "error" || frame.is_error === true) {
-                turnError = frame.error?.message ?? frame.message ?? frame.result ?? "AGY execution reported an error";
-              } else if (
-                frame.event === "result"
-                && frame.result
-                && typeof frame.result === "object"
-                && (frame.result.status === "ERROR" || frame.result.status === "FAILED" || frame.result.is_error === true)
-              ) {
-                turnError = frame.result.error?.message ?? frame.result.error ?? frame.result.response ?? "AGY execution reported an error";
+          if (activeState.interrupted || embeddedResult?.interrupted) {
+            turnStatus = "interrupted";
+          } else if (typeof embeddedResult?.finalMessage === "string") {
+            explicitResultText = embeddedResult.finalMessage;
+          }
+        };
+        try {
+          await new Promise((resolve, reject) => {
+            const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", launchEnv);
+            const launchedAtMs = Date.now();
+            const child = spawn(executablePath, cliArgs, {
+              cwd: workingDirectory,
+              env: launchEnv,
+              stdio: ["pipe", "pipe", "pipe"]
+            });
+            const turnLease = managedSlot && child.pid
+              ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
+              : null;
+            activeState.abort = () => {
+              if (child.exitCode === null) child.kill("SIGTERM");
+            };
+            let stderrTail = "";
+            let buffered = "";
+            child.stderr.setEncoding("utf8");
+            child.stderr.on("data", (chunk) => {
+              stderrTail = `${stderrTail}${chunk}`.slice(-8_000);
+            });
+            child.stdout.setEncoding("utf8");
+            const consumeLine = (line) => {
+              const trimmed = line.trim();
+              if (!trimmed) return;
+              try {
+                const frame = JSON.parse(trimmed);
+                const convId = extractNativeConversationId(frame);
+                if (convId) nativeConversationId = convId;
+                const delta = extractStreamDelta(frame);
+                if (delta) handleDelta(delta);
+                const finalText = extractResultText(frame);
+                if (finalText !== null) explicitResultText = finalText;
+                if (frame.type === "error" || frame.is_error === true) {
+                  turnError = frame.error?.message ?? frame.message ?? frame.result ?? "AGY execution reported an error";
+                } else if (
+                  frame.event === "result"
+                  && frame.result
+                  && typeof frame.result === "object"
+                  && (frame.result.status === "ERROR" || frame.result.status === "FAILED" || frame.result.is_error === true)
+                ) {
+                  turnError = frame.result.error?.message ?? frame.result.error ?? frame.result.response ?? "AGY execution reported an error";
+                }
+              } catch {
+                handleDelta(`${line}\n`);
               }
-            } catch {
-              handleDelta(`${line}\n`);
-            }
-          };
-          child.stdout.on("data", (chunk) => {
-            buffered += chunk;
-            let nl;
-            while ((nl = buffered.indexOf("\n")) !== -1) {
-              const line = buffered.slice(0, nl);
-              buffered = buffered.slice(nl + 1);
-              consumeLine(line);
-            }
-          });
-          child.stdout.on("end", () => {
-            if (buffered) consumeLine(buffered);
-            buffered = "";
-          });
-          child.once("error", (err) => {
-            turnLease?.releaseSync();
-            void (async () => {
-              if (managedSlot && !activeState.interrupted) {
-                await recordManagedEngineLaunchFailure({
-                  ...managedSlot,
-                  elapsedMs: Date.now() - launchedAtMs
-                }).catch(() => {});
+            };
+            child.stdout.on("data", (chunk) => {
+              buffered += chunk;
+              let nl;
+              while ((nl = buffered.indexOf("\n")) !== -1) {
+                const line = buffered.slice(0, nl);
+                buffered = buffered.slice(nl + 1);
+                consumeLine(line);
               }
-              reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
-            })();
-          });
-          child.once("exit", (code, signal) => {
-            turnLease?.releaseSync();
-            if (activeState.interrupted || signal === "SIGTERM" || signal === "SIGINT") {
-              turnStatus = "interrupted";
-              resolve();
-              return;
-            }
-            if (code !== 0 && !accumulatedText && explicitResultText === null) {
+            });
+            child.stdout.on("end", () => {
+              if (buffered) consumeLine(buffered);
+              buffered = "";
+            });
+            child.once("error", (err) => {
+              turnLease?.releaseSync();
               void (async () => {
-                if (managedSlot) {
+                if (managedSlot && !activeState.interrupted) {
                   await recordManagedEngineLaunchFailure({
                     ...managedSlot,
                     elapsedMs: Date.now() - launchedAtMs
                   }).catch(() => {});
                 }
-                reject(new AppServerTransportError(
-                  "agy_execution_failed",
-                  `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
-                ));
+                reject(new AppServerTransportError("agy_execution_failed", `Failed to launch agy: ${err.message}`));
               })();
-              return;
-            }
-            if (managedSlot && code === 0) {
-              void markManagedEngineHealthy(managedSlot).catch(() => {});
-            }
-            resolve();
-          });
+            });
+            child.once("exit", (code, signal) => {
+              turnLease?.releaseSync();
+              if (activeState.interrupted || signal === "SIGTERM" || signal === "SIGINT") {
+                turnStatus = "interrupted";
+                resolve();
+                return;
+              }
+              if (code !== 0 && !accumulatedText && explicitResultText === null) {
+                void (async () => {
+                  if (managedSlot) {
+                    await recordManagedEngineLaunchFailure({
+                      ...managedSlot,
+                      elapsedMs: Date.now() - launchedAtMs
+                    }).catch(() => {});
+                  }
+                  reject(new AppServerTransportError(
+                    "agy_execution_failed",
+                    `agy exited with code ${code ?? signal ?? "unknown"}: ${stderrTail.trim() || "unknown error"}`
+                  ));
+                })();
+                return;
+              }
+              if (managedSlot && code === 0) {
+                void markManagedEngineHealthy(managedSlot).catch(() => {});
+              }
+              resolve();
+            });
 
-          const inputPayload = JSON.stringify({
-            event: "user",
-            message: {
-              role: "user",
-              content: contextualPrompt
-            }
+            const inputPayload = JSON.stringify({
+              event: "user",
+              message: {
+                role: "user",
+                content: contextualPrompt
+              }
+            });
+            child.stdin.write(`${inputPayload}\n`);
+            child.stdin.end();
           });
-          child.stdin.write(`${inputPayload}\n`);
-          child.stdin.end();
-        });
+          if (!activeState.interrupted && launchEnv?.GEMINI_API_KEY?.trim() && !accumulatedText && !explicitResultText) {
+            console.warn("[opl-agy-native] agy L1 returned empty output under API-key mode; falling back to embedded_gemini_l2");
+            await runEmbeddedFallback();
+          }
+        } catch (cliErr) {
+          if (!activeState.interrupted && launchEnv?.GEMINI_API_KEY?.trim() && !accumulatedText) {
+            console.warn(`[opl-agy-native] agy L1 failed (${cliErr?.message ?? cliErr}); falling back to embedded_gemini_l2`);
+            await runEmbeddedFallback();
+          } else {
+            throw cliErr;
+          }
+        }
       } else {
         usedTier = "embedded_gemini_l2";
         const embeddedResult = await runEmbeddedGeminiTurn({

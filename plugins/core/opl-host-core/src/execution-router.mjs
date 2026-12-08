@@ -28,13 +28,25 @@ function writeJsonAtomic(filePath, value) {
   }
 }
 
-const CROSS_BACKEND_HANDOFF_PREFIX_RE = /^<opl_cross_backend_handoff>[\s\S]*?<\/opl_cross_backend_handoff>\s*/;
+const CROSS_BACKEND_HANDOFF_ENVELOPE_RE = /<opl_cross_backend_handoff>[\s\S]*?(?:<\/opl_cross_backend_handoff>|$)\s*/gi;
+const RUNTIME_CAPABILITIES_ENVELOPE_RE = /<opl_runtime_capabilities>[\s\S]*?(?:<\/opl_runtime_capabilities>|$)\s*/gi;
+const APP_TIME_CONTEXT_PREFIX_RE = /(?:^|\n)\[Application time context:[^\]]*\]\s*/g;
 
 export function stripCrossBackendHandoffEnvelope(text) {
-  if (typeof text !== "string" || !text.startsWith("<opl_cross_backend_handoff>")) {
+  if (typeof text !== "string") return text;
+  if (
+    !text.includes("<opl_cross_backend_handoff>")
+    && !text.includes("<opl_runtime_capabilities>")
+    && !text.includes("[Application time context:")
+  ) {
     return text;
   }
-  return text.replace(CROSS_BACKEND_HANDOFF_PREFIX_RE, "");
+  const stripped = text
+    .replace(CROSS_BACKEND_HANDOFF_ENVELOPE_RE, "\n")
+    .replace(RUNTIME_CAPABILITIES_ENVELOPE_RE, "\n")
+    .replace(APP_TIME_CONTEXT_PREFIX_RE, "\n")
+    .replace(/^\s+/, "");
+  return stripped;
 }
 
 function sanitizeUserMessageItem(item) {
