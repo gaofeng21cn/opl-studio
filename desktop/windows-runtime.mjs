@@ -116,6 +116,7 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
   });
 
   const sha256Hex = filePath => `sha256:${crypto.createHash("sha256").update(readFile(filePath)).digest("hex")}`;
+  const normalizeCodexVersion = value => String(value ?? "").trim().replace(/-linux-[a-z0-9_]+$/i, "");
 
   const maybeSyncBundledGuestRuntime = async (currentReceipt, currentFresh) => {
     if (!resourcesPath || closing) return { receipt: currentReceipt, fresh: currentFresh };
@@ -131,11 +132,12 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
     let bundledInspectDigest = null;
     try { bundledInspectDigest = sha256Hex(inspectPath); } catch {}
     const bundledNode = String(manifest?.bootstrap?.node?.version ?? "").replace(/^v/, "");
-    const bundledCodex = String(manifest?.bootstrap?.codex?.version ?? "");
+    const bundledCodex = normalizeCodexVersion(manifest?.bootstrap?.codex?.version);
+    const installedCodex = normalizeCodexVersion(currentFresh.codex_version);
     const needsUpgrade = currentFresh.opld_available === false
       || (bundledInspectDigest && currentFresh.bootstrap_digest !== bundledInspectDigest)
       || (bundledNode && currentFresh.node_version && currentFresh.node_version !== bundledNode)
-      || (bundledCodex && currentFresh.codex_version && currentFresh.codex_version !== bundledCodex);
+      || (bundledCodex && installedCodex && installedCodex !== bundledCodex);
     if (!needsUpgrade) return { receipt: currentReceipt, fresh: currentFresh };
     onProgress?.({ stage: "updating_guest_runtime" });
     const projected = await collected(["--distribution", DISTRIBUTION, "--user", "root", "--exec", "/usr/bin/wslpath", "-a", "-u", hostPayloadDir]);

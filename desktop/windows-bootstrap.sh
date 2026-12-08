@@ -13,6 +13,14 @@ payload=${1:?Missing packaged Linux payload}
 legacy_identity=0
 if [[ -f /etc/opl/identity.json ]] || [[ -f /etc/opl-studio/identity.json ]]; then legacy_identity=1; fi
 
+export DEBIAN_FRONTEND=noninteractive
+if ! "$payload/runtime/node/bin/node" -v >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  stage system_dependencies
+  apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+  apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libatomic1
+  stage payload_validation
+fi
+
 # The host already verifies the full payload inventory. Recheck the exact
 # bootstrap paths before privileged guest installation, without eval or shell text.
 mapfile -t binding < <("$payload/runtime/node/bin/node" --input-type=module - "$payload" <<'NODE'
@@ -35,11 +43,10 @@ NODE
 [[ ${#binding[@]} == 3 ]] || { printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
 framework_ref=${binding[0]}
 
-export DEBIAN_FRONTEND=noninteractive
 stage system_dependencies
 if [[ "$legacy_identity" != 1 ]] || ! command -v gh >/dev/null || ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
   apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
-  apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl git ffmpeg python3 build-essential unzip
+  apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl git ffmpeg python3 build-essential unzip libatomic1
 fi
 # Ubuntu's older GitHub CLI requires login even to install a public extension.
 # Keep gh owned by apt and consume GitHub's signed native package source.
@@ -77,7 +84,8 @@ ln -sfn /opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/
 install -d -o opl -g opl -m 0700 /home/opl/.codex /home/opl/code
 # Persist the first-install intent before Framework creates owner state. Existing
 # upgrades retain their receipt and never enter this path.
-install -d -m 0700 -o opl -g opl /home/opl/.local/state /home/opl/.local/state/opl
+install -d -m 0700 -o opl -g opl /home/opl/.local /home/opl/.local/state /home/opl/.local/state/opl
+chown opl:opl /home/opl/.local /home/opl/.local/state /home/opl/.local/state/opl
 stage profile_admission
 runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_STATE_DIR=/home/opl/.local/state/opl \
   /usr/local/bin/node --input-type=module - "$payload" <<'NODE'

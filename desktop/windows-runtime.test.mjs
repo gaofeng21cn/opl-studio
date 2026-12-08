@@ -150,3 +150,107 @@ test("Windows runtime syncs guest bootstrap automatically when bundled inspect d
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("maybeSyncBundledGuestRuntime normalizes -linux-x64 suffix on codex_version", async () => {
+  const { EventEmitter } = await import("node:events");
+  const os = await import("node:os");
+  const hexA = `sha256:${"a".repeat(64)}`;
+  const hexB = `sha256:${"b".repeat(64)}`;
+  const hexC = `sha256:${"c".repeat(64)}`;
+  const ref40 = "d".repeat(40);
+  const setupFixture = (installedCodexVersion) => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "opl-win-rt-codex-"));
+    const userData = path.join(base, "userData");
+    const resources = path.join(base, "resources");
+    const hostPayload = path.join(resources, "opl-wsl-host");
+    fs.mkdirSync(path.join(userData, "installer", "receipts"), { recursive: true });
+    fs.mkdirSync(path.join(hostPayload, "desktop"), { recursive: true });
+    const inspectBytes = "// fixture inspect\n";
+    fs.writeFileSync(path.join(hostPayload, "desktop", "windows-guest-inspect.mjs"), inspectBytes);
+    const inspectDigest = `sha256:${crypto.createHash("sha256").update(inspectBytes).digest("hex")}`;
+    fs.writeFileSync(path.join(hostPayload, "manifest.json"), JSON.stringify({
+      bootstrap: { node: { version: "26.14.0" }, codex: { version: "0.174.0" } }
+    }));
+    const identity = {
+      schema: "opl_studio_linux_runtime_inspection.v1",
+      protocol_version: 1,
+      logical_distribution: "OPL-Linux",
+      physical_distribution: "OPL-Linux",
+      distribution_generation: 1,
+      guest_install_id: "11111111-1111-4111-8111-111111111111",
+      architecture: "x86_64",
+      guest_user: "opl",
+      wsl2: true,
+      codex_home: "/home/opl/.codex",
+      workspace_root: "/home/opl/code",
+      native_windows_executor_fallback_allowed: false,
+      active_operation_count: 0,
+      codex_path: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex",
+      codex_realpath: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex",
+      codex_command_path: "/usr/local/bin/codex",
+      codex_digest: hexA,
+      codex_command_digest: hexA,
+      framework_path: "/home/opl/.opl/one-person-lab/bin/opl",
+      framework_digest: hexB,
+      framework_ref: ref40,
+      carrier_activation_digest: hexC,
+      node_version: "26.14.0",
+      codex_version: installedCodexVersion,
+      opld_available: true,
+      bootstrap_digest: inspectDigest
+    };
+    const receiptPath = path.join(userData, "installer", "receipts", "windows-wsl2-ready.json");
+    const receiptBytes = `${JSON.stringify({
+      schema: "opl_windows_wsl2_provisioning_receipt.v1",
+      status: "ready",
+      observed_at: "2026-12-09T00:00:00.000Z",
+      distribution: "OPL-Linux",
+      identity
+    })}\n`;
+    fs.writeFileSync(receiptPath, receiptBytes);
+    fs.writeFileSync(`${receiptPath}.sha256`, `${crypto.createHash("sha256").update(receiptBytes).digest("hex")}  windows-wsl2-ready.json\n`);
+    const calls = [];
+    let currentCodex = installedCodexVersion;
+    const spawnImpl = (_cmd, args) => {
+      calls.push(args);
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => {};
+      queueMicrotask(() => {
+        if (args.some(a => String(a).endsWith("wslpath"))) {
+          child.stdout.emit("data", Buffer.from("/mnt/c/App/resources/opl-wsl-host\n"));
+        } else if (args.some(a => String(a).endsWith("windows-bootstrap.sh"))) {
+          currentCodex = "0.174.0-linux-x64";
+        } else if (args.some(a => String(a).includes("inspect.mjs"))) {
+          child.stdout.emit("data", Buffer.from(`${JSON.stringify({ ...identity, codex_version: currentCodex })}\n`));
+        }
+        child.emit("close", 0);
+      });
+      return child;
+    };
+    return { base, userData, resources, calls, spawnImpl };
+  };
+
+  const skipFx = setupFixture("0.174.0-linux-x64");
+  try {
+    await createWindowsRuntime({
+      platform: "win32", userDataPath: skipFx.userData, resourcesPath: skipFx.resources,
+      readFile: fs.readFileSync, spawnImpl: skipFx.spawnImpl
+    }).ensureReady();
+    assert.equal(skipFx.calls.some(a => a.some(x => String(x).endsWith("windows-bootstrap.sh"))), false);
+  } finally {
+    fs.rmSync(skipFx.base, { recursive: true, force: true });
+  }
+
+  const upgradeFx = setupFixture("0.173.0-linux-x64");
+  try {
+    await createWindowsRuntime({
+      platform: "win32", userDataPath: upgradeFx.userData, resourcesPath: upgradeFx.resources,
+      readFile: fs.readFileSync, spawnImpl: upgradeFx.spawnImpl
+    }).ensureReady();
+    assert.equal(upgradeFx.calls.some(a => a.some(x => String(x).endsWith("windows-bootstrap.sh"))), true);
+  } finally {
+    fs.rmSync(upgradeFx.base, { recursive: true, force: true });
+  }
+});

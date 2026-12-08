@@ -854,3 +854,118 @@ test("OplAgyNative parses modern agy 1.5.24+ tab-separated effort-suffixed `agy 
   assert.equal(list.data[1].defaultReasoningEffort, "high");
   assert.deepEqual(list.data[1].supportedReasoningEfforts.map((r) => r.reasoningEffort), ["medium", "high"]);
 });
+
+test("OplExecutionRouter strips <opl_cross_backend_handoff> envelope from display readbacks and events while preserving upstream prompt", async () => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const stateDir = await fs.mkdtemp(path.join(hostDir, "fixture-router-strip-"));
+  const threads = new Map();
+  const codexCalls = [];
+  const rawEnvelopePrompt = "<opl_cross_backend_handoff>\nWorkspace: /tmp/work\n\nUser: Earlier question\n</opl_cross_backend_handoff>\n\nSummarize final step";
+
+  const makeAdapter = () => ({
+    on() {},
+    off() {},
+    transport: {
+      async listModels() { return { data: [{ id: "gpt-5.6-sol" }], nextCursor: null }; },
+      async listCapabilities() { return { skills: [], plugins: [], apps: [], errors: [] }; },
+      async sendMessage(payload) {
+        codexCalls.push(payload);
+        const turn = {
+          id: "t-codex-handoff",
+          status: "completed",
+          items: [
+            { id: "u-1", type: "userMessage", content: [{ type: "text", text: payload.prompt }] },
+            { id: "a-1", type: "agentMessage", text: "Clean reply" }
+          ]
+        };
+        const thread = {
+          id: payload.threadId ?? "codex-anchor-1",
+          cwd: "/tmp/work",
+          preview: payload.prompt,
+          updatedAt: 200,
+          turns: [turn]
+        };
+        threads.set(thread.id, thread);
+        return {
+          executor: "codex_app_server",
+          threadId: thread.id,
+          turnId: turn.id,
+          completed: { threadId: thread.id, turn },
+          canonicalThread: thread,
+          canonicalThreadReadback: { thread }
+        };
+      }
+    },
+    threads: {
+      async listThreads() { return { data: [...threads.values()], nextCursor: null }; },
+      async readThread({ threadId, includeTurns }) {
+        const t = threads.get(threadId);
+        return includeTurns ? t : { ...t, turns: [] };
+      },
+      async resumeThread({ threadId }) {
+        return threads.get(threadId);
+      }
+    }
+  });
+
+  try {
+    const codex = makeAdapter();
+    threads.set("codex-anchor-1", {
+      id: "codex-anchor-1",
+      cwd: "/tmp/work",
+      preview: "Earlier question",
+      updatedAt: 100,
+      turns: [{
+        id: "t-1",
+        status: "completed",
+        items: [{ id: "u-0", type: "userMessage", content: [{ type: "text", text: "Earlier question" }] }]
+      }]
+    });
+    const agy = {
+      on() {},
+      off() {},
+      transport: {
+        async listModels() { return { data: [{ id: "gemini-4-neon" }], nextCursor: null }; },
+        async sendMessage(payload) {
+          return {
+            executor: "agy_cli",
+            executionTier: "agy_cli_l1",
+            threadId: payload.threadId ?? "agy:comp-1",
+            turnId: "t-agy-1",
+            completed: { threadId: payload.threadId ?? "agy:comp-1", turn: { id: "t-agy-1", status: "completed", items: [{ id: "a-0", type: "agentMessage", text: "AGY did it" }] } }
+          };
+        }
+      },
+      threads: {
+        async listThreads() { return { data: [], nextCursor: null }; },
+        async readThread({ threadId }) {
+          return { id: threadId, updatedAt: 150, turns: [{ id: "t-agy-1", status: "completed", items: [{ id: "a-0", type: "agentMessage", text: "AGY did it" }] }] };
+        }
+      }
+    };
+
+    const router = new OplExecutionRouter({ codex, agy, stateDir });
+    await router.sendMessage({ threadId: "codex-anchor-1", prompt: "Step two in AGY", model: "gemini-4-neon" });
+    const handoffResp = await router.sendMessage({ threadId: "codex-anchor-1", prompt: "Summarize final step", model: "gpt-5.6-sol" });
+
+    assert.match(codexCalls.at(-1).prompt, /<opl_cross_backend_handoff>/);
+    assert.equal(handoffResp.completed.turn.items[0].content[0].text, "Summarize final step");
+    const readback = await router.readThread({ threadId: "codex-anchor-1", includeTurns: true });
+    const codexReturnTurn = readback.turns.find((t) => t.id === "t-codex-handoff");
+    assert.equal(codexReturnTurn.items[0].content[0].text, "Summarize final step");
+    const listRes = await router.listThreads();
+    assert.equal(listRes.data[0].preview, "Summarize final step");
+
+    const outgoing = router.rewriteOutgoingEvent({
+      method: "item/completed",
+      params: {
+        threadId: "codex-anchor-1",
+        item: { id: "u-live", type: "userMessage", text: rawEnvelopePrompt, content: [{ type: "text", text: rawEnvelopePrompt }] }
+      }
+    });
+    assert.equal(outgoing.params.item.text, "Summarize final step");
+    assert.equal(outgoing.params.item.content[0].text, "Summarize final step");
+  } finally {
+    await fs.rm(stateDir, { recursive: true, force: true });
+  }
+});

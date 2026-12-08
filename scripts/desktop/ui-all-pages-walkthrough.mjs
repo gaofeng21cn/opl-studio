@@ -131,9 +131,11 @@ function buildDomInspectionExpression() {
       let cur = el;
       while (cur && cur.nodeType === 1) {
         if (cur.hasAttribute("hidden") || cur.getAttribute("aria-hidden") === "true") return true;
+        const parent = cur.parentElement;
+        if (parent?.tagName === "DETAILS" && !parent.hasAttribute("open") && cur.tagName !== "SUMMARY") return true;
         const st = window.getComputedStyle(cur);
         if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return true;
-        cur = cur.parentElement;
+        cur = parent;
       }
       return false;
     };
@@ -148,14 +150,45 @@ function buildDomInspectionExpression() {
       if (txt) visibleTextNodes.push(txt);
     }
 
+    const activeModals = Array.from(
+      document.querySelectorAll("[role='dialog'][aria-modal='true'], dialog[open]")
+    ).filter((el) => {
+      if (isElementHidden(el)) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    const controlScope = activeModals.length > 0 ? activeModals[activeModals.length - 1] : document;
     const candidates = Array.from(
-      document.querySelectorAll("button, [role='button'], [role='tab'], select")
+      controlScope.querySelectorAll("button, [role='button'], [role='tab'], select")
     );
     const interactiveControls = [];
     for (const el of candidates) {
       if (isElementHidden(el)) continue;
       const rect = el.getBoundingClientRect();
       if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) continue;
+      let visLeft = Math.max(0, rect.left);
+      let visTop = Math.max(0, rect.top);
+      let visRight = Math.min(window.innerWidth, rect.right);
+      let visBottom = Math.min(window.innerHeight, rect.bottom);
+      if (rect.width > 0 && rect.height > 0) {
+        let cur = el.parentElement;
+        while (cur && cur.nodeType === 1) {
+          const st = window.getComputedStyle(cur);
+          if (/(hidden|auto|scroll|clip)/.test(st.overflowX + " " + st.overflowY)) {
+            const ar = cur.getBoundingClientRect();
+            if (st.overflowX !== "visible") {
+              visLeft = Math.max(visLeft, ar.left);
+              visRight = Math.min(visRight, ar.right);
+            }
+            if (st.overflowY !== "visible") {
+              visTop = Math.max(visTop, ar.top);
+              visBottom = Math.min(visBottom, ar.bottom);
+            }
+          }
+          cur = cur.parentElement;
+        }
+        if (visRight - visLeft < 4 || visBottom - visTop < 4) continue;
+      }
       const disabled = Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true";
       const label = (
         el.getAttribute("aria-label")
@@ -167,8 +200,8 @@ function buildDomInspectionExpression() {
 
       let occluded = false;
       if (!disabled && rect.width >= 4 && rect.height >= 4) {
-        const cx = Math.min(window.innerWidth - 1, Math.max(1, rect.left + rect.width / 2));
-        const cy = Math.min(window.innerHeight - 1, Math.max(1, rect.top + rect.height / 2));
+        const cx = Math.min(window.innerWidth - 1, Math.max(1, (visLeft + visRight) / 2));
+        const cy = Math.min(window.innerHeight - 1, Math.max(1, (visTop + visBottom) / 2));
         const topEl = document.elementFromPoint(cx, cy);
         if (topEl && !el.contains(topEl) && !topEl.contains(el)) {
           const sameLabel = topEl.closest("label") && topEl.closest("label").contains(el);
@@ -335,9 +368,11 @@ export async function runAllPagesWalkthrough({
       let cur = el;
       while (cur && cur.nodeType === 1) {
         if (cur.hasAttribute("hidden") || cur.getAttribute("aria-hidden") === "true") return true;
+        const parent = cur.parentElement;
+        if (parent?.tagName === "DETAILS" && !parent.hasAttribute("open") && cur.tagName !== "SUMMARY") return true;
         const st = window.getComputedStyle(cur);
         if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return true;
-        cur = cur.parentElement;
+        cur = parent;
       }
       return false;
     };`;
@@ -363,8 +398,41 @@ export async function runAllPagesWalkthrough({
     return false;
   })()`;
 
+  const dismissTransientOverlaysExpr = () => `(async () => {
+    ${visibilityGuardSource}
+    await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 160));
+    const wl = document.querySelector(".sss-wl");
+    if (!wl || isHidden(wl)) return false;
+    const buttons = [...wl.querySelectorAll("button, [role='button']")].filter((el) => !isHidden(el));
+    const btn = buttons.find((el) => ["开始使用", "Get started", "Close", "✕"].includes((el.innerText || "").trim()))
+      || buttons.find((el) => el.getAttribute("aria-label") === "Close")
+      || buttons[0];
+    if (btn) {
+      btn.click();
+      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 100));
+      return true;
+    }
+    return false;
+  })()`;
+
+  const closeSettingsModalExpr = () => `(async () => {
+    ${visibilityGuardSource}
+    const panel = document.querySelector("[data-testid='opl-settings-panel']");
+    if (!panel) return true;
+    const dialogRoot = panel.closest("[role='dialog']") || document;
+    const closeBtn = [...dialogRoot.querySelectorAll("button, [role='button']")].find((el) =>
+      !isHidden(el) && ["关闭", "Close"].includes((el.getAttribute("aria-label") || el.innerText || "").trim())
+    );
+    closeBtn?.click();
+    await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 100));
+    return !document.querySelector("[data-testid='opl-settings-panel']");
+  })()`;
+
   const openSettingsModalExpr = () => `(async () => {
-    if (document.querySelector("[data-testid='opl-settings-panel']")) return true;
+    if (document.querySelector("[data-testid='opl-settings-panel']")) {
+      await ${dismissTransientOverlaysExpr()};
+      return true;
+    }
     ${visibilityGuardSource}
     const candidates = [...document.querySelectorAll("button, [role='button'], [role='tab'], a")].filter((el) => !isHidden(el));
     const readLabels = (el) => ({
@@ -386,21 +454,31 @@ export async function runAllPagesWalkthrough({
     };
     const opened = clickByTargets(["设置", "Settings"]) || clickByTargets(["运行状态", "Run status"]);
     if (opened) {
-      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 80));
+      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 120));
     }
+    await ${dismissTransientOverlaysExpr()};
     return Boolean(document.querySelector("[data-testid='opl-settings-panel']"));
   })()`;
 
   const clickSettingsDestExpr = (dest) => `(async () => {
     ${visibilityGuardSource}
     const dest = ${JSON.stringify(dest)};
-    const clickVisible = (targets) => {
-      const panel = document.querySelector("[data-testid='opl-settings-panel']") || document;
-      const list = [...panel.querySelectorAll("button, [role='button'], [role='tab'], a")].filter((el) => !isHidden(el));
-      const readLabels = (el) => ({
-        aria: (el.getAttribute("aria-label") || "").trim(),
-        txt: (el.innerText || el.textContent || "").trim()
-      });
+    const panel = document.querySelector("[data-testid='opl-settings-panel']");
+    const dialogRoot = panel?.closest("[role='dialog']") || document;
+    const isVisibleSize = (el) => {
+      if (isHidden(el)) return false;
+      const rect = el.getBoundingClientRect?.();
+      return !rect || (rect.width > 0 && rect.height > 0);
+    };
+    const readLabels = (el) => ({
+      aria: (el.getAttribute("aria-label") || "").trim(),
+      txt: (el.innerText || el.textContent || "").trim()
+    });
+    const clickVisibleIn = (scope, targets, preferOutsidePanel = false) => {
+      const raw = [...scope.querySelectorAll("button, [role='button'], [role='tab'], a")].filter(isVisibleSize);
+      const list = preferOutsidePanel && panel
+        ? [...raw.filter((el) => !panel.contains(el)), ...raw.filter((el) => panel.contains(el))]
+        : raw;
       const exact = list.find((el) => {
         const { aria, txt } = readLabels(el);
         return targets.some((t) => aria === t || txt === t);
@@ -412,30 +490,29 @@ export async function runAllPagesWalkthrough({
       if (hit) { hit.click(); return true; }
       return false;
     };
-    if (dest.groupZh && dest.groupZh !== dest.zh) {
-      clickVisible([dest.groupZh, dest.groupEn].filter(Boolean));
+    if (dest.groupZh || dest.groupEn) {
+      clickVisibleIn(dialogRoot, [dest.groupZh, dest.groupEn].filter(Boolean), true);
+      await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 100));
+    }
+    if (dest.groupZh !== dest.zh) {
+      const tab = dialogRoot.querySelector("#settings-tab-" + dest.id);
+      if (tab && isVisibleSize(tab)) {
+        tab.click();
+        await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 80));
+        return true;
+      }
+      const clicked = clickVisibleIn(panel || dialogRoot, [dest.zh, dest.en].filter(Boolean), false);
       await new Promise((r) => setTimeout(() => requestAnimationFrame(r), 80));
+      return clicked;
     }
-    const panel = document.querySelector("[data-testid='opl-settings-panel']");
-    const tab = panel?.querySelector("#settings-tab-" + dest.id);
-    if (tab && !isHidden(tab)) {
-      tab.click();
-      return true;
-    }
-    return clickVisible([dest.zh, dest.en].filter(Boolean));
+    return true;
   })()`;
 
   try {
     // UI-02 & UI-03: Main Workbench, Model Picker & Session Sidebar
-    await visitAndAudit(
-      "UI-02",
-      "对话主工作台与输入区",
-      `(() => {
-        const closeBtn = [...document.querySelectorAll("button")].find((b) => ["关闭", "Close"].includes((b.getAttribute("aria-label") || b.innerText || "").trim()));
-        if (document.querySelector("[data-testid='opl-settings-panel']")) closeBtn?.click();
-        return true;
-      })()`
-    );
+    await evaluate(dismissTransientOverlaysExpr());
+    await evaluate(closeSettingsModalExpr());
+    await visitAndAudit("UI-02", "对话主工作台与输入区", null);
     await visitAndAudit("UI-03", "左侧工作区与会话目录树", null);
 
     // Open Settings for UI-01 & UI-04
@@ -454,6 +531,7 @@ export async function runAllPagesWalkthrough({
     }
 
     // UI-05: Software Center
+    await evaluate(closeSettingsModalExpr());
     await visitAndAudit("UI-05", "软件中心与智能体页", clickButtonByLabelsExpr(["软件中心", "Software Center"]));
 
     // Re-open Settings for UI-06 (Updates & Repair / Data & Storage)
