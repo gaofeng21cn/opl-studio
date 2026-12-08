@@ -108,3 +108,40 @@ with tarfile.open(sys.argv[1], "w:gz") as archive:
 `, missing]);
   assert.throws(() => execFileSync("python3", [verifier, missing]), /Rootfs archive is missing/);
 });
+
+test("rootfs normalizer prunes non-runtime docs, foreign locales, and node_modules sourcemaps while keeping zh/en", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rootfs-prune-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const source = path.join(directory, "source.tar");
+  const normalized = path.join(directory, "normalized.tar");
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+files = [
+    ("usr/local/bin/node", b"node"),
+    ("usr/share/doc/pkg/README", b"doc"),
+    ("usr/share/man/man1/ls.1", b"man"),
+    ("usr/share/locale/fr/LC_MESSAGES/a.mo", b"fr"),
+    ("usr/share/locale/zh_CN/LC_MESSAGES/a.mo", b"zh"),
+    ("app/node_modules/pkg/index.js", b"js"),
+    ("app/node_modules/pkg/index.js.map", b"map"),
+]
+with tarfile.open(sys.argv[1], "w") as archive:
+    for name, body in files:
+        entry = tarfile.TarInfo(name)
+        entry.size = len(body)
+        archive.addfile(entry, io.BytesIO(body))
+`, source]);
+  execFileSync("python3", [normalizer, source, normalized]);
+  execFileSync("python3", ["-c", `
+import sys, tarfile
+with tarfile.open(sys.argv[1], "r:") as archive:
+    names = set(archive.getnames())
+    assert "usr/local/bin/node" in names
+    assert "usr/share/locale/zh_CN/LC_MESSAGES/a.mo" in names
+    assert "app/node_modules/pkg/index.js" in names
+    assert "usr/share/doc/pkg/README" not in names
+    assert "usr/share/man/man1/ls.1" not in names
+    assert "usr/share/locale/fr/LC_MESSAGES/a.mo" not in names
+    assert "app/node_modules/pkg/index.js.map" not in names
+`, normalized]);
+});

@@ -23,10 +23,19 @@ export OPL_WEBUI_DEPLOYMENT_MODE=local OPL_WEBUI_AUTH_MODE=password OPL_WEBUI_US
 export OPL_WEBUI_PASSWORD_FILE OPL_WEBUI_SESSION_SECRET_FILE
 export NODE_ENV=production
 export HOME=/data CODEX_HOME=/data/codex OPL_DATA_DIR=/data
+export OPL_IMAGE_MANIFEST_PATH=/opt/opl/image-manifest.json
+export OPL_IMAGE_SEED_DIR=/opt/opl/seed
+export OPL_OFFICIAL_PROFILE_RESOURCES=/opt/opl/resources
 export OPL_PROJECTS_DIR=/projects OPL_WORKSPACE_ROOT=/projects OPL_STUDIO_CODEX_CWD=/projects
-export OPL_CODEX_BIN=/opt/codex/bin/codex OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl
+export OPL_CODEX_BIN=/opt/codex/bin/codex OPL_AGY_BIN=/opt/agy/bin/agy
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl OPL_FRAMEWORK_PACKAGE_ROOT=/opt/opl-framework/runtime
 export OPL_NATIVE_WORKBENCH_READ_ONLY=0 NARB_DISABLE_NATIVE_CACHE=1
-export PATH=/opt/opl-framework/bin:/opt/codex/bin:/usr/local/bin:/usr/bin:/bin
+mkdir -p /data/.opl-studio/node-compile-cache
+export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-/data/.opl-studio/node-compile-cache}"
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}"
+export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-4}"
+export PATH=/opt/opl-framework/bin:/opt/codex/bin:/opt/agy/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 cd /app
 exec node scripts/headless/run.mjs
