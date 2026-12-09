@@ -4,14 +4,14 @@
 
 OPL Studio directly reuses the pinned DeepSeek Harness Application Host cohort:
 
-- `@deepseek-ai/cordis` `4.2.0-alpha.2`;
-- `@deepseek-ai/cordis-plugin-group` `1.2.0-alpha.2`;
-- `@deepseek-ai/cordis-plugin-include` `1.2.0-alpha.2`;
-- `@deepseek-ai/cordis-plugin-loader` `1.2.0-alpha.2`;
-- `@deepseek-ai/cordis-plugin-timer` `1.3.0-alpha.2`;
-- `@deepseek-ai/schemastery` `3.20.0-alpha.2`;
+- `@deepseek-ai/cordis` `4.2.0-alpha.3`;
+- `@deepseek-ai/cordis-plugin-group` `1.2.0-alpha.3`;
+- `@deepseek-ai/cordis-plugin-include` `1.2.0-alpha.3`;
+- `@deepseek-ai/cordis-plugin-loader` `1.2.0-alpha.3`;
+- `@deepseek-ai/cordis-plugin-timer` `1.3.0-alpha.3`;
+- `@deepseek-ai/schemastery` `3.20.0-alpha.3`;
 - `@deepseek-ai/dsh-app-boot`, `dsh-brand`, `dsh-client-modules`,
-  `dsh-client-ui-primitives`, `dsh-client-ui-slots`, `dsh-client-ui-dockkit`,
+  `dsh-client-ui-react`, `dsh-client-ui-primitives`, `dsh-client-ui-slots`, `dsh-client-ui-dockkit`,
   `dsh-client-ui-responsive`, `dsh-client-ui-session-status`, `dsh-client-web`,
   `dsh-agent-preset-registry`, `dsh-home-paths`, `dsh-host-frontend-static`,
   `dsh-host-plugin-inventory`, `dsh-host-webserver`,
@@ -21,7 +21,7 @@ OPL Studio directly reuses the pinned DeepSeek Harness Application Host cohort:
   `dsh-util-text-search`, `dsh-typert-protocol`, `dsh-client-store`,
   `dsh-util-workspace-path`, `dsh-util-file-drag`, `dsh-util-values`,
   `dsh-client-connection` (public Peer type/primitive only), and
-  `dsh-tool-registry-native`, all at `0.2.3-alpha.3`;
+  `dsh-tool-registry-native`, all at `0.2.3-alpha.4`;
 - `use-sync-external-store` `1.7.0` for the vendored renderer closure;
 - `zustand` `5.1.0` and `immer` `11.2.10` for the DSH client store runtime
   closure (MIT, pmndrs and Michel Weststrate);
@@ -36,7 +36,7 @@ Application Host package cohort is repeated in
 
 Source repository: <https://github.com/deepseek-ai/deepseek-harness>
 
-Inspected source ref: `841f76d3c51966375ebed9b25512ebce4ac02079`
+Inspected source ref: `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`
 
 The complete `src/` trees of twenty-two client packages are vendored from that ref under `vendor/deepseek-harness/packages/client/`:
 
@@ -67,8 +67,8 @@ The upstream `packages/boot/plugin-manager/src`, `packages/util/official-bundles
 and `packages/util/workspace-path/src` helpers are also vendored from the same ref so
 renderer and plugin-manager owner imports resolve to the pinned source helpers.
 
-The snapshot contains 789 files, including the upstream `LICENSE`. Its package
-roots, per-file SHA-256 inventory, source package version (`0.2.3-alpha.3`), and
+The snapshot contains 792 files, including the upstream `LICENSE`. Its package
+roots, per-file SHA-256 inventory, source package version (`0.2.3-alpha.4`), and
 update boundary are recorded in
 `packages/dsh-adapters/deepseekHarnessSourceManifest.json`; `npm run verify:dsh-gui`
 checks every local digest and reverts the declared compatibility patches
@@ -94,9 +94,9 @@ The live One Person Lab composition directly renders upstream `AppFrame`,
 registration, disposal, and entry error isolation. OPL components import `Button`, `Pill`, `Input`, `Tooltip`,
 `StateDot`, `projectUserText`, and icons directly from the vendored upstream
 `@deepseek-ai/dsh-client-ui-primitives` index. User-visible identity uses the
-DSH 0.2.3-alpha.3 brand slots with the text `One Person Lab`; OPL adds no logo artwork or replacement shell palette. OPL-owned content pages
+DSH 0.2.3-alpha.4 brand slots with the text `One Person Lab`; OPL adds no logo artwork or replacement shell palette. OPL-owned content pages
 retain bounded layout and typography adapters outside the upstream source. The
-DSH 0.2.3-alpha.3 attachment slot is occupied by a null adapter and does not enable a
+DSH 0.2.3-alpha.4 attachment slot is occupied by a null adapter and does not enable a
 multimodal runtime. Workspace host description remains unavailable until the
 App ABI supplies it; the POSIX home-path compatibility shim therefore does not
 claim a visible `~` abbreviation.

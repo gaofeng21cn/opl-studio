@@ -58,7 +58,9 @@ function applyPatches(directory, manifest, { reverse = false } = {}) {
     // bytes even when the host enables core.autocrlf (as Windows runners do).
     const args = ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "apply", "--whitespace=error", ...(reverse ? ["--reverse"] : []), patchPath];
     const result = spawnSync("git", args, { cwd: directory, encoding: "utf8" });
-    if (result.status !== 0) fail(`DSH compatibility patch failed: ${patch.path}: ${result.stderr.trim()}`);
+    if (result.status !== 0 || /^Skipped patch /m.test(result.stderr)) {
+      fail(`DSH compatibility patch failed: ${patch.path}: ${result.stderr.trim() || "git apply skipped target files"}`);
+    }
   }
 }
 
@@ -113,23 +115,30 @@ function sync(sourceRoot) {
   const head = runGit(resolvedSource, ["rev-parse", "HEAD"]);
   if (head !== binding.ref) fail(`DeepSeek Harness source HEAD ${head} does not match ${binding.ref}`);
 
-  fs.rmSync(vendorRoot, { recursive: true, force: true });
-  for (const packageRoot of binding.packageRoots) {
-    const source = path.join(resolvedSource, packageRoot);
-    if (!fs.existsSync(source)) fail(`DeepSeek Harness package source missing: ${packageRoot}`);
-    fs.cpSync(source, path.join(vendorRoot, packageRoot), { recursive: true, force: true, preserveTimestamps: false });
-  }
-  fs.copyFileSync(path.join(resolvedSource, "LICENSE"), path.join(vendorRoot, "LICENSE"));
+  const staged = fs.mkdtempSync(path.join(os.tmpdir(), "opl-dsh-vendor-sync-"));
+  let files;
+  try {
+    for (const packageRoot of binding.packageRoots) {
+      const source = path.join(resolvedSource, packageRoot);
+      if (!fs.existsSync(source)) fail(`DeepSeek Harness package source missing: ${packageRoot}`);
+      fs.cpSync(source, path.join(staged, packageRoot), { recursive: true, force: true, preserveTimestamps: false });
+    }
+    fs.copyFileSync(path.join(resolvedSource, "LICENSE"), path.join(staged, "LICENSE"));
 
-  const upstreamHashes = new Map(filesUnder(vendorRoot).map(filePath => [relativeTo(vendorRoot, filePath), sha256(filePath)]));
-  applyPatches(vendorRoot, currentManifest);
-  const files = filesUnder(vendorRoot).map((filePath) => {
-    const relativePath = relativeTo(vendorRoot, filePath);
-    const digest = sha256(filePath);
-    const upstreamDigest = upstreamHashes.get(relativePath);
-    if (!upstreamDigest) fail(`DSH patch introduced an unowned source file: ${relativePath}`);
-    return { path: relativePath, sha256: digest, ...(digest === upstreamDigest ? {} : { upstream_sha256: upstreamDigest }) };
-  });
+    const upstreamHashes = new Map(filesUnder(staged).map(filePath => [relativeTo(staged, filePath), sha256(filePath)]));
+    applyPatches(staged, currentManifest);
+    files = filesUnder(staged).map((filePath) => {
+      const relativePath = relativeTo(staged, filePath);
+      const digest = sha256(filePath);
+      const upstreamDigest = upstreamHashes.get(relativePath);
+      if (!upstreamDigest) fail(`DSH patch introduced an unowned source file: ${relativePath}`);
+      return { path: relativePath, sha256: digest, ...(digest === upstreamDigest ? {} : { upstream_sha256: upstreamDigest }) };
+    });
+    fs.rmSync(vendorRoot, { recursive: true, force: true });
+    fs.cpSync(staged, vendorRoot, { recursive: true, force: true, preserveTimestamps: false });
+  } finally {
+    fs.rmSync(staged, { recursive: true, force: true });
+  }
   const buttonCss = fs.readFileSync(path.join(resolvedSource, "packages/client/ui-primitives/src/client/Button.module.css"), "utf8");
   const inputCss = fs.readFileSync(path.join(resolvedSource, "packages/client/ui-primitives/src/client/Input.module.css"), "utf8");
   const height = (css, selector) => {

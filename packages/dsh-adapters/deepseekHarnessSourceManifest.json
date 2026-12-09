@@ -7,9 +7,9 @@
   },
   "upstream": {
     "repo": "https://github.com/deepseek-ai/deepseek-harness",
-    "ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
-    "branch_at_intake": "dsh-v0.2.3-alpha.3",
-    "source_package_version": "0.2.3-alpha.3",
+    "ref": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+    "branch_at_intake": "dsh-v0.2.3-alpha.4",
+    "source_package_version": "0.2.3-alpha.4",
     "license": "MIT"
   },
   "application_host": {
@@ -18,142 +18,143 @@
     "profile_source": "src/host/dsh/cordis.yml",
     "web_overlay": "src/host/dsh/web.patch.yml",
     "package_cohort": [
-      "@deepseek-ai/cordis@4.2.0-alpha.2",
-      "@deepseek-ai/cordis-plugin-group@1.2.0-alpha.2",
-      "@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2",
-      "@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2",
-      "@deepseek-ai/dsh-client-connection@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-store@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-official-bundles@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-crypto@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-workspace-path@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-file-drag@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-values@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-code-language@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-app-boot@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent-preset-registry@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-brand@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-modules@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-sidebar-documentpreview@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-dockkit@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-slots@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-web@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-error@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-home-paths@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-frontend-static@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-plugin-inventory@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-webserver@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-launch-environment@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-llm@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-scope@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-sandbox@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-sandbox-policy@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-system-prompt@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-timeout@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-registry-native@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tools@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-typert-protocol@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent-loop@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-projection@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-persistence-jsonl@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-query@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-subagent@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-subagent-spawn-in-process@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-subagent@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-subagent-control@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent-team@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-agent-team@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-working-directory@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-fs-local@0.2.3-alpha.3",
-      "@deepseek-ai/dsh@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-settings-models@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-title@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-web@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-web@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-user-approval@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-workspace@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-persistence@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-storage@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-storage-domain@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-fs@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-projection-cache@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-settings@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-subprocess@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-http-proxy@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-hmr@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-cmdline@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-tool-todo@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-compaction@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-commands@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-attachment@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-experimental-worktree@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-experimental-forge@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-shell@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-shell-env@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-skill@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-plugin-manager@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-user-questions@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-ptc-runtime-node@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-ptc-runtime@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-api-terminal-controller@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-output-retention@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-terminal@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-jobs@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-title-llm@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-workflow@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-time@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-permission-presets@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-experimental-translator@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-credentials@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent-instructions@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-experimental-speech-to-text@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-schedule@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-api-session-controller@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-agent-default-model@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-api-gateway@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-file-upload@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-file-reference@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-native-command@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-typert-registry@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-office-kit@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-goal@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-spill@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-cordis-host-runner@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-command-feedback@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-anonymous-user-id@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-mcp-client@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-mcp-resources@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-otel@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-directory-picker-browse@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-client-ui-directory-picker-native@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-directory-picker-browse@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-directory-picker-native@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-token-meter@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-llm-retry@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-compaction-image-offload@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-compaction-tool-result-pruner@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-host-directory-picker@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-deepseek-llm-api-extensions@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-llm-deepseek-api-key@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-sdk-protocol@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-llm-deepseek@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-atomic-write@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-pwsh-local@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-deepseek-account@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-authorization@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-llm-deepseek-account@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-message-feedback@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-session-telemetry@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-bash-local@0.2.3-alpha.3",
-      "@deepseek-ai/cordis-plugin-timer@1.3.0-alpha.2",
-      "@deepseek-ai/schemastery@3.20.0-alpha.2",
-      "@deepseek-ai/dsh-computer-use@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-cua@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-cua-mcp@0.2.3-alpha.3",
-      "@deepseek-ai/dsh-util-text-search@0.2.3-alpha.3"
+      "@deepseek-ai/cordis@4.2.0-alpha.3",
+      "@deepseek-ai/cordis-plugin-group@1.2.0-alpha.3",
+      "@deepseek-ai/cordis-plugin-include@1.2.0-alpha.3",
+      "@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3",
+      "@deepseek-ai/dsh-client-connection@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-store@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-official-bundles@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-crypto@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-workspace-path@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-file-drag@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-values@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-code-language@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-app-boot@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent-preset-registry@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-brand@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-modules@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-sidebar-documentpreview@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-dockkit@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-primitives@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-react@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-slots@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-web@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-error@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-home-paths@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-frontend-static@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-plugin-inventory@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-webserver@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-launch-environment@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-llm@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-scope@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-sandbox@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-sandbox-policy@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-system-prompt@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-timeout@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-registry-native@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tools@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-typert-protocol@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent-loop@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-projection@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-persistence-jsonl@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-query@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-subagent@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-subagent-spawn-in-process@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-subagent@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-subagent-control@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent-team@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-agent-team@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-working-directory@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-fs-local@0.2.3-alpha.4",
+      "@deepseek-ai/dsh@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-settings-models@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-title@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-web@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-web@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-user-approval@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-workspace@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-persistence@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-storage@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-storage-domain@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-fs@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-projection-cache@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-settings@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-subprocess@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-http-proxy@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-hmr@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-cmdline@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-tool-todo@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-compaction@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-commands@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-attachment@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-experimental-worktree@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-experimental-forge@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-shell@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-shell-env@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-skill@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-plugin-manager@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-user-questions@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-ptc-runtime-node@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-ptc-runtime@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-api-terminal-controller@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-output-retention@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-terminal@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-jobs@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-title-llm@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-workflow@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-time@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-permission-presets@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-experimental-translator@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-credentials@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent-instructions@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-experimental-speech-to-text@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-schedule@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-api-session-controller@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-agent-default-model@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-api-gateway@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-file-upload@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-file-reference@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-native-command@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-typert-registry@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-office-kit@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-goal@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-spill@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-cordis-host-runner@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-command-feedback@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-anonymous-user-id@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-mcp-client@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-mcp-resources@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-otel@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-directory-picker-browse@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-client-ui-directory-picker-native@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-directory-picker-browse@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-directory-picker-native@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-token-meter@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-llm-retry@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-compaction-image-offload@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-compaction-tool-result-pruner@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-host-directory-picker@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-deepseek-llm-api-extensions@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-llm-deepseek-api-key@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-sdk-protocol@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-llm-deepseek@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-atomic-write@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-pwsh-local@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-deepseek-account@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-authorization@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-llm-deepseek-account@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-message-feedback@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-session-telemetry@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-bash-local@0.2.3-alpha.4",
+      "@deepseek-ai/cordis-plugin-timer@1.3.0-alpha.3",
+      "@deepseek-ai/schemastery@3.20.0-alpha.3",
+      "@deepseek-ai/dsh-computer-use@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-cua@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-cua-mcp@0.2.3-alpha.4",
+      "@deepseek-ai/dsh-util-text-search@0.2.3-alpha.4"
     ],
     "loaded_dsh_services": [
       "system-prompt_without_harness_identity_or_runtime_context",
@@ -213,25 +214,25 @@
       "packages/client/resources/src",
       "packages/util/workspace-path/src"
     ],
-    "file_count": 789
+    "file_count": 792
   },
   "compatibility_patches": [
     {
       "path": "packages/dsh-adapters/patches/schedule-owner.patch",
-      "sha256": "efb85ec5f0d67951579accd730d5c57e6b7ebbcc262e59246dc6e3acc15aca6b",
-      "upstream_ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
+      "sha256": "9d719bb855e50433a6bd58945d7614d4cc2d03f8055206074c27b6127014478e",
+      "upstream_ref": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
       "reason": "Optional owner view fields, timing limits, manual creation and execution-history slots preserve Framework/Codex ownership while reusing the official Schedule page; default DSH Schedule behavior remains intact."
     },
     {
       "path": "packages/dsh-adapters/patches/plugin-manager-owner.patch",
       "sha256": "e1fffe2efea71fde42586b379d86f26abddfbc19d0b0f08d639180cee8dac534",
-      "upstream_ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
+      "upstream_ref": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
       "reason": "Render-only owner card/detail projection and contributed tabs reuse the official plugin management page while Framework retains Package lifecycle authority; the upstream default management behavior remains intact."
     },
     {
       "path": "packages/dsh-adapters/patches/sidebar-customization.patch",
-      "sha256": "bfc178597c7657780afc26dcf751db947601f5591f3a494390e0304bb370ed4a",
-      "upstream_ref": "841f76d3c51966375ebed9b25512ebce4ac02079",
+      "sha256": "d8b02d88856dfb45daeedadeb4b875740a4128cfd977464327339999b7b3e759",
+      "upstream_ref": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
       "reason": "Keep official pin controls available while hiding an empty overflow, restore keyboard focus after the first unpin, and mark the active overflow page; upstream still does not provide these OPL-specific owner interactions."
     }
   ],
@@ -290,7 +291,7 @@
     },
     {
       "path": "packages/boot/plugin-manager/src/index.ts",
-      "sha256": "3a2772618551fde0792e2b814ff000a2d1fdade6e26c0ba45eb1d08bdff0b2b5"
+      "sha256": "8e04c2681fa9f5b1aa103d4081c511ad42adc551beaf77517f042fcd4dfb6284"
     },
     {
       "path": "packages/boot/plugin-manager/src/install-failure.ts",
@@ -366,7 +367,7 @@
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/AgentPresetSeat.tsx",
-      "sha256": "d47d7ac7bba9a7870aaa198191a52e6c677a4ea487bae0972ce1d9784a8d2ba8"
+      "sha256": "81b5fbc6f0988b821036b1aff39d6c649d53c0438c98c0a829cca45bf7f9f246"
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/AgentPresetSection.module.css",
@@ -374,7 +375,7 @@
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx",
-      "sha256": "abd392c2a3cfe2f27c4133038900614d588955f58afa3eea974ea700316c339f"
+      "sha256": "38ea150a0e099b8ba480e27c8f26176b98e1f88e1f4b81b50ba1998649b59bbb"
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/CreatePluginMenuItem.module.css",
@@ -382,7 +383,7 @@
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/CreatePluginMenuItem.tsx",
-      "sha256": "8866dab1d5dc19bb2ed356d61daf97f948370a21904633b44e7a5aaf613bb679"
+      "sha256": "2aeb3cb111e4e293679eb43586d366123b353409729ac6f5c049a225b42c4968"
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/PresetGuideDialog.module.css",
@@ -438,7 +439,7 @@
     },
     {
       "path": "packages/client/ui-context-menu/src/client/View.tsx",
-      "sha256": "ad8ac57f6e65ac8074f3d2d6a048573a73512874937dfd00a88ed23ace8d9dd7"
+      "sha256": "f5b78b3c73f4ce6d780998b05d1159aecea6d6ef19cf1a3a0a5fbe4d5c7ffb88"
     },
     {
       "path": "packages/client/ui-context-menu/src/client/external-trigger.ts",
@@ -530,15 +531,15 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/contract/slots.ts",
-      "sha256": "18478fa0e866fc4d5e97303032521988e30bcdfd62076b0493a2b85f46b28114"
+      "sha256": "bb95c382e04e7b0b69d0f0582b1632a5ce41856fd016bbd60251433330fca244"
     },
     {
       "path": "packages/client/ui-conversation/src/client/contract/snapshot.ts",
-      "sha256": "0c2abe05175c503093ae1e4c94ff85acf3f613df913bf68a0611fbc9e525abb7"
+      "sha256": "656d60da599768c5925e33a39ee1803e0ff072fcc03d71e8d9c30d93c69fdbdb"
     },
     {
       "path": "packages/client/ui-conversation/src/client/contract/system-prompt.ts",
-      "sha256": "fb62c77e397c0025fd71087b1a497ef344fb2b854cc1ef800c9347e277e1675d"
+      "sha256": "c5c9bee1bcd90c45bc0a2aa930dfab2adc7dc08493a9a4eccd5a754e4932850b"
     },
     {
       "path": "packages/client/ui-conversation/src/client/contract/text-interaction.ts",
@@ -558,7 +559,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/conversation/assembly.ts",
-      "sha256": "1bb43292f72ecda04ffd42c4efe684e3fa0d7241d75249b4761d3e66ff191509"
+      "sha256": "379d736992115f12f613275bd450995f500106bd9fb6c57e97366c3ac51ea58b"
     },
     {
       "path": "packages/client/ui-conversation/src/client/conversation/definition-registry.ts",
@@ -578,7 +579,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/conversation/historical-images.ts",
-      "sha256": "215ac4ec4365115d3d8ee9454190b4c5dac54567764e5464c60b291432058caa"
+      "sha256": "d2d960f287e3609c1c70d0463d8e13fa217573b28620be3921229890f381f0f7"
     },
     {
       "path": "packages/client/ui-conversation/src/client/conversation/interaction-registry.ts",
@@ -710,7 +711,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/input/prompt.ts",
-      "sha256": "27ac97c6007db0a3d325a8f513a552c390d2a638c968e468f4a81a1edfda5e08"
+      "sha256": "6c9df0834ac1d350fc93467a0ea7e96713365fea1bb86ecfc6c525ed26edb791"
     },
     {
       "path": "packages/client/ui-conversation/src/client/input/submission-analytics.ts",
@@ -722,7 +723,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/locales.ts",
-      "sha256": "1742a7716aec3406e9b2b8c4362258cf1d5056bc14f9477f336fdcaefa573d70"
+      "sha256": "56be98bd7041a97208e82ad4f8c318d50b316da7aaace4ce21691547431855dc"
     },
     {
       "path": "packages/client/ui-conversation/src/client/queue/QueueDock.module.css",
@@ -730,7 +731,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
-      "sha256": "35d7e22caf3835144dc1b2c5d89e1008139a877f8ea61780d6b956407c22ba23"
+      "sha256": "018486ef61ab7adcb99b33099a7181d2c7f02098343b8a099797613557a0da7f"
     },
     {
       "path": "packages/client/ui-conversation/src/client/service.ts",
@@ -742,7 +743,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/settings/EnterBehaviorRow.tsx",
-      "sha256": "4e6b97743ab3bc90765b14a1a2e26000b8974d4d1a71a5513eaceafe8057dbab"
+      "sha256": "bfa2f84bb084d19cca4959900dab9f88617f475708e2f79694ad86a5b520d849"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ContextMeter.module.css",
@@ -754,7 +755,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx",
-      "sha256": "fb4ea024dddbec7c1f11becddfff70bbbda5f403bbb7270bd9e2f586ae8fb911"
+      "sha256": "c08beb968279fc048a24318277cd233ad30a43853d3fa4332cf8a3b247f57c01"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationHeader.tsx",
@@ -770,7 +771,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css",
-      "sha256": "82407948d963ddc3e0780fee25ac892301c6b152f32a3973a01d7c49438a8f4a"
+      "sha256": "6cb7ba6f9a2abfd616561708c2a0fdffb07961d81a649e6bd33aef8494350674"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.tsx",
@@ -778,11 +779,11 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationSession.tsx",
-      "sha256": "f2fca90b1e707d0466cacf45f33913d3cbb5c9e8047a3628a8c73bc995f29f61"
+      "sha256": "38dc99dca225c92536486aca5627d7b07682bf954dac71958059a1091e3d90e1"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/ConversationWidthControls.tsx",
-      "sha256": "2772293f5214737a7c4376b10f3557003ee22a602e2d7bfe9903e8c41a82523b"
+      "sha256": "465628b5aed9ef50ec1a421783a3ec97854a41131643958fd2f2d86bac10d51f"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/DefaultConversationViews.tsx",
@@ -802,7 +803,7 @@
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
-      "sha256": "b0601ab5a5c5681e4605a4e64e4d4a7732847bf54a8946c9c5a92bcec7953f96"
+      "sha256": "bc481f0ffd6937ca7e68c53ea3ff331407ba9026ea29d8091d52c0c2c975f327"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/TodoPanel.module.css",
@@ -882,7 +883,7 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/client/ChangedFiles.tsx",
-      "sha256": "9025278531b10c02abeeac9f7d39bea15e70257670d7258796884fedcc2bdebe"
+      "sha256": "d759b219a9df8863892989edcaf1a93296dda24966e889ead2a7ec7b73b80a2a"
     },
     {
       "path": "packages/client/ui-deliverables/src/client/Deliverables.module.css",
@@ -890,7 +891,7 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/client/Deliverables.tsx",
-      "sha256": "cf6d3ef48e1d61929a5eafb3fb1b2e3e4f6a9a280263b77dbb0b319e0c1fe63b"
+      "sha256": "27073de8f939e35a072d525c1f50f05a51d4341ac97d5fd88f2e8fb0c07ef09e"
     },
     {
       "path": "packages/client/ui-deliverables/src/client/FileDiff.module.css",
@@ -906,7 +907,7 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/client/PresentRow.tsx",
-      "sha256": "41989422217c5ec9b6247db7b58d4526a3f2ab53846b543e34e07c062fd4ad79"
+      "sha256": "0329894e5aa926e44ef50e56cbc0e4deb5f39cb3fc9d7140ce5e7ca44663fdaf"
     },
     {
       "path": "packages/client/ui-deliverables/src/client/PresentedFileCard.tsx",
@@ -918,7 +919,7 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/client/ReviewTab.tsx",
-      "sha256": "fa2399595b5fef649427ceb7206e44c84cf4838e222b9b5af6cfe6c71ced9522"
+      "sha256": "20a6a600c16316502285c2434560c5faf707a984a087c86f155c1d2e86496dff"
     },
     {
       "path": "packages/client/ui-deliverables/src/client/changes-diff.ts",
@@ -958,7 +959,7 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/client/turn-deliverables.ts",
-      "sha256": "a39939988a668311ff5538b7663432b30e79935a99a5e94a028b6fe1313f133c"
+      "sha256": "a92775d50cb09f645662f6b9b03377eea5e0b8db6c7fe909e0dcd94a9025e7a4"
     },
     {
       "path": "packages/client/ui-deliverables/src/css-modules.d.ts",
@@ -966,11 +967,11 @@
     },
     {
       "path": "packages/client/ui-deliverables/src/index.ts",
-      "sha256": "fa46d334f62f5ee2f689e5eff525c4f05c8953e6839bd1ce5d06421e8754c16e"
+      "sha256": "68792d6f4f30d000655ed77e0731145bc40316a0628ce1e3b4bfdb66f483b31b"
     },
     {
       "path": "packages/client/ui-deliverables/src/present-open.ts",
-      "sha256": "e34e4921b4b71237e3cffe98be15c810bb45aea142f04dfeb30fcc7988c75e8c"
+      "sha256": "379ab520078ec52ead3b3f7a6d6975f571ea2ee714ad54147b3eb522312af20a"
     },
     {
       "path": "packages/client/ui-deliverables/src/presented.ts",
@@ -978,7 +979,7 @@
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/DockSurface.tsx",
-      "sha256": "3b2e31037edeb824c17b69b57a3c961c4b90d48e081740f5382d2ca87a650c1d"
+      "sha256": "d030e69cdd306827618a809ca724c230faf3f2e4fe45a36c11ac4846ae2add27"
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/FloatLayer.tsx",
@@ -998,11 +999,11 @@
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/TabMenu.tsx",
-      "sha256": "b53caf0178fcda9218673d203817a477761205e5575081fd27f021b1311bc326"
+      "sha256": "6a64e282685360516d2075f40d45519a047517e79c3df9e6b9339f285fb80d4c"
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/TabPanel.tsx",
-      "sha256": "6f10002b169305381db000cb82c1612937bba285a27beec281e1985f63bacc62"
+      "sha256": "2834a5c3c781022692a9bbf038bdfbc8cd6e6e0025907cc31b0a1b539cd2b717"
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/TabTitle.tsx",
@@ -1010,7 +1011,7 @@
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/dockkit.module.css",
-      "sha256": "7f69ff160f847de8d8ce7096619040c214fc67cbd6e58de75e5db50423395e39"
+      "sha256": "53df333b160c442338adcd7dbd8c637efc9679f1839faf434128de48c9df3515"
     },
     {
       "path": "packages/client/ui-dockkit/src/client/components/measure.ts",
@@ -1138,11 +1139,11 @@
     },
     {
       "path": "packages/client/ui-layout/src/client/AppFrame.module.css",
-      "sha256": "5f5bd368b87b300c93a092ed4e152b5c77fa456ff19298a8cf2c11f20b443f1e"
+      "sha256": "cc5b2ee200f817ab8fe124ff6058537f517bae8246b89d13c0914e5c8eb6f75a"
     },
     {
       "path": "packages/client/ui-layout/src/client/AppFrame.tsx",
-      "sha256": "793b8b4ab8f5c8c9ac7c210922828800abddd525b244600099a81044c40c8611"
+      "sha256": "404e940ed1477c895b8f0ba946fa089148f73e79e114956512cf35912d04388c"
     },
     {
       "path": "packages/client/ui-layout/src/client/DocumentTitle.tsx",
@@ -1154,7 +1155,7 @@
     },
     {
       "path": "packages/client/ui-layout/src/client/index.ts",
-      "sha256": "c9213eefe094903235aadffdc552d1c73d0fff31a49cf77d16c963e35be0c5c3"
+      "sha256": "664d499620b9e64ca50cb93cd35a5aedbac542274a512baf4447c2cae7304682"
     },
     {
       "path": "packages/client/ui-layout/src/client/service.ts",
@@ -1186,19 +1187,19 @@
     },
     {
       "path": "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
-      "sha256": "a04abcf980eac918dcd18c2d459b9091e111b8ff05bf9ad24f10e3a51d2d4f49"
+      "sha256": "c086b731ca7234ed2fed732116e699973c50e0af5ff616b8245c823f0469a1b1"
     },
     {
       "path": "packages/client/ui-model-selection/src/client/catalog.ts",
-      "sha256": "751568938f6918a8e7734b44ab003bdf53e9390d7264dab6501fb582558a955d"
+      "sha256": "8800b0503fbe7192855dc8877ae4795c0a7d02e51fbe4f16c2ac8ff7386489bf"
     },
     {
       "path": "packages/client/ui-model-selection/src/client/directory.ts",
-      "sha256": "f147d81e723e97bf44cee3338c78ecd0a661db39d3cef41a2fa7b1aa2ce3e1ad"
+      "sha256": "f71d48ce953508c88abe67ca04201409e6b25113631fdb87fee649963afbd289"
     },
     {
       "path": "packages/client/ui-model-selection/src/client/index.ts",
-      "sha256": "e1de1d3e21cf0eab88d615f278c6663c7e016de61403c44e386370b3b781fb6a"
+      "sha256": "80f3d6e7f8782d656324adf7379c621bbf0daab18978757b554142f4442a1200"
     },
     {
       "path": "packages/client/ui-model-selection/src/client/locales.ts",
@@ -1210,11 +1211,11 @@
     },
     {
       "path": "packages/client/ui-model-selection/src/client/service.ts",
-      "sha256": "2f5ae7bb3bfb79c1317c31768627b039249be853a23998f15c2e82bf777cf3db"
+      "sha256": "a82cdceabe2681ec89f80534b2c85aa63d1ae21fb568911ae4f364129eb3c61f"
     },
     {
       "path": "packages/client/ui-model-selection/src/client/slots.ts",
-      "sha256": "473a29f308a35eef3da5fd5aa27508c14516547be804a0fb6fe24a9f6138964c"
+      "sha256": "858f81eb34e0259db4ef566ea64172ad0518d29dfc1d4d918617d38cc14e57b3"
     },
     {
       "path": "packages/client/ui-model-selection/src/css-modules.d.ts",
@@ -1226,15 +1227,15 @@
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/FileRouteAction.tsx",
-      "sha256": "743c60ed7d133dfe08c2379f373f103d900184cb02ddbfed2b5e582c948fbb37"
+      "sha256": "f817fa0aa94897d716708d2d44000de8865ab3046ca8b6523963bb9be5a62c6a"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/OpenInAppAction.tsx",
-      "sha256": "c4ebf21d40061497a4446184503b26b92fe1a15a9128a92e17d2a765cd701da2"
+      "sha256": "74094fa81dc04ea0d04e79321319cfde163f7c996f87354ed992915f4b293e98"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/OpenPathAction.tsx",
-      "sha256": "f85c32d1bd707c50c0cbe6331ccaf0dd0373cac4903945b23e4604d05a9140f6"
+      "sha256": "eab93a79858b89a984a52673bcd9bc95f990c9239dddc7e791382b72abc36678"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/OpenPathEmptyAction.tsx",
@@ -1246,7 +1247,7 @@
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/OpenTargetButton.tsx",
-      "sha256": "ccfa7d0ef548513f2ca540650b5a84bd1de3e8d7081507729c08e1c89df7a7b9"
+      "sha256": "85b7573050989ebf4f56c1c3e9e6386832a72739c6477e446812a3fe22e96785"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/applications.ts",
@@ -1254,7 +1255,7 @@
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/context-menus.tsx",
-      "sha256": "033d19f85eff05446d59081104a1089e2cb50f4bfc0c2409c2ad5417f01b59e3"
+      "sha256": "e8eea518b7d16caaf1f9a15b7e338f63e7fcd0ed3a57cc9f356d2ba029bff439"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/controller.ts",
@@ -1262,11 +1263,11 @@
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/file-applications.ts",
-      "sha256": "0552f6afbe1c9a1659d434fde892fdd2b2e3ff30c0140364db4be6678350ee80"
+      "sha256": "a8fda5fe60a03edd8a1be37dc687f505b673589f9416426630bafd29a5ae5a59"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/index.ts",
-      "sha256": "fadb6ae103b645a82b8e72e7363e25892a5cfe4d9d38c68628450a66c75fb37c"
+      "sha256": "2b640447ad055cbcb574170c05524dc6380a148e6e2d8a80a9fad851bdca18c7"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/locales.ts",
@@ -1274,7 +1275,7 @@
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/open-path.ts",
-      "sha256": "372798a5f4cff4a27e0f640aeada7ef3410d8831c087673ef22019e55cb1f26a"
+      "sha256": "2433fbf1f3773813fcffbc99d816a641374d89bf02e495d70e8175d45bfc1246"
     },
     {
       "path": "packages/client/ui-open-in-app/src/client/open-toast.tsx",
@@ -1302,7 +1303,7 @@
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/BundleDetailSection.tsx",
-      "sha256": "56834e6212d1ce28d34bc0a45c7eea3c8f4364b48393a0a43fd5d28f4ef17b21"
+      "sha256": "8bc7b4d36df10bf3614afab29cd4fd75657a790a1ff781fd683bd85f1c43e497"
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/ClientSyncNotice.tsx",
@@ -1314,12 +1315,12 @@
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css",
-      "sha256": "ad090b9ea1d5a118f79b80402f1079d9aad3471f33e49da31763e21d2996e823"
+      "sha256": "9f3d48ae0a6830cbc6bc83773e3f74a8e28cce4c4512ed18c83be407c8d1fa0f"
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
-      "sha256": "88e7d69bb5dc46c6dd379ec1a6395b7936221d81493cd38018d0fc316abfe25e",
-      "upstream_sha256": "79cf61386d936dd38079d8467d6b2decdc7f97ea2fb28fc3932db526a4532a17"
+      "sha256": "6e356aa740fc0e89b7564367ec7b2fa95d2bdeeddfbafd4992c297bc767b05f4",
+      "upstream_sha256": "a001a3597277eed7454b2f852cf3218b4adaf33d440ed0518504869194e6d57f"
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/PluginReference.module.css",
@@ -1391,7 +1392,7 @@
     },
     {
       "path": "packages/client/ui-plugin-manager/src/client/versions.tsx",
-      "sha256": "ad8cd9d083b93f61a4b8487b16bfa778a298085fee0490c2bf64030c80a1176b"
+      "sha256": "87463e923d4c62375eca721afc0b5f623e5395b1890501dc7678e7e21d82ea8c"
     },
     {
       "path": "packages/client/ui-plugin-manager/src/css-modules.d.ts",
@@ -1423,11 +1424,11 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/Checkbox.module.css",
-      "sha256": "95b4814ffe4bf972c3759f5fe325705f4ec3eb4696ca2cbe0e82d3c7e07cc9e2"
+      "sha256": "b85b5b4febcd39d62183af69063edce0f0342c13bd1855b136d9d796c057312c"
     },
     {
       "path": "packages/client/ui-primitives/src/client/Checkbox.tsx",
-      "sha256": "b792d00e2c8c3c8d1177593a27e69aea5b4a2d41808e63db4f9ce5b9b72ecae6"
+      "sha256": "ac55fec37197c0cf7a2eb503f5c00381246fba326148cd507e64de1b8a402ada"
     },
     {
       "path": "packages/client/ui-primitives/src/client/CodeCard.module.css",
@@ -1459,7 +1460,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/ConnectionIndicator.module.css",
-      "sha256": "9d73b95ab3b15817d05b395c85c4bc60aebd759fdefe5cd9a0587c9f611db6e8"
+      "sha256": "7c98f8fe4b7ca2d354937a604a417a8bfa8b1661119341af5752198558f53ca0"
     },
     {
       "path": "packages/client/ui-primitives/src/client/ConnectionIndicator.tsx",
@@ -1479,15 +1480,15 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/DiffBlock.tsx",
-      "sha256": "a1e2f37c5ebecca7c4509e237a268e300722ed899e75c7bdf1b6193ef8c8b8b8"
+      "sha256": "2a9ea6b6504b9d74a4fe2671137bfff3ef9d2307a4211760c75372fb246e0d36"
     },
     {
       "path": "packages/client/ui-primitives/src/client/DisclosureRow.module.css",
-      "sha256": "ab01c441fccaba51ebfa1769f73cee4a87fa28e09d09fcdee311052d9540dc32"
+      "sha256": "875472a0fddd9a7a7efdf852b62da1fc25e1b75989db52507813ffd23a0a1e83"
     },
     {
       "path": "packages/client/ui-primitives/src/client/DisclosureRow.tsx",
-      "sha256": "000d8193ebed80b6ac1d9ff8f8b7ce76e596532065b08003d0033c0ab040501d"
+      "sha256": "a6ca39cd4bd25b4793b61b0aac72af792a22fe2238f099e235f0357936fbc399"
     },
     {
       "path": "packages/client/ui-primitives/src/client/DraggableImage.tsx",
@@ -1519,7 +1520,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/HoverCardGroup.tsx",
-      "sha256": "1cd6af11660afddb51c216bdbf6eeb001d4619ec0f98058bcf0f8904e26684aa"
+      "sha256": "4b150c6dde04ba50466f297f8ffbf040963a1eddcf5a6624eff82cc59ea9d1d8"
     },
     {
       "path": "packages/client/ui-primitives/src/client/ImageLightbox.module.css",
@@ -1567,7 +1568,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/JsonTree.tsx",
-      "sha256": "9940f9dfa40aaad0441bce739e39b8d4276d11a707af7a9bafd6babed358559f"
+      "sha256": "5ad6a51a3330eb1ec36b9d88e35258d78fa627c02f04be90559ac3f2ace828dd"
     },
     {
       "path": "packages/client/ui-primitives/src/client/LinkIcon.tsx",
@@ -1587,7 +1588,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/Menu.tsx",
-      "sha256": "a51c6af663116fd76aac856c545e2ed95e5d2d475f12a88ccfa06909577b40a9"
+      "sha256": "aed56ecc915d604b6b2e43dd976c58b6d2d5591650edc767bb7b68c6550e689a"
     },
     {
       "path": "packages/client/ui-primitives/src/client/MenuGroup.module.css",
@@ -1651,7 +1652,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/ReadBlock.tsx",
-      "sha256": "51826cdfc3e53abf381423087c1a96fc87a97031c602bb917b8f8c1040801610"
+      "sha256": "8d922233a9c9fb7f27c366e9e28668207367e7734a236b9dc2f8fdde0082b897"
     },
     {
       "path": "packages/client/ui-primitives/src/client/ReferenceIcon.tsx",
@@ -1699,7 +1700,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/SegmentedTabs.tsx",
-      "sha256": "8c15ac1d2e43f1496d8ec82ffe6aca13dc7acf68c9ddcbd7be098add0da4c49f"
+      "sha256": "5ae1439dae264b5f82d8762014900ad29cd02a0179fd6d56636c1e7bdf55826e"
     },
     {
       "path": "packages/client/ui-primitives/src/client/ShortcutKeys.module.css",
@@ -1715,15 +1716,15 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/StateDot.module.css",
-      "sha256": "ad4603fd7a499dcc3b672dc87663f6c73302a8cedaf4a9859db0abdb9144bee8"
+      "sha256": "7c2ad14096b4ecf9792d831c570d3e195e998b3c3e9738315952933688a2a029"
     },
     {
       "path": "packages/client/ui-primitives/src/client/StateDot.tsx",
-      "sha256": "1e6965a29523ee47df115c5a5f9c13b55a3954451c1bd211ba57f7d87ed6bdf9"
+      "sha256": "763299e4317dfa2794b15f934df35a123c8184136007da4c04bdb2a586cf3c70"
     },
     {
       "path": "packages/client/ui-primitives/src/client/SubmenuPanel.tsx",
-      "sha256": "a464eae9a399df43c37f2983e3f45513508aa6afdd93ae9597bb308724b38d97"
+      "sha256": "a0fb40137a4bce647bdd4c5a4a1abf9e1fac3c9dcb453bb6ffe8f76836457d03"
     },
     {
       "path": "packages/client/ui-primitives/src/client/Switch.module.css",
@@ -1795,7 +1796,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/ZoomControls.tsx",
-      "sha256": "4c3145daa58c81733b8a1a8f4cf7d544fd00d0b95f7e187a86b79a34d89bb950"
+      "sha256": "123452107fb3890d4a94d96013aaa285eb40a53b37083df4ca016def9d274896"
     },
     {
       "path": "packages/client/ui-primitives/src/client/ansi.ts",
@@ -1855,11 +1856,11 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/icons/artwork.ts",
-      "sha256": "c70b27ce6fbf4f88b236982cc075f85192e12aae1db95fcfc3abc4210ecf3531"
+      "sha256": "d1b3e4414672f2f1758e198f91871cdbc91f549ee842266105fb5fd325590381"
     },
     {
       "path": "packages/client/ui-primitives/src/client/icons/index.tsx",
-      "sha256": "4c16da4272be5ee4280df6a06c928e2db7c50c735468d05dcae8e4c40d33a1c1"
+      "sha256": "c6c1ac49a613c24ce410ec5c969453a094ba2d13673a65b70725b4297281032f"
     },
     {
       "path": "packages/client/ui-primitives/src/client/icons/props.ts",
@@ -1891,7 +1892,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/CodeBlock.tsx",
-      "sha256": "88330fb3931c71c3cc0e6b2a3ddb59bee2b7c02edc26e0c6211cb5f90bf72ae7"
+      "sha256": "b590026a4911f4707c716cb2a01fa089ce124ae26678a85e3f6a9a14e7fb1034"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/FenceBlocks.tsx",
@@ -1935,7 +1936,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/highlight.ts",
-      "sha256": "aca1ed2410e00c3e38a2d79034f9a0b83c57ebbaa6c6dcfd780ec88d9cb4eb5c"
+      "sha256": "ba9704b4cbb932f62b1aee0d698006721197d8c1f3d937ef42325c0b458e99c0"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/incremental.ts",
@@ -1943,19 +1944,19 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/katex.tsx",
-      "sha256": "8227e04d29333d2568021ed012143237b457852bce25d82cf394d72b941e74a5"
+      "sha256": "bba404951712136d857ca15db388d9f34c546dba38fc5393152c0a5a3e705915"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/local-image-syntax.ts",
       "sha256": "b5d99bb0ecfad38be19d37f51aa67e1a906b5e59040970e958afa76f4c4772cc"
     },
     {
-      "path": "packages/client/ui-primitives/src/client/markdown/mathCompatibility.ts",
-      "sha256": "5f8cec86fd613fd2f67510e22b0a9d661f4173b3d49fb13fef71b25f4abb652b"
+      "path": "packages/client/ui-primitives/src/client/markdown/math.ts",
+      "sha256": "e54ef67ecbe3b80ae689c33653c3d795e46241efd969837433acbaa3c964f19a"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/parse.ts",
-      "sha256": "b7135566b9054d12e77cdbd1ad20d39b0223466e239d4db0beaaf57482635555"
+      "sha256": "b74e28564f91afeb7e5813bc3c1e78766ea608d4a5cc1078d97da31166fcd455"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/plain-text.ts",
@@ -1967,7 +1968,7 @@
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/render.tsx",
-      "sha256": "785d15ac4b545a9a78e86063eb2b8458e9f13d78fc1c02ebf699331f214e43a3"
+      "sha256": "806674ccd050ea76858820de919f77a00e7934280959561ddd0d92af23c1b428"
     },
     {
       "path": "packages/client/ui-primitives/src/client/markdown/useViewportHighlighting.ts",
@@ -1980,6 +1981,10 @@
     {
       "path": "packages/client/ui-primitives/src/client/menu-submenu-position.ts",
       "sha256": "d4dca858f8eba2f2a9ac1bc9ec6def2c865695d34465347defbbac57e73990b0"
+    },
+    {
+      "path": "packages/client/ui-primitives/src/client/ongoingLoaderClock.ts",
+      "sha256": "38d9a7bc20ee589120118f4df656d348efffdfa62f6de1a501b14b74537e7b2f"
     },
     {
       "path": "packages/client/ui-primitives/src/client/overlay-top-margin.ts",
@@ -2042,6 +2047,10 @@
       "sha256": "9ac3878e1abfc8e7612c75720ef8b4aaf326e27f9a8a2ae2bf47f1c79eaba573"
     },
     {
+      "path": "packages/client/ui-primitives/src/client/useOngoingLoaderClock.ts",
+      "sha256": "8f31ff72a30052e3bd8df651ea9f25aeb7898bbab1cee80c4f387dd08e5e9e52"
+    },
+    {
       "path": "packages/client/ui-primitives/src/client/useRowDragPreview.ts",
       "sha256": "fa79ac52b6befed140fbfd7ce32c367aa670fe188731d89b133d5a874460f1dd"
     },
@@ -2099,7 +2108,7 @@
     },
     {
       "path": "packages/client/ui-renderer/src/client/scoped-slots.tsx",
-      "sha256": "5b4c697433e938359c55750922bc4be508e2aedcdc16f710539fb5dd302d591b"
+      "sha256": "b82401e1596e527daaf0c95738d0fc961a89f14316e64dde3de0c650dd5fe8bf"
     },
     {
       "path": "packages/client/ui-renderer/src/client/styles/document-styles.ts",
@@ -2123,7 +2132,7 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/CatalogFeedback.tsx",
-      "sha256": "ad54e550aacac0c56dfebc856ac1e2807940a7259df5ea2bc2802b515233f9c4"
+      "sha256": "5d13988e94895da9ae223869428516d34ca4305ece504fcab9bf4fb486fb7487"
     },
     {
       "path": "packages/client/ui-schedule/src/client/ClockPicker.module.css",
@@ -2147,11 +2156,11 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/DeliveryHistory.tsx",
-      "sha256": "4a7c793763b120b466f7c07d9537f726cd3d22a9f11db73f2776aabaca7c9361"
+      "sha256": "3a3f71e7e8039c899399b155c457436278808b9b6cb8e44e51c19ddbdd0d3d87"
     },
     {
       "path": "packages/client/ui-schedule/src/client/NewSessionLimit.tsx",
-      "sha256": "adc7f9e1de89164ee749f1d70514bab5d1274a6b3b597d29ac2d15b177c79ece"
+      "sha256": "d1a14a83a56fe42dd019789115433fce18bec3eb00b803a38e7dc7cf548bf8a7"
     },
     {
       "path": "packages/client/ui-schedule/src/client/PickerPopover.module.css",
@@ -2167,7 +2176,7 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/RuleSelectRow.tsx",
-      "sha256": "4c32b435c7f0446407ea36d8e13a70d46efde34c2088ac2a2f1c42de90b50ced"
+      "sha256": "600085c272b934a47199d1b8f9240e03aa7ae68810e5e0c31ca56c9d1fb170d8"
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleCatalogAction.module.css",
@@ -2183,7 +2192,7 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleCreateCard.tsx",
-      "sha256": "4019f7377ba06a6b6deb361e7f739e85139c326c33877d03342c12d5e237a1bd"
+      "sha256": "68090d09fce9af81b6d6369c3ee2c94061e3274408eb82b438cd4c82806973d1"
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleEmptyIllustration.tsx",
@@ -2191,11 +2200,11 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleRecommendations.tsx",
-      "sha256": "bf1d25674d4dc611ca6e6ae91c4390f8b88d76d70db8cc49f2a4156c0a52bcee"
+      "sha256": "40341b1437131b28a9a11cd0c65cd68a9ed043c4c510e2a5adb416058b474a56"
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleTaskTab.tsx",
-      "sha256": "3af959d7e2253937c521356c1484a18ee8436505fa91cfcd45fdb088f9a56ba4"
+      "sha256": "4291b809fdb34041b07f22e01593a6ef4ea2d77570db123b165910649c5119cb"
     },
     {
       "path": "packages/client/ui-schedule/src/client/ScheduleTaskTabTitle.tsx",
@@ -2223,13 +2232,13 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskDetail.tsx",
-      "sha256": "2e52e2938d3935c32a85723392c63780cd077d266a9300fc78aaa1f1ffd59c57",
-      "upstream_sha256": "1869a65598f75be49b5c726db06d9f1f0c9c0f32e8f7d05e523411f745b02092"
+      "sha256": "2dd8ce25c80f2d3e03adce7bafa98b43e18ea060209fd2e1e17bbec48328d40e",
+      "upstream_sha256": "cd0aede4fd8f48850c37f4ca3c79a59bc7505508a16986a2769de7728c5c1f9d"
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskEditorFields.tsx",
-      "sha256": "224bd013eecd9b0b51d9bbb78d59b4fa7914bfedcdae8b6d10e24cda3d1e0577",
-      "upstream_sha256": "3772524d2c8065c5c0672bf65f8defc1943a0e5f5d58d634dbbc8748a9906796"
+      "sha256": "5c5b10170b605e4a7014bd3a07533617d7ffae9fa5be9920386a77f7f39d19c4",
+      "upstream_sha256": "7765bd4dc2a648c4fe695abd35a79a0b49a91f9731a01077ebbc36417a1c5514"
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskManagerIcon.tsx",
@@ -2241,8 +2250,8 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskManagerPage.tsx",
-      "sha256": "0a86328acd4f7a0a20cdfe0ee151eefc7380224afdf5de17e559991081994dad",
-      "upstream_sha256": "ae47dfb420b169630761ef0290b5f5e248dd5a75e605fdf7ccc658bb32b2a476"
+      "sha256": "af551cc1a4689f1f5fa9957839313bc97025c2a575a4be8734d51212755ecf2c",
+      "upstream_sha256": "4e467dacbc66825cdc3ac849bf1ca9b57e25f96e63f8388ef6c1891dae75c018"
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskMenu.module.css",
@@ -2254,7 +2263,7 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/TaskRuleControls.tsx",
-      "sha256": "8495aeafd27175fca1f9d0b37100618fd4f694c62b19a485607e0cbb28c9c9fc"
+      "sha256": "afe469d0a977a8edcbd3fb86d5b7bb0f94e4572d4e1e61a8bdf89bae4e0c5b9d"
     },
     {
       "path": "packages/client/ui-schedule/src/client/catalog-source.ts",
@@ -2310,7 +2319,7 @@
     },
     {
       "path": "packages/client/ui-schedule/src/client/schedule-turn.ts",
-      "sha256": "9288ebbce0187978ee9da5bade3d006f420027a35c4ffa24ff26941525b74907"
+      "sha256": "f73c6682a17f39eda56c895207d50a912121f52403dfdfb46f779af154fb649b"
     },
     {
       "path": "packages/client/ui-schedule/src/client/session-link.ts",
@@ -2354,7 +2363,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx",
-      "sha256": "18dd8763f4dea698aaa32da0e2e76e92cfc4fdff140fc02df1c30b38362437e7"
+      "sha256": "0dda3fe1f78597eec03b56aafb2620e2894835e21e4b2c59eb5085b964ad116f"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/DesktopChannelRow.module.css",
@@ -2362,7 +2371,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/DesktopChannelRow.tsx",
-      "sha256": "71fbeb6902cfc31c67545792ad24dc4a33bbf8caebf2a57768bf55822c7beb26"
+      "sha256": "98116940534daa30668b0bb777b8051033027d1abc4ffa1215f360353631d3b1"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/DesktopUpdateIndicator.module.css",
@@ -2378,7 +2387,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/DeveloperToolsRow.tsx",
-      "sha256": "13e0dde0f3313e970774429d1eb7378167737488851c161dfa355fce4e4cba50"
+      "sha256": "9278b2cb2766d51fd2822dc02fdae138faed52b3ea39e5af73933d98db929ee6"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/GeneralGroup.tsx",
@@ -2406,7 +2415,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/SettingsDocumentAction.tsx",
-      "sha256": "860d77a31d9bd73af95867c8c907f8cfae4f58d8b7aadd2c1f87bdcb3691e05e"
+      "sha256": "4733c0a15e38d44b2c741c059c379402ee7133c05680fd5e61a548c1c132af91"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
@@ -2430,7 +2439,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/desktop-channel-source.ts",
-      "sha256": "93795b04149931fce49335ae2ee6e8164fa1e2795efcc39a6f23e4b487fd79dd"
+      "sha256": "c53353f9892de1d15342016a690dbbd13795a186ce54429bd0ff15fd7fff297c"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/desktop-update-source.ts",
@@ -2442,11 +2451,11 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/client/index.ts",
-      "sha256": "6e1f62943746124b7533598443d9368cf925b000b80cb5ed216d28e4ffddb5a8"
+      "sha256": "027765b391ea23e6ac7997dfedbdda5b626197259c85ee141f6037364572f96d"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
-      "sha256": "fbdcbc4953257c46fe2d3d14ebfa39bb8804e977a9b696651739c51f73cc6684"
+      "sha256": "94468cdbc5d931f405b85d5e224c41fa3eef88c910eb2660ce821464efdf2528"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/settings-document-store.ts",
@@ -2470,7 +2479,7 @@
     },
     {
       "path": "packages/client/ui-settings-general/src/types.ts",
-      "sha256": "d92bd86daf8cb2588ca87772cd9cd5f16c222bb1de0c1a6fad1f5ff27ad80401"
+      "sha256": "475bbf024c932daacf2a513f17c74623c9033531b775e7dd6a28fc514a51118c"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/LoadingIndicator.module.css",
@@ -2490,11 +2499,11 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/TextPreview.module.css",
-      "sha256": "575a0ba2a3067ac48d37ab245dcb76223d8ad2dbe1564b067f5d4f69b85a2241"
+      "sha256": "3c2b0a12888a0d877edc2e20d419f6992de6169f77a01f768ff060d30f3fa0f6"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx",
-      "sha256": "e5332be09495968e55605b5289ce76bbebcb63739597a3691f0025674d3aa345"
+      "sha256": "40dde9ff02b9a087ac4289a954af28fe8b84fca08889dc1ec340fe27763c3d27"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/TextTitle.tsx",
@@ -2519,6 +2528,10 @@
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/definition.ts",
       "sha256": "6cf2dd02bb5edda4d1e4389d47ca8d1c3cd85bc81b44465ac9bfe7a06bf53e3e"
+    },
+    {
+      "path": "packages/client/ui-sidebar-documentpreview/src/client/directory-handoff.ts",
+      "sha256": "d14f01d9702f2c119817d131a60029852e208d626a9fb9bb72e52ed3b7b6e5dc"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/document/contract.ts",
@@ -2570,7 +2583,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/excel/excel.tsx",
-      "sha256": "ecd2ec7656f4d809a3ff7a5998fd03c2383cd171a24d07a35fb594639050e7fe"
+      "sha256": "1b1c537275978db54e9ba60967090fb3682db7e6604f37c9e6413ec46a22fad0"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/excel/format.ts",
@@ -2614,7 +2627,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/failure-line.ts",
-      "sha256": "0fecb6921fc2ae95cb62d1b3f5b9d15dce3ae81d997176700fb890b57ab6d4aa"
+      "sha256": "312a47320984cb35d998e1cf78acfb5fe5fc76f92c7d937dd23bd3f31da0165a"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/html/HtmlBody.module.css",
@@ -2658,7 +2671,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/image/ImageBody.tsx",
-      "sha256": "d991537ec3118103032b9cc5a811e26f6e5f54244d8cde74bc171db36d4bfebd"
+      "sha256": "d7ba2653f3a6253aa7e953b181f3cf0b05140b9e7a00268de35822d9b784855c"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/image/index.ts",
@@ -2674,7 +2687,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/index.ts",
-      "sha256": "3c33d8cba032f7c4d4e64f58e376de843420d47367dbde82faed387aec8d7fdf"
+      "sha256": "d10751ead8d2f81006ec180d84698cb39a61779caf255eccac21000fb4085775"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/locales.ts",
@@ -2718,7 +2731,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/office/FontNotice.tsx",
-      "sha256": "61f26ac45e91d3d4ff26ebd4bd578e69e507ebc296deffc010a082ae95e7a8e3"
+      "sha256": "62944c3d868724d6739fe17f8dd9576d5ef1a13ff1adb1c8231d8bd5d6bd9f4f"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/office/OfficeBody.module.css",
@@ -2790,7 +2803,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/pdf/pdf.tsx",
-      "sha256": "aa4c1ac1b1e48bfa2fabc4ec55b50b50289ef009c98f110d54731b63d8c07e81"
+      "sha256": "fa48971e52974062be7cb956e6b2332174ffed97af18f5c74ab1414e69d3dff6"
     },
     {
       "path": "packages/client/ui-sidebar-documentpreview/src/client/pdf/runtime.ts",
@@ -2862,7 +2875,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FileNavigator.tsx",
-      "sha256": "7ae266971a189ea28cdfc7533ee6d522121b43ac2476f918d434313fcb55cb68"
+      "sha256": "fad0374672a215a33d7506ad2aa8e11c6d22705eb842122ec4a4130f3160de0a"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FileTree.module.css",
@@ -2870,7 +2883,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FileTree.tsx",
-      "sha256": "74279e1ee67303a351815f4b180c403536807e62aca54b33fe31f371cc103ca6"
+      "sha256": "7cd67b39f54da4170a3820fcd999a09bf22f1515f99e2069aac23102d3a243fb"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesBody.module.css",
@@ -2878,7 +2891,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesBody.tsx",
-      "sha256": "f6e0643de437019f986e179289e05df533f5dd8cbc275b49f1d70e7b07c11120"
+      "sha256": "3aa50ca78d4723c8b11c009e3d57286cf50614fcd5e85f9bd21e015efc0073c3"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesTitle.tsx",
@@ -2894,7 +2907,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/definition.tsx",
-      "sha256": "6b2e24bee4d9918a85d635ca5a9df9ae2adc0080c66f3f27e6f912d450ad671a"
+      "sha256": "cd434548a3edac1a6f4f6f78ad2ea6c036ef8d4d158a6faefd88a3d7b7d5ed1e"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/directory-node.ts",
@@ -2902,11 +2915,11 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/face.ts",
-      "sha256": "9f3b97bf76fba7a64765b205a1d6a91cc5ee58fcd2fe7548271e422a3d5dbf62"
+      "sha256": "0ada9369604a1bc5179f252302d1d5bdcc668ac61ab701ee70c70bcb567fb8c0"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/index.ts",
-      "sha256": "c6a36df4a7f3282bb5847f9ea7490da10d95da0e1c575fe62f840505fc9bbe8d"
+      "sha256": "e8d94ebe1efd0eafc06675b696c8588df717793b923712dda8675e8dfcdd0b4c"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/locales.ts",
@@ -2934,11 +2947,11 @@
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/store.ts",
-      "sha256": "ddf1e5a65e66226ea457e7aeaf771e4224b43697d9f102383ee99e7a090c858b"
+      "sha256": "a5f71dffdcf0b23088dedb7f98e8a26d19c0e23b0984fcf784761bb5b0dc36f7"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/workspace-tree.ts",
-      "sha256": "d46a8c7b25fc4ca223f3ade6eb7af72c62a03d44ec55ec0399c6327baae9c3c3"
+      "sha256": "c65da343b02a5bf9df489fe38616addd2b08600a274dff8ab03ff91084fdd2dc"
     },
     {
       "path": "packages/client/ui-sidebar-files/src/css-modules.d.ts",
@@ -2998,7 +3011,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/shell/ExpandButton.tsx",
-      "sha256": "8e36e6cbde42e847a6071004c108bd95badc51f83c4760673bf1fa112ce90dfb"
+      "sha256": "9b5118c325ba63be5c03426b82dfb4367574a6cc30d862b6f635c1601823ae54"
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/shell/RightbarRoot.tsx",
@@ -3010,7 +3023,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx",
-      "sha256": "9dbf4ce158b5967c0e067f340032abdb0566fdd9ce5e2eae710b988a79f14103"
+      "sha256": "ee9991f8c8f1e778a1b5a8b7089c311a50ee33c219bb76d48c57fdb1c8928b99"
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/shell/TabMenuContent.tsx",
@@ -3054,7 +3067,7 @@
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/tabs/guide/GuideBody.tsx",
-      "sha256": "e91323974132b84f0b57eb600ef903df425061fc642685c699fa7214907518c0"
+      "sha256": "e6898db020ae7ee45da2f32af13052a94f3d34d4c1321d1467941cb59509fa9a"
     },
     {
       "path": "packages/client/ui-sidebar-right/src/client/tabs/guide/GuideMoreIcon.tsx",
@@ -3098,8 +3111,8 @@
     },
     {
       "path": "packages/client/ui-sidebar/src/client/SidebarRoot.tsx",
-      "sha256": "75a99055adc60debb84eb244c0ec1f8b6b9fd133fd37a29412b062cbeddba9a5",
-      "upstream_sha256": "0d5b30d114b01396ebca0694f397c1978dbeb88ab2c3c11e92f5989cf00df43a"
+      "sha256": "3c5fa37c7b3dae8bac2a14d2bced36380d6307ff268dc20afd11ffd23d67da96",
+      "upstream_sha256": "21bf1b0a892f8f434660f1ad0221b57cf055a97f6e65b345cbb653dc793cc63a"
     },
     {
       "path": "packages/client/ui-sidebar/src/client/contract/slots.ts",
@@ -3163,7 +3176,7 @@
     },
     {
       "path": "packages/client/ui-theme/src/client/FontFamilyRow.tsx",
-      "sha256": "0f556441a22d6ea6653c5f51ec5e823bea1491df702b61c2f369102cd40d3648"
+      "sha256": "06df7df55894fb421901b243810c979f016c2e7b2505c314abed3ca7d599a9e1"
     },
     {
       "path": "packages/client/ui-theme/src/client/FontSettingsGroup.module.css",
@@ -3171,7 +3184,7 @@
     },
     {
       "path": "packages/client/ui-theme/src/client/FontSettingsGroup.tsx",
-      "sha256": "6999da53dcde4c9f7f2c3fc931736daf595318c6b1c6ae96ee768c456a8b89c0"
+      "sha256": "35762929bcd49340aecf3c3588e1d95cd378f0a84430de47dcc739ac1e2a661c"
     },
     {
       "path": "packages/client/ui-theme/src/client/FontSizeRow.module.css",
@@ -3271,27 +3284,27 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/WorkspacePicker.tsx",
-      "sha256": "d5c2a1bd7d89ff624441ea6be2b7a64b09462f8768fab200a0c7fb70c4e2ac27"
+      "sha256": "0932e8754a7e5d7565f556a3685bce65afe061ed2f94811da1925e2376a554f9"
     },
     {
       "path": "packages/client/ui-workspace/src/client/contract/slots.ts",
-      "sha256": "a773216c0eefcecd8805ce96b771b0a9e926070415962120e38feda51396fa3b"
+      "sha256": "2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749"
     },
     {
       "path": "packages/client/ui-workspace/src/client/contract/toast.ts",
-      "sha256": "5bc1b5d0cebcd019b347aa4fea952f6f49ae002bb8d39c444c464957f0770792"
+      "sha256": "748d943b1e99c74193911f2022e7fc57a7021764c5687c02f883472498ee0c1e"
     },
     {
       "path": "packages/client/ui-workspace/src/client/index.ts",
-      "sha256": "65a90c712a37a6d6a1469a5aabf353c162dcf143a197b7ec888e11b2feae186c"
+      "sha256": "88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf"
     },
     {
       "path": "packages/client/ui-workspace/src/client/locales.ts",
-      "sha256": "90c12286ba2e4b799477531a6b95e68cf73697aeae99248d3d0357d20bfa11d9"
+      "sha256": "74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f"
     },
     {
       "path": "packages/client/ui-workspace/src/client/navigation.ts",
-      "sha256": "ac71f193fce9b02906fd4137f35823360759b1a52c89239fa75e47726fef31c0"
+      "sha256": "7e7991e573ffc8d118ec5837d3766a45ae8aba96185f182ad857e569638b5eea"
     },
     {
       "path": "packages/client/ui-workspace/src/client/path-suffix.ts",
@@ -3311,8 +3324,8 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/Rows.tsx",
-      "sha256": "50fd24e90be3ec2d88ed98fc061f6cf6034eabac36145388e37ce573d720ac20",
-      "upstream_sha256": "6891e48f79c332727924b93f1c62f8f585a546ac48a98faf13924851780558ef"
+      "sha256": "a83ba665ba49e29e319cdfb91837554341d7cb1f3f7dd2ae5da6cb5f03e167cf",
+      "upstream_sha256": "d8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7"
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css",
@@ -3320,15 +3333,15 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx",
-      "sha256": "8a78e2439f2733420e4cca6e4a73a7e62dd6a7041a87a4de18495220200a097e"
+      "sha256": "f5f2a8dec1b759d785503054d2a51fbbb8fdf2f5899c27b99838feeb0d516f2e"
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceDialogs.tsx",
-      "sha256": "dadaa24d30cd5f5fa1294f616b0a8ac1f410cda37ea3ce7f1964548aa823cad7"
+      "sha256": "e1665f5cbe8263475330417312c2698cd914b6c1dfe132639170771823ba4582"
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/ArchiveSession.tsx",
-      "sha256": "d8e470146de4825ced68e58e0f508feac6c10941bac3803b31e59d644a0bef67"
+      "sha256": "7f9e9917a868f4caab7831e1c0bb255b5c9dcbbc72036f46b232cc1763a16ecd"
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/PinSession.tsx",
@@ -3336,7 +3349,7 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/RenameSession.tsx",
-      "sha256": "fce6d02264d906651e6ce6d4a67b31ce8ea9290259fa6352ac87d9044cb6d34c"
+      "sha256": "59557cadfc74da1aafd1b0d7a93bd3759f2ce1e240621adb7ead9eca93b60144"
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/RowActionToast.tsx",
@@ -3364,11 +3377,11 @@
     },
     {
       "path": "packages/client/ui-workspace/src/client/toast/Toast.tsx",
-      "sha256": "fc16521dc94c351983c41218cc1b0df0d5ba78a2a46b40928918852163561a99"
+      "sha256": "73c24d641850519093135e56ec6894f23bd5dcdabb918f93c1c37227797092d7"
     },
     {
       "path": "packages/client/ui-workspace/src/client/toast/register.ts",
-      "sha256": "bb7a810c60c4bfdc56278743aba45099af570648dc479834646bec4b2392cb27"
+      "sha256": "befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9"
     },
     {
       "path": "packages/client/ui-workspace/src/client/tree.ts",
@@ -3388,7 +3401,7 @@
     },
     {
       "path": "packages/util/official-bundles/src/bundles.ts",
-      "sha256": "d536a5da86208eb1d8346f5d395c5f74cbecb89f0bba9fc969096028c20a7f15"
+      "sha256": "36368c3fbabd2fc354300718ef70d3da725bcebe6b36a81f700aadce07044ccc"
     },
     {
       "path": "packages/util/official-bundles/src/catalog.generated.ts",
@@ -3400,7 +3413,7 @@
     },
     {
       "path": "packages/util/official-bundles/src/plugin-manager.ts",
-      "sha256": "c75f48f5a0aaebb68f977145361c08d625ea440c5d7775dc82b6824fa6974946"
+      "sha256": "17a7614f7c4eb65f83454e48d9541f4c273e482814734fe8ed859891fa3e1213"
     },
     {
       "path": "packages/util/workspace-path/src/file-address.ts",
@@ -3408,7 +3421,7 @@
     },
     {
       "path": "packages/util/workspace-path/src/index.ts",
-      "sha256": "5bb8494cfd96e3fc1bad32db98c51c6247aaa5ef558956a4d12a12ca3cdbfb3d"
+      "sha256": "795ffa5133a7a2b829abcf838bd54b1695a7f1693fcbf1ac2cd12794de6e2cf7"
     }
   ]
 }

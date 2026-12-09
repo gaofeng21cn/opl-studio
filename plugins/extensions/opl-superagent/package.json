@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-superagent",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -15,7 +15,7 @@
   "description": "Independent official Superagent profile lifecycle and OPL entry point.",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1,

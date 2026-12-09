@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-channel-weixin",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Weixin iLink remote channel for One Person Lab Studio.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -15,7 +15,7 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1

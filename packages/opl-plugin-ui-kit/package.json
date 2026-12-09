@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-plugin-ui-kit",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": false,
   "type": "module",
   "description": "Public UI Kit and Settings Slot SDK for Tier 2 OPL App DSH client plugins.",
@@ -31,7 +31,7 @@
   ],
   "peerDependencies": {
     "react": ">=19.0.0",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.3 || >=0.2.3"
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.4 || >=0.2.3"
   },
   "engines": {
     "node": ">=24.0.0"

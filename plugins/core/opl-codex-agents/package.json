@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-codex-agents",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -19,7 +19,7 @@
   "description": "Official DSH Agent driver adapter for the existing persistent Codex App Server.",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -41,13 +41,13 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.2",
-    "@deepseek-ai/dsh": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-app-boot": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-atomic-write": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-error": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
+    "@deepseek-ai/cordis": "4.2.0-alpha.3",
+    "@deepseek-ai/dsh": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-app-boot": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-atomic-write": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-error": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.4",
     "dsh-superagent": "0.1.0"
   },
   "peerDependenciesMeta": {
