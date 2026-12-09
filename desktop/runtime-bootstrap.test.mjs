@@ -755,3 +755,30 @@ test("Full offline seed upgrade preserves newer pending Framework and discards o
   assert.equal(fs.existsSync(path.join(third.runtimeHome, "opl.pending")), false);
   assert.equal(fs.existsSync(path.join(third.runtimeHome, "opl.pending.json")), false);
 });
+
+test("packaged Linux Stable Full activates into XDG runtime root and captures Linux Official Profile intent", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-linux-xdg-"));
+  const homeDir = path.join(root, "home");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const full = createOfflineSeedPayload(path.join(root, "linux-full"), {
+    version: "1.0.5",
+    frameworkVersion: "2.0.0",
+    runtime_install_root_template: "~/.local/share/opl/runtime/current",
+    extraModules: { "modules/mas/opl-package.json": "{\"name\":\"mas\"}" }
+  });
+  const intent = captureStableOfficialProfileIntent({ homeDir, env: {}, platform: "linux" });
+  assert.equal(intent.status, "captured");
+  assert.equal(intent.stateDir, path.join(homeDir, ".local", "state", "opl"));
+
+  const result = await ensureStudioDesktopRuntime({
+    isPackaged: true,
+    resourcesPath: full.resourcesPath,
+    homeDir,
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "linux",
+    identity: "stable"
+  });
+  assert.equal(result.runtimeHome, path.join(homeDir, ".local", "share", "opl", "runtime", "current"));
+  assert.equal(fs.existsSync(path.join(result.runtimeHome, "modules/mas/opl-package.json")), true);
+  assert.equal(captureStableOfficialProfileIntent({ homeDir, env: {}, platform: "linux" }).status, "skipped");
+});

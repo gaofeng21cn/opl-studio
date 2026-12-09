@@ -36,20 +36,27 @@ export function officialProfileStateDirectory({ homeDir = os.homedir(), env = pr
     const localAppData = env.LOCALAPPDATA?.trim() || env.LocalAppData?.trim() || path.join(homeDir, "AppData", "Local");
     return path.join(localAppData, "OPL", "state");
   }
+  if (platform === "linux") {
+    const xdgState = env.XDG_STATE_HOME?.trim() || path.join(homeDir, ".local", "state");
+    return path.join(xdgState, "opl");
+  }
   return path.join(homeDir, "Library", "Application Support", "OPL", "state");
 }
 
 /** Capture before bootstrap creates owner state. Existing users never become first installs. */
-export function captureOfficialProfileAdmission({ homeDir = os.homedir(), env = process.env, persistIntent = true } = {}) {
-  const stateDir = officialProfileStateDirectory({ homeDir, env });
+export function captureOfficialProfileAdmission({ homeDir = os.homedir(), env = process.env, persistIntent = true, platform = process.platform } = {}) {
+  const stateDir = officialProfileStateDirectory({ homeDir, env, platform });
   const completePath = path.join(stateDir, COMPLETE_MARKER);
   const attemptPath = path.join(stateDir, ATTEMPT_MARKER);
   const intentPath = path.join(stateDir, INTENT_MARKER);
+  const xdgData = env.XDG_DATA_HOME?.trim() || path.join(homeDir, ".local", "share");
   const existingRuntime = Boolean(env.OPL_APP_OPL_BIN || env.OPL_COMMAND || env.OPL_FRAMEWORK_PACKAGE_ROOT)
     || [
       path.join(homeDir, ".opl", "one-person-lab"),
       path.join(homeDir, "Library", "Application Support", "OPL", "runtime", "current"),
-      path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime", "current")
+      path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime", "current"),
+      path.join(xdgData, "opl", "runtime", "current"),
+      path.join(xdgData, "opl-studio", "runtime", "current")
     ].some(exists);
   let reason = null;
   if (exists(completePath)) { regular(completePath); reason = "first_install_already_completed"; }
@@ -69,9 +76,9 @@ export function captureOfficialProfileAdmission({ homeDir = os.homedir(), env = 
 }
 
 /** Migrate a valid pre-bootstrap intent captured at the default home path into a later OPL_DATA_DIR target. */
-export function syncPreBootstrapOfficialProfileIntent({ preBootstrapHomeDir = os.homedir(), env = process.env } = {}) {
-  const targetStateDir = officialProfileStateDirectory({ homeDir: preBootstrapHomeDir, env });
-  const preBootstrapStateDir = officialProfileStateDirectory({ homeDir: preBootstrapHomeDir, env: {} });
+export function syncPreBootstrapOfficialProfileIntent({ preBootstrapHomeDir = os.homedir(), env = process.env, platform = process.platform } = {}) {
+  const targetStateDir = officialProfileStateDirectory({ homeDir: preBootstrapHomeDir, env, platform });
+  const preBootstrapStateDir = officialProfileStateDirectory({ homeDir: preBootstrapHomeDir, env: {}, platform });
   if (path.resolve(targetStateDir) === path.resolve(preBootstrapStateDir)) return false;
   if ([COMPLETE_MARKER, ATTEMPT_MARKER, INTENT_MARKER].some((marker) => exists(path.join(targetStateDir, marker)))) return false;
   const sourceIntentPath = path.join(preBootstrapStateDir, INTENT_MARKER);

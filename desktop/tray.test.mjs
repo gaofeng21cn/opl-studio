@@ -413,7 +413,10 @@ test("OPL App bridge caches tray activity between idle 3s heartbeats until TTL o
   const controlPath = join(dataDir, "control.sock");
   let listCalls = 0;
   let stateCalls = 0;
+  const sockets = new Set();
   const control = createServer(socket => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
     let buffer = "";
     socket.on("error", () => {});
     socket.on("data", chunk => {
@@ -443,7 +446,7 @@ test("OPL App bridge caches tray activity between idle 3s heartbeats until TTL o
   });
   t.after(async () => {
     await bridge.close();
-    control.closeAllConnections?.();
+    for (const socket of sockets) socket.destroy();
     if (control.listening) await new Promise(resolve => control.close(resolve));
     await rm(dataDir, { recursive: true, force: true });
   });

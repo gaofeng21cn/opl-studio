@@ -136,6 +136,32 @@ export async function verifyPackagedWindowsAsar({ resourcesDir }) {
   }
 }
 
+export function embedLinuxFullRuntimeResources({
+  projectDir,
+  resourcesDir,
+  platform = process.platform,
+  env = process.env,
+}) {
+  if (platform !== "linux" || env?.OPL_EMBED_FULL_RUNTIME !== "1") {
+    return { embedded: false };
+  }
+  if (!projectDir || !resourcesDir) {
+    throw new Error("Linux Full runtime embedding requires projectDir and resourcesDir");
+  }
+  const sourceDir = path.join(projectDir, "resources", "opl-studio-full-runtime");
+  for (const required of ["full-package-manifest.json", "opl-offline-seed.tar.zst"]) {
+    const file = path.join(sourceDir, required);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      throw new Error(`Linux Full runtime embedding requires ${required} under ${sourceDir}`);
+    }
+  }
+  const targetDir = path.join(resourcesDir, "opl-studio-full-runtime");
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  fs.cpSync(sourceDir, targetDir, { recursive: true });
+  return { embedded: true, targetDir };
+}
+
 export default async function afterPack(context) {
   const platform = context?.electronPlatformName || process.platform;
   const outputPath = writeAppUpdateConfig({
@@ -146,6 +172,9 @@ export default async function afterPack(context) {
   process.stdout.write(`Studio updater config written: ${outputPath}\n`);
   const appDir = platform === "darwin" ? resolvePackagedAppDir(context.appOutDir) : context.appOutDir;
   const resources = platform === "darwin" ? path.join(appDir, "Contents", "Resources") : path.join(appDir, "resources");
+  if (embedLinuxFullRuntimeResources({ projectDir: context?.packager?.projectDir, resourcesDir: resources, platform }).embedded) {
+    process.stdout.write("Bundled Linux Full offline seed into packaged resources\n");
+  }
   // Cross-architecture packaging is validated on the matching native runner.
   const nativeArchitecture = context.arch === 3 ? "arm64" : context.arch === 1 ? "x64" : null;
   if (platform !== process.platform || (nativeArchitecture && nativeArchitecture !== process.arch)) return;

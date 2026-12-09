@@ -113,7 +113,7 @@ test('Stable Windows and Linux package validators preserve published names', () 
       }
       fs.writeFileSync(path.join(outRoot, unpacked, platform === 'win32' ? 'One Person Lab.exe' : 'one-person-lab'), 'exe');
       if (platform === 'win32') writePackagedWslHostPayload(path.join(outRoot, unpacked, 'resources', 'opl-wsl-host'));
-      const assets = platform === 'win32' ? ['win-x64.exe'] : ['linux-x64.deb'];
+      const assets = platform === 'win32' ? ['win-x64.exe'] : ['linux-x64.AppImage', 'linux-x64.deb'];
       for (const asset of assets) fs.writeFileSync(path.join(outRoot, `One-Person-Lab-26.9.24-${asset}`), Buffer.alloc(2048));
       const result = validateDesktopPackage({ outRoot, platform, arch: 'x64', version: '26.9.24', identity: 'stable', requireDistribution: true });
       assert.equal(result.status, 'desktop_package_validated');
@@ -423,5 +423,24 @@ test('macOS Stable build plan defers inline app notarization when OPL_MACOS_DEFE
       { ...env, ...creds, OPL_MACOS_DEFER_NOTARIZATION: 'true' }
     );
     assert.equal(plan.args.includes('--config.mac.notarize=false'), false);
+  }
+});
+
+test('Linux Stable finalizeStableMetadata binds AppImage, blockmap size, and shellFingerprint into latest-linux.yml', () => {
+  const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-linux-meta-'));
+  try {
+    const plan = resolveStableBuildPlan(['--platform', 'linux', '--arch', 'x64'], env);
+    const appImageName = `One-Person-Lab-${env.OPL_RELEASE_VERSION}-linux-x64.AppImage`;
+    fs.writeFileSync(path.join(outRoot, appImageName), Buffer.from('fake-appimage-bytes'));
+    fs.writeFileSync(path.join(outRoot, `${appImageName}.blockmap`), Buffer.alloc(123));
+    finalizeStableMetadata({ outputRoot: outRoot, plan });
+    const feed = parse(fs.readFileSync(path.join(outRoot, 'latest-linux.yml'), 'utf8'));
+    assert.equal(feed.version, env.OPL_UPDATER_VERSION);
+    assert.equal(feed.path, appImageName);
+    assert.equal(feed.oplShellFingerprint, plan.shellFingerprint);
+    assert.equal(feed.files[0].url, appImageName);
+    assert.equal(feed.files[0].blockMapSize, 123);
+  } finally {
+    fs.rmSync(outRoot, { recursive: true, force: true });
   }
 });
