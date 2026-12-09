@@ -295,6 +295,7 @@ export function createDesktopUpdater({
   fallbackFeedConfig,
   releaseChannel,
   qualificationEnabled = false,
+  platform = null,
   mirrorOrigin,
   env = process.env,
   currentVersion,
@@ -306,7 +307,8 @@ export function createDesktopUpdater({
   onStateChange = () => undefined,
   beforeRestart = async () => undefined
 }) {
-  const supported = isPackaged && updateConfigAvailable && buildKind !== "local-development";
+  const linuxNonAppImage = platform === "linux" && !env?.APPIMAGE && !qualificationEnabled;
+  const supported = isPackaged && updateConfigAvailable && buildKind !== "local-development" && !linuxNonAppImage;
   // Electron reports its own version when running an unpackaged source host.
   const installedVersion = isPackaged ? currentVersion : undefined;
   const installedReleaseVersion = isPackaged && typeof currentReleaseVersion === "string" && currentReleaseVersion.trim()
@@ -343,7 +345,13 @@ export function createDesktopUpdater({
         ...baseState(installedVersion, installedShellFingerprint),
         supported: false,
         state: "unsupported",
-        reasonCode: buildKind === "local-development" ? "local_development_updates_disabled" : isPackaged ? "desktop_update_config_unavailable" : "desktop_updater_requires_packaged_app"
+        reasonCode: buildKind === "local-development"
+          ? "local_development_updates_disabled"
+          : linuxNonAppImage
+            ? "linux_deb_uses_package_manager"
+            : isPackaged
+              ? "desktop_update_config_unavailable"
+              : "desktop_updater_requires_packaged_app"
       };
 
   state = {

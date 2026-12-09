@@ -626,3 +626,50 @@ test("Track 4 falls back cleanly from HK mirror to GitHub on check, manual apply
     assert.match(updater.snapshot().message, /failed on github/);
   }
 });
+
+test("Linux updater disables self-OTA on non-AppImage deb installs while enabling AppImage blockmap OTA", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-updater-linux-"));
+  try {
+    const appUpdateYml = path.join(tmpDir, "app-update.yml");
+    fs.writeFileSync(appUpdateYml, "provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\nupdaterCacheDirName: One Person Lab\n");
+
+    let checkCalls = 0;
+    const debAutoUpdater = new FakeAutoUpdater();
+    debAutoUpdater.checkForUpdates = async () => { checkCalls += 1; return {}; };
+    const debUpdater = createDesktopUpdater({
+      autoUpdater: debAutoUpdater,
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      platform: "linux",
+      currentVersion: "1.0.5",
+      env: {}
+    });
+    const debSnap = await debUpdater.perform("check");
+    assert.equal(debSnap.supported, false);
+    assert.equal(debSnap.state, "unsupported");
+    assert.equal(debSnap.reasonCode, "linux_deb_uses_package_manager");
+    assert.equal(checkCalls, 0);
+
+    const appImageUpdater = createDesktopUpdater({
+      autoUpdater: new FakeAutoUpdater(),
+      isPackaged: true,
+      updateConfigPath: appUpdateYml,
+      releaseChannel: "stable",
+      platform: "linux",
+      currentVersion: "1.0.5",
+      env: { APPIMAGE: "/opt/One-Person-Lab.AppImage" }
+    });
+    assert.equal(appImageUpdater.snapshot().supported, true);
+    assert.equal(appImageUpdater.snapshot().feedSource, "mirror");
+
+    const [oldBm, newBm] = resolveOplBlockMapUrls(
+      new URL("https://dl.medopl.com/app-releases/latest/One-Person-Lab-1.0.6-linux-x64.AppImage"),
+      { oldVersion: "1.0.5", newVersion: "1.0.6", oldReleaseVersion: "1.0.5" }
+    );
+    assert.equal(oldBm.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-1.0.5-linux-x64.AppImage.blockmap");
+    assert.equal(newBm.href, "https://dl.medopl.com/app-releases/latest/One-Person-Lab-1.0.6-linux-x64.AppImage.blockmap");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
