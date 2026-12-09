@@ -409,6 +409,10 @@ export function assertPackagedWslHostPayloadBytes(directory) {
   };
 }
 
+export function isExcludedFromGuestHostArchive(relativePath) {
+  return relativePath.startsWith('runtime/') || relativePath.startsWith('full-runtime/');
+}
+
 export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot = process.env.OPL_APP_REPO_ROOT,
   frameworkRef = process.env.OPL_STANDARD_PAYLOAD_FRAMEWORK_REF, output = path.join(root, 'resources/opl-wsl-host') } = {}) {
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Windows guest Host dependencies must be built and executed on Linux x64');
@@ -440,7 +444,7 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       if (smoke.status !== 0 || !smoke.stdout.includes('OPL_PACKAGED_HOST_READY')) {
         throw new Error(`Linux guest Host smoke failed: ${smoke.stderr || smoke.error?.message || smoke.status}`);
       }
-      const archiveEntries = payloadFiles(materialized).filter(item => !item.path.startsWith('runtime/'));
+      const archiveEntries = payloadFiles(materialized).filter(item => !isExcludedFromGuestHostArchive(item.path));
       const list = path.join(staging, 'guest-host-files');
       fs.writeFileSync(list, archiveEntries.map(item => item.path).join('\0') + '\0');
       fs.mkdirSync(output, { recursive: true });

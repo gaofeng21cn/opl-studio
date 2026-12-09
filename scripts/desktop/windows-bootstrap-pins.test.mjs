@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveWindowsBootstrapPins } from './prepare-wsl-host-payload.mjs';
+import { isExcludedFromGuestHostArchive, resolveWindowsBootstrapPins } from './prepare-wsl-host-payload.mjs';
 
 function fixture() {
   return {
@@ -23,5 +23,22 @@ test('rejects another platform, mismatched Codex version and unverified archives
   for (const mutate of [x => { x.resolved.platform = 'darwin'; }, x => { x.resolved.dependencies[1].install_metadata.npm_platform.version = '0.161.0-linux-x64'; }, x => { delete x.resolved.dependencies[0].archive_sha256; }]) {
     const x = fixture(); mutate(x);
     assert.throws(() => resolveWindowsBootstrapPins(x.policy, x.qualification, x.resolved));
+  }
+});
+test('guest-host.tar.gz excludes runtime/ and full-runtime/ payloads already shipped on NTFS', () => {
+  for (const excluded of [
+    'runtime/node.tar.gz',
+    'runtime/opl-wsl-base-x64.tar.zst',
+    'full-runtime/opl-offline-seed.tar.zst',
+    'full-runtime/manifest/full-package-manifest.json',
+  ]) {
+    assert.equal(isExcludedFromGuestHostArchive(excluded), true, excluded);
+  }
+  for (const included of [
+    'desktop/windows-guest-host.mjs',
+    'package.json',
+    'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs',
+  ]) {
+    assert.equal(isExcludedFromGuestHostArchive(included), false, included);
   }
 });
