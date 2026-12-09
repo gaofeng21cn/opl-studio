@@ -72,6 +72,105 @@ function resolveOplHomeDir(env) {
   return path.join(resolveHomeDir(env), ".opl");
 }
 
+function resolveFamilyUnifiedDataRoot(env) {
+  if (env.OPL_FAMILY_DATA_ROOT?.trim()) {
+    return path.resolve(env.OPL_FAMILY_DATA_ROOT.trim());
+  }
+  const home = resolveHomeDir(env);
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "OPL", "data");
+  }
+  if (process.platform === "win32") {
+    const appData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return path.join(appData, "OPL", "data");
+  }
+  const xdgData = env.XDG_DATA_HOME?.trim() || path.join(home, ".local", "share");
+  return path.join(xdgData, "opl", "data");
+}
+
+function resolveFamilyCacheRoots(env) {
+  if (env.OPL_FAMILY_CACHE_ROOT?.trim()) {
+    return [path.resolve(env.OPL_FAMILY_CACHE_ROOT.trim())];
+  }
+  const home = resolveHomeDir(env);
+  const roots = [];
+  if (process.platform === "darwin") {
+    const cachesParent = path.join(home, "Library", "Caches");
+    if (fs.existsSync(cachesParent)) {
+      try {
+        for (const entry of fs.readdirSync(cachesParent, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+          if (!entry.name.startsWith("com.onepersonlab.")) continue;
+          if (entry.name === "com.onepersonlab.opl-session-vault") continue;
+          roots.push(path.join(cachesParent, entry.name));
+        }
+      } catch {}
+    }
+  } else if (process.platform === "linux") {
+    const xdgCache = env.XDG_CACHE_HOME?.trim() || path.join(home, ".cache");
+    const oplCache = path.join(xdgCache, "opl");
+    if (fs.existsSync(oplCache)) roots.push(oplCache);
+  }
+  roots.sort();
+  return roots;
+}
+
+async function scanFamilyHygieneAsync(env, { seenInodes = new Set(), counter = { ops: 0 } } = {}) {
+  const home = resolveHomeDir(env);
+  const unifiedDataRoot = resolveFamilyUnifiedDataRoot(env);
+  const apps = [];
+  let unifiedDataBytes = 0;
+
+  if (fs.existsSync(unifiedDataRoot)) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(unifiedDataRoot, { withFileTypes: true });
+    } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+      const appDir = path.join(unifiedDataRoot, entry.name);
+      const measured = await measureDirectoryAsync(appDir, { seenInodes, counter });
+      if (!measured.exists) continue;
+      unifiedDataBytes += measured.bytes;
+      apps.push({
+        id: entry.name,
+        bytes: measured.bytes,
+        fileCount: measured.fileCount
+      });
+    }
+  }
+  apps.sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id));
+
+  const legacySpecs = [
+    { appId: "iphone-steward", label: "~/.local/share/iphone-steward", rel: [".local", "share", "iphone-steward"] },
+    { appId: "opl-photo-restore", label: "~/Library/Application Support/OldPhotoRestore", rel: ["Library", "Application Support", "OldPhotoRestore"] },
+    { appId: "opl-photo-restore", label: "~/.local/share/opl-photo-restore", rel: [".local", "share", "opl-photo-restore"] },
+    { appId: "u60-pro-companion", label: "~/.config/u60-pro-companion", rel: [".config", "u60-pro-companion"] },
+    { appId: "opl-session-vault", label: "~/.config/agent-session-vault/archive-staging", rel: [".config", "agent-session-vault", "archive-staging"] }
+  ];
+  const legacyRemnants = [];
+  for (const spec of legacySpecs) {
+    const legacyPath = path.join(home, ...spec.rel);
+    const measured = await measureDirectoryAsync(legacyPath, { seenInodes, counter });
+    if (measured.exists && (measured.bytes > 0 || measured.fileCount > 0)) {
+      legacyRemnants.push({
+        appId: spec.appId,
+        label: spec.label,
+        bytes: measured.bytes,
+        fileCount: measured.fileCount
+      });
+    }
+  }
+  legacyRemnants.sort((a, b) => b.bytes - a.bytes || a.appId.localeCompare(b.appId));
+
+  return {
+    status: legacyRemnants.length === 0 ? "clean" : "legacy_detected",
+    unifiedDataBytes,
+    apps,
+    legacyRemnants
+  };
+}
+
 function resolveWorkbenchStateFile(env) {
   const explicit = env.OPL_STUDIO_DATA_ROOT || env.OPL_STATE_DIR;
   if (explicit) {
@@ -888,11 +987,19 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
       seenInodes,
       counter
     });
+    const familyCacheRoots = resolveFamilyCacheRoots(env);
+    const familyCachesScan = await scanSafeFileCategoryAsync("family_caches", familyCacheRoots, {
+      cutoffMs: cacheCutoffMs,
+      seenInodes,
+      counter
+    });
+    const familyHygiene = await scanFamilyHygieneAsync(env, { seenInodes, counter });
 
     const scanned = [
       oldEnginesScan,
       packageCacheScan,
       appCacheScan,
+      familyCachesScan,
       codexLogsScan,
       appLogsScan
     ];
@@ -1011,6 +1118,13 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
         truncated: false
       });
     }
+    if (familyHygiene.unifiedDataBytes > 0) {
+      protectedCategories.push({
+        id: "family_unified_data",
+        bytes: familyHygiene.unifiedDataBytes,
+        truncated: false
+      });
+    }
     if (hasRuntimeSubstrate && runtimeSubstrateBytes > 0) {
       protectedCategories.push({
         id: "runtime_substrate",
@@ -1036,7 +1150,7 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
       { id: "engines_runtime", bytes: activeEnginesTotal },
       { id: "installed_agents", bytes: installedAgentsBytes },
       { id: "conversations_memory", bytes: codexHomeMeasured.bytes },
-      { id: "app_data", bytes: appDataBytes + activeNonReclaimableLogCacheBytes },
+      { id: "app_data", bytes: appDataBytes + familyHygiene.unifiedDataBytes + activeNonReclaimableLogCacheBytes },
       { id: "reclaimable", bytes: reclaimableBytes }
     ];
 
@@ -1047,7 +1161,8 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
       reclaimable_bytes: reclaimableBytes,
       segments,
       categories,
-      protectedCategories
+      protectedCategories,
+      family_hygiene: familyHygiene
     };
     inventoryCache = { atMs: Date.now(), payload };
     return payload;
@@ -1388,12 +1503,14 @@ export function createWorkbenchServicesAdapter({ client, env = process.env, defa
           codex_logs: [path.join(resolveCodexHome(env), "log")],
           app_logs: appLogsRoots,
           app_cache: [env.OPL_STUDIO_CACHE_ROOT || ""].filter(Boolean),
+          family_caches: resolveFamilyCacheRoots(env),
           package_cache: packageCacheRoots
         };
         const cutoffs = {
           codex_logs: Date.now() - LOG_ACTIVE_WINDOW_MS,
           app_logs: Date.now() - LOG_ACTIVE_WINDOW_MS,
           app_cache: Date.now() - CACHE_ACTIVE_WINDOW_MS,
+          family_caches: Date.now() - CACHE_ACTIVE_WINDOW_MS,
           package_cache: Infinity
         };
         const leasedVersions = readLiveLeasedEngineVersions(runtimeRoot);

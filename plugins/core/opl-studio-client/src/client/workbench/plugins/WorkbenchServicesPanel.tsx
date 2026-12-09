@@ -129,6 +129,14 @@ function categoryMeta(category: Record<string, any>, zh: boolean): { title: stri
         : 'Renderer and UI cache files, automatically rebuilt on demand.'
     };
   }
+  if (id === 'family_caches') {
+    return {
+      title: zh ? 'OPL 家族应用缓存' : 'OPL family app caches',
+      description: zh
+        ? '独立家族应用在系统缓存目录中的可重建缓存文件，清理不影响业务数据。'
+        : 'Rebuildable cache files from standalone OPL family apps; clearing does not affect user data.'
+    };
+  }
   if (id === 'codex_logs') {
     return {
       title: zh ? 'Codex 运行日志' : 'Codex runtime logs',
@@ -182,6 +190,12 @@ function protectedCategoryMeta(category: Record<string, any>, zh: boolean): { ti
     return {
       title: zh ? 'App 核心数据与工作区索引' : 'App core data & workspace state',
       subtitle: zh ? '工作区数据库、计划任务与连接授权记录' : 'Workspace database, scheduled tasks, and connection grants'
+    };
+  }
+  if (id === 'family_unified_data') {
+    return {
+      title: zh ? 'OPL 家族统一数据目录' : 'OPL family unified data',
+      subtitle: zh ? '独立家族应用收编后的统一业务数据（严禁误删）' : 'Unified business data adopted from standalone OPL family apps (always retained)'
     };
   }
   if (id === 'runtime_substrate') {
@@ -557,6 +571,47 @@ export function StorageCleanupPanel(props: Props) {
         </article>;
       }) : <p className="storage-muted">{zh ? '当前没有可清理的旧版引擎、缓存或过期日志。' : 'No old engine slots, caches, or stale logs to clean right now.'}</p>}
     </section>
+
+    {inventory.data?.family_hygiene ? (() => {
+      const hygiene = record(inventory.data.family_hygiene);
+      const familyApps = rows(hygiene.apps);
+      const legacyRemnants = rows(hygiene.legacyRemnants);
+      const isClean = hygiene.status === 'clean';
+      return <section className="storage-family-hygiene-section" aria-labelledby="storage-family-hygiene-title" data-testid="opl-storage-family-hygiene">
+        <div className="storage-section-header-row">
+          <h4 id="storage-family-hygiene-title">{zh ? 'OPL 家族目录与旧数据健康' : 'OPL Family Directory & Legacy Hygiene'}</h4>
+          <span className={isClean ? 'storage-retained-badge' : 'storage-hygiene-warn-badge'}>
+            {isClean
+              ? (zh ? '家族目录已统一' : 'Unified & clean')
+              : (zh ? `发现 ${legacyRemnants.length} 处旧目录残留` : `${legacyRemnants.length} legacy path(s) found`)}
+          </span>
+        </div>
+        {familyApps.length > 0 ? (
+          <div className="storage-family-app-chips">
+            {familyApps.map(app => <span key={app.id} className="storage-family-app-chip">
+              <span>{app.id}</span>
+              <strong>{formatBytes(app.bytes, props.locale, '0 B')}</strong>
+            </span>)}
+          </div>
+        ) : (
+          <p className="storage-muted">{zh ? '当前统一数据目录暂无独立家族应用记录。' : 'No standalone OPL family app data found in the unified root yet.'}</p>
+        )}
+        {legacyRemnants.length > 0 ? (
+          <div className="storage-hygiene-remnants">
+            <p className="storage-muted">{zh ? '检测到以下尚未收编的历史旧目录，升级并启动对应家族应用后会自动无损迁移：' : 'Un-adopted legacy directories detected; launching the updated family app migrates them automatically:'}</p>
+            {legacyRemnants.map(item => <div key={`${item.appId}:${item.label}`} className="storage-retained-row">
+              <div className="storage-retained-info">
+                <strong>{item.appId}</strong>
+                <small>{item.label}</small>
+              </div>
+              <div className="storage-retained-size">
+                <strong>{formatBytes(item.bytes, props.locale, '0 B')}</strong>
+              </div>
+            </div>)}
+          </div>
+        ) : null}
+      </section>;
+    })() : null}
 
     <section className="storage-retained-section" aria-labelledby="storage-retained-title">
       <h4 id="storage-retained-title">{zh ? '保留的核心数据（不会被清理）' : 'Retained Core Data (Protected)'}</h4>

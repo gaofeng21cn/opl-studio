@@ -329,3 +329,62 @@ test("Interactive Studio CodexAppServerTransport & AgyStreamTransport hold PID l
   const thirdReply = await agyTransport.sendMessage({ prompt: "hi 3", cwd: root });
   assert.equal(thirdReply.finalMessage, "healthy reply");
 });
+
+test("Storage inventory reports OPL family unified data, legacy hygiene status, and cleans stale family caches safely", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-family-hygiene-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const unifiedDataRoot = path.join(root, "Library", "Application Support", "OPL", "data");
+  const iphoneData = path.join(unifiedDataRoot, "iphone-steward");
+  const photoData = path.join(unifiedDataRoot, "opl-photo-restore");
+  fs.mkdirSync(iphoneData, { recursive: true });
+  fs.mkdirSync(photoData, { recursive: true });
+  fs.writeFileSync(path.join(iphoneData, "state.db"), "iphone-steward-unified-data");
+  fs.writeFileSync(path.join(photoData, "jobs.json"), "photo-restore-unified-data-12345");
+
+  const familyCacheRoot = path.join(root, "Library", "Caches", "com.onepersonlab.iphone-steward");
+  fs.mkdirSync(familyCacheRoot, { recursive: true });
+  const staleCacheFile = path.join(familyCacheRoot, "thumb.cache");
+  fs.writeFileSync(staleCacheFile, "stale-thumbnail-cache-bytes");
+  const oldTime = new Date(Date.now() - 10 * 60 * 1000);
+  fs.utimesSync(staleCacheFile, oldTime, oldTime);
+
+  const legacyDir = path.join(root, ".local", "share", "iphone-steward");
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, "old.db"), "legacy-data");
+
+  const adapter = createWorkbenchServicesAdapter({
+    client: { async call() { return {}; } },
+    env: {
+      HOME: root,
+      OPL_STATE_DIR: path.join(root, "state"),
+      OPL_RUNTIME_ROOT: path.join(root, "runtime"),
+      CODEX_HOME: path.join(root, "codex-home"),
+      OPL_FAMILY_DATA_ROOT: unifiedDataRoot,
+      OPL_FAMILY_CACHE_ROOT: familyCacheRoot
+    }
+  });
+
+  const invWithLegacy = await adapter.read("workbench#inventory", { refresh: true });
+  assert.equal(invWithLegacy.family_hygiene.status, "legacy_detected");
+  assert.equal(invWithLegacy.family_hygiene.apps.length, 2);
+  assert.equal(invWithLegacy.family_hygiene.legacyRemnants.length, 1);
+  assert.equal(invWithLegacy.family_hygiene.legacyRemnants[0].appId, "iphone-steward");
+
+  const protectedUnified = invWithLegacy.protectedCategories.find((c) => c.id === "family_unified_data");
+  assert.ok(protectedUnified && protectedUnified.bytes > 0);
+
+  const familyCacheCat = invWithLegacy.categories.find((c) => c.id === "family_caches");
+  assert.ok(familyCacheCat && familyCacheCat.files.length === 1);
+
+  const cleaned = await adapter.execute("workbench#cleanup", { ids: familyCacheCat.files.map((f) => f.id) });
+  assert.equal(cleaned.status, "executed");
+  assert.equal(cleaned.result.deletedCount, 1);
+  assert.equal(fs.existsSync(staleCacheFile), false);
+  assert.equal(fs.existsSync(path.join(iphoneData, "state.db")), true, "unified family data must stay protected");
+
+  fs.rmSync(legacyDir, { recursive: true, force: true });
+  const invClean = await adapter.read("workbench#inventory", { refresh: true });
+  assert.equal(invClean.family_hygiene.status, "clean");
+  assert.equal(invClean.family_hygiene.legacyRemnants.length, 0);
+});
