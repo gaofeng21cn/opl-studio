@@ -295,7 +295,7 @@ test("Liquid Glass catalog cards project size, date, sort modes, local CLI host 
   const { DSH_PLUGIN_DESCRIPTORS } = await import("../../packages/host-kit/dsh-plugin-catalog.mjs");
 
   expect(DSH_PLUGIN_DESCRIPTORS.some((entry: { pluginId: string }) => entry.pluginId === "opl-media-preview")).toBe(true);
-  expect(DSH_PLUGIN_DESCRIPTORS.length).toBe(18);
+  expect(DSH_PLUGIN_DESCRIPTORS.length).toBe(17);
   expect(humanizeSoftwareActionError("Error invoking remote method 'opl:invoke': Error: PACK_LOCK_MISMATCH", "zh")).toContain("完整性校验");
   expect(humanizeSoftwareActionError("gateway_session_expired", "zh")).toContain("重新登录 OPL 账号");
   expect(humanizeSoftwareActionError("package_not_entitled", "zh")).toContain("安装授权");

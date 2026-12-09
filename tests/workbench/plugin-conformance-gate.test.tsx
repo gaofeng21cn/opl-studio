@@ -229,7 +229,7 @@ test("Tier 2 settings slots declare bilingual titles and search keywords, and re
   const tier2SlotOwners = [
     "plugins/extensions/opl-team-bots/src/client/plugin.tsx",
     "plugins/extensions/opl-superagent/src/client/plugin.tsx",
-    "plugins/core/opl-studio-client/src/client/composition/billionContextSettingsSlot.tsx",
+    "plugins/core/opl-studio-client/src/client/composition/computerUseSettingsSlot.tsx",
     "templates/plugin-devkit/tier2-dsh-client-plugin/src/client/plugin.tsx"
   ];
   for (const relPath of tier2SlotOwners) {

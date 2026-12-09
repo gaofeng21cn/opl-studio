@@ -60,14 +60,12 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
       const [updatingAll, setUpdatingAll] = useState(false);
       const [pluginSummary, setPluginSummary] = useState<SoftwareUpdatesSummary>({
         dshUpdatesCount: 0,
-        externalUpdatablePlugins: [],
-        billionContextUpdateReady: false
+        externalUpdatablePlugins: []
       });
       const [updateAllNotice, setUpdateAllNotice] = useState<{ tone: "neutral" | "success" | "attention"; message: string } | null>(null);
       const handlePluginSummary = useCallback((summary: SoftwareUpdatesSummary) => {
         setPluginSummary(current => (
           current.dshUpdatesCount === summary.dshUpdatesCount
-          && current.billionContextUpdateReady === summary.billionContextUpdateReady
           && current.externalUpdatablePlugins.length === summary.externalUpdatablePlugins.length
           && current.externalUpdatablePlugins.every((item, idx) => item.pluginId === summary.externalUpdatablePlugins[idx]?.pluginId)
             ? current : summary
@@ -125,9 +123,6 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
           const bridge = typeof window === "undefined" ? undefined : window.oplStudio;
           if (typeof bridge?.readDshPluginCatalog === "function") {
             await bridge.readDshPluginCatalog({ includeUpdates: true, channel: selectedTrack }).catch(() => undefined);
-          } else if (typeof bridge?.manageBillionContext === "function") {
-            const current = await bridge.readBillionContext?.().catch(() => null);
-            if (current?.installed) await bridge.manageBillionContext({ operation: "check" }).catch(() => undefined);
           }
           if (nativeAppUpdate?.supported && appCheckIntent && onHostAction) {
             onHostAction(appCheckIntent);
@@ -171,11 +166,6 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
             try {
               if (typeof bridge?.manageDshPlugin === "function") {
                 await bridge.manageDshPlugin({ pluginId: plugin.pluginId, operation: "update" });
-                appliedCount += 1;
-                restartNeeded = true;
-                onDshRestartRequired?.();
-              } else if (plugin.pluginId === "billion-context" && typeof bridge?.manageBillionContext === "function") {
-                await bridge.manageBillionContext({ operation: "update" });
                 appliedCount += 1;
                 restartNeeded = true;
                 onDshRestartRequired?.();

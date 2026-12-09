@@ -18,12 +18,7 @@ import {
   applyPendingExternalPluginRemovalsOnBoot,
   manageExternalNpmDshPlugin
 } from "../../packages/host-kit/src/profile-plugin-updates.mjs";
-import {
-  cancelPendingContextOperation,
-  clearPendingContextOperation,
-  readPendingContextOperation,
-  stageContextPluginOperation
-} from "../../plugins/core/opl-codex-native/src/billion-context.mjs";
+
 import { readProfileManifest, initProfile } from "@deepseek-ai/dsh-app-boot";
 import { classifyAndRefreshDshPluginUpdate } from "../../plugins/core/opl-host-core/src/service.mjs";
 import { bootOplStudioHost } from "./dsh/host.mjs";
@@ -52,27 +47,29 @@ test("optional plugin preferences persist native DSH patches and reject core plu
     const catalog = buildDshPluginCatalog({
       dshProfileDir: profileDir,
       disabledAtBoot: [],
-      billionContext: {
-        enabled: true,
+      externalEntries: [{
+        pluginId: "libreoffice-kit",
         installed: true,
+        enabled: true,
+        active: true,
         version: "0.3.0",
         availableVersion: "0.3.1",
         updateAvailable: true,
         activeVersion: "0.3.0",
-        active: true,
         startupFailed: false,
+        pendingRestart: true,
         pendingOperation: "update",
         pendingVersion: "0.3.1"
-      }
+      }]
     });
     assert.equal(catalog.restartRequired, true);
     const teamBots = catalog.entries.find(e => e.pluginId === "opl-team-bots");
     assert.equal(teamBots?.enabled, false);
     assert.equal(teamBots?.active, true);
     assert.equal(teamBots?.pendingRestart, true);
-    const billion = catalog.entries.find(e => e.pluginId === "billion-context");
-    assert.equal(billion?.pendingOperation, "update");
-    assert.equal(billion?.pendingVersion, "0.3.1");
+    const libreoffice = catalog.entries.find(e => e.pluginId === "libreoffice-kit");
+    assert.equal(libreoffice?.pendingOperation, "update");
+    assert.equal(libreoffice?.pendingVersion, "0.3.1");
     assert.ok(catalog.entries.some(e => e.pluginId === "opl-host-core" && e.tier === "core_runtime"));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -101,26 +98,6 @@ test("DSH plugin activity keeps newest 50 records atomically", async () => {
   }
 });
 
-test("billion-context staged pending operation tolerates corrupt files and clears cleanly", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-bc-pending-test-"));
-  const profileDir = path.join(root, "profile");
-  fs.mkdirSync(profileDir, { recursive: true });
-  try {
-    assert.equal(readPendingContextOperation(profileDir), null);
-    fs.writeFileSync(path.join(profileDir, "billion-context-pending.json"), "{bad json");
-    assert.equal(readPendingContextOperation(profileDir), null);
-
-    fs.writeFileSync(
-      path.join(profileDir, "billion-context-pending.json"),
-      JSON.stringify({ schema: "opl_billion_context_pending.v1", operation: "update", targetVersion: "0.4.0" })
-    );
-    assert.deepEqual(readPendingContextOperation(profileDir)?.targetVersion, "0.4.0");
-    clearPendingContextOperation(profileDir);
-    assert.equal(readPendingContextOperation(profileDir), null);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
 
 test("classifyAndRefreshDshPluginUpdate honestly separates renderer_reload from restart_required", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-dsh-reload-mode-"));
@@ -239,7 +216,7 @@ test("classifyAndRefreshDshPluginUpdate honestly separates renderer_reload from 
 test("validateExternalDshPackageName and open external npm DSH plugin lifecycle enforce safety and reconcile on boot", async () => {
   assert.equal(validateExternalDshPackageName("  @community/dsh-notes "), "@community/dsh-notes");
   assert.throws(() => validateExternalDshPackageName("@gaofeng21cn/opl-host-core"), /First-party/);
-  assert.throws(() => validateExternalDshPackageName("billion-context"), /already managed/);
+  assert.throws(() => validateExternalDshPackageName("@deepseek-ai/libreoffice-kit"), /already managed/);
   assert.throws(() => validateExternalDshPackageName("https://evil.test/pkg.tgz"), /Invalid npm package name/);
   assert.throws(() => validateExternalDshPackageName("--flag"), /Invalid npm package name/);
 
@@ -468,27 +445,6 @@ test("external npm plugin updates preserve disabled choice and staged removals a
   }
 });
 
-test("cancelPendingContextOperation restores billion-context bundle selection after staged removal", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-bc-cancel-remove-"));
-  const profileDir = path.join(root, "profile");
-  fs.mkdirSync(profileDir, { recursive: true });
-  try {
-    fs.writeFileSync(path.join(profileDir, "package.json"), JSON.stringify({
-      name: "opl-studio-profile",
-      private: true,
-      dependencies: { "billion-context": "1.0.0" },
-      dsh: { profile: { bundles: ["billion-context"] } }
-    }, null, 2));
-    await stageContextPluginOperation({ dshProfileDir: profileDir }, "remove", "1.0.0");
-    assert.equal(readProfileManifest("opl-studio", profileDir).dsh?.profile?.bundles?.includes("billion-context"), false);
-    assert.equal(readPendingContextOperation(profileDir)?.operation, "remove");
-    await cancelPendingContextOperation({ dshProfileDir: profileDir });
-    assert.equal(readPendingContextOperation(profileDir), null);
-    assert.equal(readProfileManifest("opl-studio", profileDir).dsh?.profile?.bundles?.includes("billion-context"), true);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
 
 test("external npm plugin update respects disable or staged removal made while download is in flight", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-open-dsh-toctou-"));
@@ -563,7 +519,7 @@ test("external npm plugin update respects disable or staged removal made while d
   }
 });
 
-test("repeated staged removal preserves original enabled state on cancel for external plugins and billion-context", async () => {
+test("repeated staged removal preserves original enabled state on cancel for external plugins", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-repeat-stage-remove-"));
   const home = path.join(root, "home");
   const profileDir = path.join(root, "profile");
@@ -606,19 +562,6 @@ test("repeated staged removal preserves original enabled state on cancel for ext
     });
     assert.equal(readUserExternalDshPlugins(profileDir)["@community/dsh-repeat"]?.enabled, true);
     assert.equal(readProfileManifest("opl-studio", profileDir).dsh?.profile?.bundles?.includes("@community/dsh-repeat"), true);
-
-    // Same invariant for billion-context repeated staged remove.
-    const manifestPath = path.join(profileDir, "package.json");
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    manifest.dependencies = { ...(manifest.dependencies ?? {}), "billion-context": "1.0.0" };
-    manifest.dsh.profile.bundles.push("billion-context");
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-
-    await stageContextPluginOperation({ dshProfileDir: profileDir }, "remove", "1.0.0");
-    await stageContextPluginOperation({ dshProfileDir: profileDir }, "remove", "1.0.0");
-    assert.equal(readPendingContextOperation(profileDir)?.previousEnabled, true);
-    await cancelPendingContextOperation({ dshProfileDir: profileDir });
-    assert.equal(readProfileManifest("opl-studio", profileDir).dsh?.profile?.bundles?.includes("billion-context"), true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -8,17 +8,6 @@ import { ChannelBindingStore } from "@gaofeng21cn/opl-host-kit/channel-bindings"
 import { CodexThreadAdapter } from "./thread-adapter.mjs";
 import { ensureManagedUnboundWorkspace } from "./project-root-resolver.mjs";
 import {
-  applyPendingContextOperation,
-  cancelPendingContextOperation,
-  clearPendingContextOperation,
-  hasContextUpdate,
-  manageContextPlugin,
-  readContextPlugin,
-  readPendingContextOperation,
-  setContextPluginEnabled,
-  stageContextPluginOperation
-} from "./billion-context.mjs";
-import {
   codexArgsWithComputerUse,
   ensureCuaMcpProfile,
   inspectNativePermissions,
@@ -173,7 +162,6 @@ export class OplCodexNative extends EventEmitter {
     channelBindingFile,
     dshToolMcp,
     canonicalThreadHost,
-    billionContextAdmitted = false,
     dshProfileDir,
     dshInstallAnchor,
     dshHome,
@@ -200,7 +188,6 @@ export class OplCodexNative extends EventEmitter {
     this.baseCodexArgs = [...baseArgs];
     this.dshToolMcpConnection = connection ?? null;
     this.contextProfile = { dshProfileDir, dshInstallAnchor, dshHome };
-    this.billionContextAdmitted = billionContextAdmitted;
     this.hasExplicitTransport = Boolean(transport);
     this.computerUseOptions = {
       platform,
@@ -241,14 +228,6 @@ export class OplCodexNative extends EventEmitter {
       ...(canonicalThreadHost ? { host: canonicalThreadHost } : {})
     });
     this.transport.channelBindingStore ??= channelBindingStore;
-    this.contextLaunch = null;
-    this.contextError = false;
-    this.contextVersion = null;
-    this.contextAvailable = null;
-    this.pendingContextOperationOnBoot = !transport && dshProfileDir ? readPendingContextOperation(dshProfileDir) : null;
-    if (!this.pendingContextOperationOnBoot && !transport && dshProfileDir) {
-      this.#prepareContextLauncher();
-    }
     this.threads = new CodexThreadAdapter(this.transport);
     this.channelCallbackAdapter = typeof this.transport.createChannelCallbackAdapter === "function"
       ? this.transport.createChannelCallbackAdapter()
@@ -287,28 +266,6 @@ export class OplCodexNative extends EventEmitter {
     this.transport.on("serverRequestsCleared", (detail) => {
       this.emit("event", { method: "codex/server-requests-cleared", params: detail });
     });
-  }
-
-  #prepareContextLauncher() {
-    if (this.hasExplicitTransport || !this.contextProfile.dshProfileDir || this.contextLaunch) return;
-    try {
-      const { enabled, entry, version } = readContextPlugin(this.contextProfile);
-      if (enabled && (!this.billionContextAdmitted || !entry)) this.contextError = true;
-      if (enabled && this.billionContextAdmitted && entry) {
-        const { command, args, env: nativeEnv } = this.transport;
-        const launcherEnv = {
-          ...nativeEnv,
-          BILI_CLIENT_BIN: command,
-          ACP_AUTO_UPDATE: "0",
-          BILI_ADVISORY_CHECK: "0"
-        };
-        this.contextLaunch = { command, args, env: nativeEnv };
-        this.contextVersion = version;
-        Object.assign(this.transport, { command: process.execPath, args: [entry, "codex", ...args], env: launcherEnv });
-      }
-    } catch {
-      this.contextError = true;
-    }
   }
 
   #computerUseRuntimeConfig() {
@@ -386,31 +343,13 @@ export class OplCodexNative extends EventEmitter {
   #refreshTransportLaunchEnvironment() {
     if (this.hasExplicitTransport) return;
     const refreshedLaunchEnv = codexLaunchEnvironment(this.baseSourceEnv, this.hostStateDir);
-    const refreshedChildEnv = this.dshToolMcpConnection
+    this.transport.env = this.dshToolMcpConnection
       ? { ...refreshedLaunchEnv, [this.dshToolMcpConnection.bearerTokenEnvVar]: this.dshToolMcpConnection.bearerToken }
       : refreshedLaunchEnv;
-    if (this.contextLaunch) {
-      this.contextLaunch.env = refreshedChildEnv;
-      this.transport.env = {
-        ...refreshedChildEnv,
-        BILI_CLIENT_BIN: this.contextLaunch.command,
-        ACP_AUTO_UPDATE: "0",
-        BILI_ADVISORY_CHECK: "0"
-      };
-    } else {
-      this.transport.env = refreshedChildEnv;
-    }
   }
 
   #applyCodexArgs() {
     if (this.hasExplicitTransport) return;
-    if (this.contextLaunch) {
-      Object.assign(this.transport, {
-        command: this.contextLaunch.command,
-        env: this.contextLaunch.env
-      });
-      this.contextLaunch = null;
-    }
     this.#refreshTransportLaunchEnvironment();
     this.transport.args = this.#buildCodexArgs();
   }
@@ -426,9 +365,7 @@ export class OplCodexNative extends EventEmitter {
   #prepareTransportLaunch() {
     this.#refreshTransportLaunchEnvironment();
     if (this.configuredComputerUseRevision !== this.computerUseConfigRevision) {
-      const useContextLauncher = this.contextLaunch !== null;
       this.#applyCodexArgs();
-      if (useContextLauncher) this.#prepareContextLauncher();
     }
     const launch = this.#configuredComputerUseLaunch();
     this.computerUseTransportLaunch = launch;
@@ -456,20 +393,10 @@ export class OplCodexNative extends EventEmitter {
     } else {
       this.#refreshTransportLaunchEnvironment();
     }
-    this.#prepareContextLauncher();
     const launch = this.#configuredComputerUseLaunch();
     this.transportStarting = true;
     try {
-      try {
-        await this.transport.start();
-      } catch (error) {
-        if (!this.contextLaunch) throw error;
-        await this.transport.stop();
-        Object.assign(this.transport, this.contextLaunch);
-        this.contextLaunch = null;
-        this.contextError = true;
-        await this.transport.start();
-      }
+      await this.transport.start();
       this.appServerError = null;
       this.#recordComputerUseLaunch(this.computerUseTransportLaunch ?? launch);
     } catch (error) {
@@ -482,11 +409,6 @@ export class OplCodexNative extends EventEmitter {
   }
 
   async start() {
-    if (this.pendingContextOperationOnBoot) {
-      const stagedOutcome = await applyPendingContextOperation(this.contextProfile);
-      this.pendingContextOperationOnBoot = null;
-      if (stagedOutcome.error) this.contextError = true;
-    }
     try {
       await this.#startTransport();
       if (
@@ -504,64 +426,6 @@ export class OplCodexNative extends EventEmitter {
       };
     }
     return this.capabilities();
-  }
-
-  readBillionContext() {
-    const { enabled, version, entry } = readContextPlugin(this.contextProfile);
-    const pending = readPendingContextOperation(this.contextProfile.dshProfileDir);
-    return {
-      enabled,
-      installed: Boolean(entry),
-      version,
-      availableVersion: this.contextAvailable ?? pending?.targetVersion ?? null,
-      updateAvailable: hasContextUpdate(this.contextAvailable, version),
-      activeVersion: this.contextLaunch && this.transport.initialized ? this.contextVersion : null,
-      active: this.contextLaunch !== null && this.transport.initialized === true,
-      startupFailed: this.contextError,
-      pendingOperation: pending?.operation ?? null,
-      pendingVersion: pending?.targetVersion ?? null
-    };
-  }
-
-  async setBillionContext({ enabled }) {
-    if (typeof enabled !== "boolean") {
-      throw new ThreadAdapterError("invalid_request", "Expected a boolean Billion Context preference", {}, 400);
-    }
-    await setContextPluginEnabled(this.contextProfile, enabled);
-    return this.readBillionContext();
-  }
-
-  async manageBillionContext({ operation }) {
-    if (!["check", "install", "update", "remove", "cancel_pending"].includes(operation))
-      throw new ThreadAdapterError("invalid_request", "Unknown Billion Context package operation", {}, 400);
-    if (operation === "cancel_pending") {
-      await cancelPendingContextOperation(this.contextProfile);
-      return this.readBillionContext();
-    }
-    const { version } = this.readBillionContext();
-    if ((operation === "update" || operation === "remove") && !version) return this.readBillionContext();
-    if (operation === "install" && version) return this.readBillionContext();
-    if (this.contextPackageOperation)
-      throw new ThreadAdapterError("dsh_plugin_busy", "A Billion Context package operation is running", {}, 409);
-    if (this.contextLaunch && (operation === "update" || operation === "remove")) {
-      this.contextPackageOperation = stageContextPluginOperation(this.contextProfile, operation, version);
-      try {
-        const result = await this.contextPackageOperation;
-        if (result?.availableVersion !== undefined) {
-          this.contextAvailable = result.availableVersion;
-        }
-      } finally {
-        this.contextPackageOperation = null;
-      }
-      return this.readBillionContext();
-    }
-    this.contextPackageOperation = manageContextPlugin(this.contextProfile, operation, version);
-    try {
-      this.contextAvailable = await this.contextPackageOperation;
-    } finally {
-      this.contextPackageOperation = null;
-    }
-    return this.readBillionContext();
   }
 
   async readComputerUse() {

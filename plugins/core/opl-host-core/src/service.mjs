@@ -7,7 +7,6 @@ import { clearProfileBootRecovery, readProfileBootRecovery } from "@gaofeng21cn/
 import {
   appendDshPluginActivity,
   buildDshPluginCatalog,
-  externalPluginEntryFromBillionContext,
   findDshPluginDescriptor,
   readUserExternalDshPlugins,
   setOptionalPluginEnabled,
@@ -238,29 +237,7 @@ export class OplHostCore extends EventEmitter {
     this.manualUpdateOperations = new Set();
     this.reloadedPluginVersions = {};
     this.activeUpdateChannel = env?.OPL_UPDATE_CHANNEL === "canary" ? "canary" : "stable";
-    this.externalPluginAdapters = new Map([
-      ["billion-context", {
-        readEntry: async () => {
-          try {
-            return externalPluginEntryFromBillionContext(this.codex.readBillionContext());
-          } catch {
-            return externalPluginEntryFromBillionContext(undefined);
-          }
-        },
-        execute: async (operation) => {
-          const result = operation === "enable" || operation === "disable"
-            ? await this.codex.setBillionContext({ enabled: operation === "enable" })
-            : await this.codex.manageBillionContext({ operation });
-          const staged = Boolean(result.pendingOperation) || result.active !== result.enabled;
-          return {
-            staged,
-            targetVersion: result.pendingVersion ?? result.version ?? null,
-            installed: Boolean(result.installed),
-            updateAvailable: Boolean(result.updateAvailable)
-          };
-        }
-      }]
-    ]);
+    this.externalPluginAdapters = new Map();
     this.workspacePreview = createWorkspacePreviewService({
       threadWorkspace: this.threadWorkspace, materialsSpace: () => this.materialsSpace
     });
@@ -1191,9 +1168,6 @@ export class OplHostCore extends EventEmitter {
       case "readMcpAppResource": return this.mcpApps.read(payload);
       case "closeMcpApp": return this.mcpApps.close(payload);
       case "readCodexModels": return this.router.listModels();
-      case "readBillionContext": return this.codex.readBillionContext();
-      case "setBillionContext": return this.codex.setBillionContext(payload);
-      case "manageBillionContext": return this.codex.manageBillionContext(payload);
       case "readCarrierCapabilities": return this.readCarrierCapabilities();
       case "readComputerUse": return this.codex.readComputerUse();
       case "setComputerUse": return this.codex.setComputerUse(payload);

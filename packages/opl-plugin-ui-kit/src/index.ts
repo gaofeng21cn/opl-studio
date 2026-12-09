@@ -39,7 +39,6 @@ export {
   type OplSettingsGroupDestination,
   type OplSettingsGroupSlotName,
   type OplSettingsGroupMeta,
-  type OplBillionContextPreferenceSnapshot,
   type OplComputerUseConsentMode,
   type OplComputerUsePermissionSnapshot,
   type OplComputerUseAppGrantSnapshot,

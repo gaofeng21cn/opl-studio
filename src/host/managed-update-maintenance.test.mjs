@@ -382,7 +382,7 @@ test("background maintenance marks reload_ready when only client DSH plugins ref
         reloadMode: "restart_required",
         installed: { "@gaofeng21cn/opl-studio-client": "0.1.10" },
         failures: {},
-        externalStaged: ["billion-context"]
+        externalStaged: ["@community/dsh-notes"]
       }),
       now: () => 70_000
     });

@@ -177,29 +177,6 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     }
   },
   {
-    pluginId: "billion-context",
-    packageName: "billion-context",
-    tier: "external_plugin",
-    origin: "external",
-    intentCategory: "extension",
-    canToggle: true,
-    canInstall: true,
-    canUninstall: true,
-    settingsDestination: "models",
-    upstreamUrl: "https://github.com/ranxianglei/billion-context",
-    approximateDownloadBytes: 245_760,
-    approximateUnpackedBytes: 696_320,
-    labelI18n: { zh: "Billion Context", en: "Billion Context" },
-    descriptionI18n: {
-      zh: "通过本机代理压缩 Codex 长对话上下文。",
-      en: "Compress long Codex conversations through a local proxy."
-    },
-    permissionsI18n: {
-      zh: ["作为本机 Codex 启动包装代理运行", "从 npm 安装且全程禁用生命周期脚本"],
-      en: ["Runs as a local Codex launch wrapper proxy", "Installed from npm with lifecycle scripts disabled"]
-    }
-  },
-  {
     pluginId: "opl-media-preview",
     packageName: "@gaofeng21cn/opl-media-preview",
     tier: "optional_product",
@@ -626,41 +603,6 @@ export function reconcileUserExternalPluginsOnBoot(profileDir) {
   });
 }
 
-/**
- * Converts a BillionContextPreference snapshot into a generic external plugin catalog entry.
- */
-export function externalPluginEntryFromBillionContext(billionContext) {
-  const bc = billionContext ?? {
-    enabled: false,
-    installed: false,
-    version: null,
-    availableVersion: null,
-    updateAvailable: false,
-    activeVersion: null,
-    active: false,
-    startupFailed: false,
-    pendingOperation: null,
-    pendingVersion: null
-  };
-  const pendingRestart = Boolean(bc.pendingOperation) || bc.active !== bc.enabled;
-  return {
-    pluginId: "billion-context",
-    installed: Boolean(bc.installed),
-    enabled: Boolean(bc.enabled),
-    active: Boolean(bc.active),
-    version: bc.version ?? null,
-    activeVersion: bc.activeVersion ?? null,
-    availableVersion: bc.availableVersion ?? null,
-    updateAvailable: Boolean(bc.updateAvailable),
-    startupFailed: Boolean(bc.startupFailed),
-    pendingRestart,
-    pendingOperation: bc.pendingOperation ?? null,
-    pendingVersion: bc.pendingVersion ?? null,
-    requiresRestartOnMutate: Boolean(bc.installed && (bc.active || bc.pendingOperation)),
-    sourceLabel: "npm · ranxianglei/billion-context"
-  };
-}
-
 function readFileMtimeIso(filePath) {
   try {
     const mtime = fs.statSync(filePath).mtime;
@@ -727,7 +669,6 @@ export function buildDshPluginCatalog({
   activeExternalPluginVersions = {},
   nativeWeixin = false,
   externalEntries,
-  billionContext,
   updateProjection
 } = {}) {
   const disabledSet = new Set(readDisabledOptionalPluginIds(dshProfileDir));
@@ -736,9 +677,7 @@ export function buildDshPluginCatalog({
   const updatesMap = updateProjection?.plugins ?? {};
   const activity = readDshPluginActivity(dshProfileDir);
 
-  const resolvedExternalEntries = Array.isArray(externalEntries)
-    ? externalEntries
-    : [externalPluginEntryFromBillionContext(billionContext)];
+  const resolvedExternalEntries = Array.isArray(externalEntries) ? externalEntries : [];
   const externalMap = new Map(resolvedExternalEntries.map(entry => [entry.pluginId, entry]));
 
   const normalizePermissionsI18n = (value) => ({
@@ -766,9 +705,7 @@ export function buildDshPluginCatalog({
   const entries = descriptors.map(descriptor => {
     const adapterEntry = externalMap.get(descriptor.pluginId);
     if (descriptor.tier === "external_plugin") {
-      const state = adapterEntry ?? (descriptor.pluginId === "billion-context"
-        ? externalPluginEntryFromBillionContext(billionContext)
-        : defaultExternalState(descriptor));
+      const state = adapterEntry ?? defaultExternalState(descriptor);
       if (state.pendingRestart) restartRequired = true;
       return {
         ...descriptor,

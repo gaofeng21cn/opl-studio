@@ -17,11 +17,11 @@ test("profile boot recovery isolates broken @gaofeng21cn overrides while keeping
     fs.writeFileSync(path.join(profileDir, "package.json"), JSON.stringify({
       name: "dsh-profile-opl-studio",
       private: true,
-      dsh: { profile: { bundles: ["billion-context"] } },
+      dsh: { profile: { bundles: ["@community/dsh-notes"] } },
       dependencies: {
         "@gaofeng21cn/opl-studio-client": "0.1.99",
         "@gaofeng21cn/opl-host-core": "0.1.88",
-        "billion-context": "0.2.0"
+        "@community/dsh-notes": "0.2.0"
       }
     }, null, 2));
 
@@ -41,8 +41,8 @@ test("profile boot recovery isolates broken @gaofeng21cn overrides while keeping
 
     assert.deepEqual(readProfileOplOverrides(profileDir), {});
     const updatedManifest = JSON.parse(fs.readFileSync(path.join(profileDir, "package.json"), "utf8"));
-    assert.deepEqual(updatedManifest.dependencies, { "billion-context": "0.2.0" });
-    assert.deepEqual(updatedManifest.dsh.profile.bundles, ["billion-context"]);
+    assert.deepEqual(updatedManifest.dependencies, { "@community/dsh-notes": "0.2.0" });
+    assert.deepEqual(updatedManifest.dsh.profile.bundles, ["@community/dsh-notes"]);
     assert.ok(fs.existsSync(path.join(profileDir, "package.json.quarantined.1795410000000")));
     assert.deepEqual(readProfileBootRecovery(profileDir), record);
     assert.equal(fs.statSync(path.join(profileDir, "profile-boot-recovery.json")).mode & 0o777, 0o600);

@@ -155,13 +155,6 @@ async function dispatchApi(req, res, hostCore) {
     json(res, 200, await hostCore.invoke(mcpMethods[mcpOperation], await body(req)));
     return;
   }
-  if (url.pathname === "/api/codex/billion-context") {
-    if (req.method === "GET") return json(res, 200, await hostCore.invoke("readBillionContext"));
-    if (req.method === "POST") return json(res, 200, await hostCore.invoke("setBillionContext", await body(req)));
-  }
-  if (req.method === "POST" && url.pathname === "/api/host/billion-context") {
-    return json(res, 200, await hostCore.invoke("manageBillionContext", await body(req)));
-  }
   if (url.pathname === "/api/codex/computer-use") {
     if (req.method === "GET") return json(res, 200, await hostCore.invoke("readComputerUse"));
     if (req.method === "POST") return json(res, 200, await hostCore.invoke("setComputerUse", await body(req)));

@@ -2,13 +2,12 @@ import { Switch } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import type { WorkbenchSettings } from "../../settingsModel";
 
 import { codexModelPolicy, modelLabel } from "../../modelPolicy";
-import { BillionContextSettingsSection } from "../../../composition/billionContextSettingsSlot";
 
 import { SettingRow, SettingsGroup, StatusValue } from "../primitives";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
 
-export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged, setPermissionConfirmation, zh, unavailableFixedModel, settings, displayedModelId, modelOptions, renderSettingControl, modelAccessState, projection, navigate, billionContext, onOpenSoftwareCenter, onAction, actionBusyKey, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "onSettingChange" | "setPermissionAcknowledged" | "setPermissionConfirmation" | "zh" | "unavailableFixedModel" | "settings" | "displayedModelId" | "modelOptions" | "renderSettingControl" | "modelAccessState" | "projection" | "navigate" | "billionContext" | "onOpenSoftwareCenter" | "renderSettingsContributions" | "renderSettingsGroupSlot"> & Partial<Pick<SettingsPageContext, "onAction" | "actionBusyKey">>) {
+export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged, setPermissionConfirmation, zh, unavailableFixedModel, settings, displayedModelId, modelOptions, renderSettingControl, modelAccessState, projection, navigate, onAction, actionBusyKey, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "onSettingChange" | "setPermissionAcknowledged" | "setPermissionConfirmation" | "zh" | "unavailableFixedModel" | "settings" | "displayedModelId" | "modelOptions" | "renderSettingControl" | "modelAccessState" | "projection" | "navigate" | "renderSettingsContributions" | "renderSettingsGroupSlot"> & Partial<Pick<SettingsPageContext, "onAction" | "actionBusyKey">>) {
       const engineSourceMode = projection?.codex.engineSourcePreference ?? projection?.localEnvironment.engineSource ?? "managed";
       const externalCliEnabled = engineSourceMode === "external";
       const canSetEnginePrefs = Boolean(onAction && projection?.engineActions?.setPreferences);
@@ -58,9 +57,7 @@ export function ModelsSettingsPage({ onSettingChange, setPermissionAcknowledged,
                 }}
               />
             </SettingRow>
-            {renderSettingsGroupSlot
-              ? renderSettingsGroupSlot("models")
-              : <BillionContextSettingsSection zh={zh} bridge={billionContext} onManage={onOpenSoftwareCenter ? () => onOpenSoftwareCenter("applications", "billion-context") : undefined} />}
+            {renderSettingsGroupSlot?.("models")}
           </details>
           {unavailableFixedModel && !settings.customModelAccessEnabled && !codexModelPolicy.modelOptions.some(option => option.id === settings.modelAccess) ? <p className="settings-inline-note" role="status">{zh ? "自定义模型支持已关闭，当前固定选择已保留但无法发送。请选择自动或列表中的模型，或在高级模型选项中重新开启。" : "Custom models are disabled. Your fixed selection is preserved, but cannot send. Choose Auto or a listed model, or re-enable access in Advanced model options."}</p> : null}
           <SettingsGroup title={zh ? "执行权限" : "Execution permissions"}>

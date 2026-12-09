@@ -1,11 +1,5 @@
 # Third-Party Notices
 
-## Billion Context
-
-The Software Center installs the original `billion-context` npm package in the
-DSH profile. Copyright © 2026 ranxianglei, MIT license. The installed package
-includes its license. <https://github.com/ranxianglei/billion-context>
-
 ## DeepSeek Harness
 
 OPL Studio directly reuses the pinned DeepSeek Harness Application Host cohort:

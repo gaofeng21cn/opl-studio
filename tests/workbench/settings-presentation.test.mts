@@ -1181,7 +1181,7 @@ test("nativeAppUpdateFeedback and formatStatus translate updater outcomes withou
   assert.doesNotMatch(sanitized.message, /HttpError|Headers:|\/Users\//);
 });
 
-test("OplSoftwareUpdates manages external packages, Billion Context restarts, and DSH plugin retries uniformly", async () => {
+test("OplSoftwareUpdates manages external packages, staged external DSH plugin restarts, and DSH plugin retries uniformly", async () => {
   const { createElement } = await import("react");
   const { flushSync } = await import("react-dom");
   const { deriveWorkbenchModelFromState } = await import("../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
@@ -1203,8 +1203,36 @@ test("OplSoftwareUpdates manages external packages, Billion Context restarts, an
         pluginReads += 1;
         return { plugins: { "@gaofeng21cn/opl-studio-client": { installed: "0.1.25", state: "unavailable", reason: "feed_unavailable" } } };
       },
-      readBillionContext: async () => ({ installed: true, enabled: false, active: true, version: "0.2.0" }),
-      manageBillionContext: async () => ({ installed: true, enabled: false, active: true, version: "0.2.0" }),
+      readDshPluginCatalog: async () => ({
+        schema: "opl_dsh_plugin_catalog.v1",
+        checkedAt: "2026-11-24T00:00:00Z",
+        restartRequired: true,
+        activity: [],
+        entries: [{
+          pluginId: "@community/dsh-notes",
+          packageName: "@community/dsh-notes",
+          tier: "external_plugin",
+          origin: "external",
+          intentCategory: "efficiency",
+          canToggle: true,
+          canInstall: true,
+          canUninstall: true,
+          labelI18n: { zh: "Community Notes", en: "Community Notes" },
+          descriptionI18n: { zh: "社区笔记扩展", en: "Community notes extension" },
+          permissionsI18n: { zh: [], en: [] },
+          installed: true,
+          enabled: false,
+          active: true,
+          version: "0.2.0",
+          activeVersion: "0.2.0",
+          availableVersion: null,
+          updateAvailable: false,
+          startupFailed: false,
+          pendingRestart: true,
+          pendingOperation: null,
+          pendingVersion: null
+        }]
+      }),
       restartNativeApp: async () => {
         restartCalls += 1;
         return { schema: "opl_native_app_updater.v1", owner: "one-person-lab-app_desktop_host", host: "electron", operation: "restart", supported: false, state: "unsupported", accepted: false, reasonCode: "app_server_busy" };
@@ -1230,13 +1258,13 @@ test("OplSoftwareUpdates manages external packages, Billion Context restarts, an
       await new Promise(resolve => setTimeout(resolve, 20));
       assert.ok(pluginReads >= 2);
 
-      const contextRow = container.querySelector('[data-testid="third-party-dsh-plugin-update"]')!;
-      assert.ok(contextRow);
-      const contextRestartBtn = [...contextRow.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "重启应用生效")!;
-      flushSync(() => contextRestartBtn.click());
+      const extPluginRow = container.querySelector('[data-testid="external-dsh-plugin-update-@community/dsh-notes"]')!;
+      assert.ok(extPluginRow);
+      const extRestartBtn = [...extPluginRow.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "重启应用生效")!;
+      flushSync(() => extRestartBtn.click());
       await new Promise(resolve => setTimeout(resolve, 20));
       assert.equal(restartCalls, 1);
-      assert.match(contextRow.querySelector('[role="alert"]')?.textContent ?? "", /当前仍有任务正在运行/);
+      assert.match(extPluginRow.querySelector('[role="alert"]')?.textContent ?? "", /当前仍有任务正在运行/);
 
       const dshRestartBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "重启应用使更新生效")!;
       assert.ok(dshRestartBtn);
@@ -1304,7 +1332,7 @@ test("UpdatesSettingsPage exposes Check all updates button and shows desktop upd
   });
 });
 
-test("DshPluginManagerOwner unified all-software scope displays Billion Context with direct install action", async () => {
+test("DshPluginManagerOwner unified all-software scope displays external DSH plugins with direct install action", async () => {
   const { createElement } = await import("react");
   const { flushSync } = await import("react-dom");
   const { deriveWorkbenchModelFromState } = await import("../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
@@ -1314,11 +1342,41 @@ test("DshPluginManagerOwner unified all-software scope displays Billion Context 
   const ops: string[] = [];
   await withSettingsTestDom(async ({ container, render }) => {
     const previousBridge = (window as unknown as { oplStudio?: unknown }).oplStudio;
+    const makeCatalog = (installed: boolean) => ({
+      schema: "opl_dsh_plugin_catalog.v1",
+      checkedAt: "2026-11-24T00:00:00Z",
+      restartRequired: installed,
+      activity: [],
+      entries: [{
+        pluginId: "@community/dsh-notes",
+        packageName: "@community/dsh-notes",
+        tier: "external_plugin",
+        origin: "external",
+        intentCategory: "efficiency",
+        canToggle: true,
+        canInstall: true,
+        canUninstall: true,
+        labelI18n: { zh: "Community Notes", en: "Community Notes" },
+        descriptionI18n: { zh: "社区笔记扩展", en: "Community notes extension" },
+        permissionsI18n: { zh: ["仅在本地工作区运行"], en: ["Runs in local workspace"] },
+        installed,
+        enabled: installed,
+        active: false,
+        version: installed ? "0.3.0" : null,
+        activeVersion: null,
+        availableVersion: "0.3.0",
+        updateAvailable: false,
+        startupFailed: false,
+        pendingRestart: installed,
+        pendingOperation: null,
+        pendingVersion: null
+      }]
+    });
     (window as unknown as { oplStudio?: unknown }).oplStudio = {
-      readBillionContext: async () => ({ installed: false, enabled: false, active: false, availableVersion: "0.3.0" }),
-      manageBillionContext: async ({ operation }: { operation: string }) => {
+      readDshPluginCatalog: async () => makeCatalog(false),
+      manageDshPlugin: async ({ operation }: { operation: string }) => {
         ops.push(operation);
-        return { installed: true, enabled: true, active: false, version: "0.3.0", availableVersion: "0.3.0" };
+        return makeCatalog(true);
       },
       restartNativeApp: async () => ({ schema: "opl_native_app_updater.v1", owner: "desktop", host: "electron", operation: "restart", supported: false, state: "restart_scheduled", accepted: true })
     };
@@ -1328,7 +1386,7 @@ test("DshPluginManagerOwner unified all-software scope displays Billion Context 
       }));
       await new Promise(resolve => setTimeout(resolve, 30));
       assert.equal(container.querySelector('[data-testid="opl-settings-agent-catalog"]')?.getAttribute("data-catalog-scope"), "all");
-      const row = container.querySelector('[data-plugin-owner-package="billion-context"]')!;
+      const row = container.querySelector('[data-plugin-owner-package="@community/dsh-notes"]')!;
       assert.ok(row);
       const installBtn = [...row.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "安装")!;
       assert.ok(installBtn);
@@ -1465,7 +1523,7 @@ test("ShellOverlaySlot shows global lightweight restart pill outside Software Ce
   });
 });
 
-test("Software Center generic DSH catalog renders optional plugins, staged single-restart Billion Context, core runtime under components, and unified activity tab", async () => {
+test("Software Center generic DSH catalog renders optional plugins, staged single-restart external plugins, core runtime under components, and unified activity tab", async () => {
   const { createElement } = await import("react");
   const { flushSync } = await import("react-dom");
   const { deriveWorkbenchModelFromState } = await import("../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
@@ -1493,9 +1551,9 @@ test("Software Center generic DSH catalog renders optional plugins, staged singl
       activity: [
         {
           id: "act-1",
-          pluginId: "billion-context",
-          packageName: "billion-context",
-          labelI18n: { zh: "Billion Context", en: "Billion Context" },
+          pluginId: "@community/dsh-notes",
+          packageName: "@community/dsh-notes",
+          labelI18n: { zh: "Community Notes", en: "Community Notes" },
           action: "update",
           status: "staged_restart",
           startedAt: "2026-11-23T12:00:00Z",
@@ -1531,18 +1589,17 @@ test("Software Center generic DSH catalog renders optional plugins, staged singl
           pendingVersion: null
         },
         {
-          pluginId: "billion-context",
-          packageName: "billion-context",
+          pluginId: "@community/dsh-notes",
+          packageName: "@community/dsh-notes",
           tier: "external_plugin",
           origin: "external",
           intentCategory: "efficiency",
           canToggle: true,
           canInstall: true,
           canUninstall: true,
-          settingsDestination: "models",
-          labelI18n: { zh: "Billion Context", en: "Billion Context" },
-          descriptionI18n: { zh: "压缩长对话。", en: "Compress long conversations." },
-          permissionsI18n: { zh: ["Codex 启动包装代理"], en: ["Codex launcher wrapper"] },
+          labelI18n: { zh: "Community Notes", en: "Community Notes" },
+          descriptionI18n: { zh: "社区笔记扩展。", en: "Community notes extension." },
+          permissionsI18n: { zh: ["仅在本地工作区运行"], en: ["Runs in local workspace"] },
           installed: true,
           enabled: true,
           active: true,
@@ -1604,7 +1661,7 @@ test("Software Center generic DSH catalog renders optional plugins, staged singl
       await new Promise(resolve => setTimeout(resolve, 30));
       // All-software view shows optional plugin and staged external plugin, hides core_runtime
       assert.ok(container.querySelector('[data-plugin-owner-package="opl-team-bots"]'));
-      assert.ok(container.querySelector('[data-plugin-owner-package="billion-context"]'));
+      assert.ok(container.querySelector('[data-plugin-owner-package="@community/dsh-notes"]'));
       assert.equal(container.querySelector('[data-plugin-owner-package="opl-host-core"]'), null);
       assert.ok(restartSignaled >= 1);
 
@@ -1616,7 +1673,7 @@ test("Software Center generic DSH catalog renders optional plugins, staged singl
       // Activity tab shows unified DSH plugin staged record
       const activityTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent?.includes("安装记录"))!;
       flushSync(() => activityTab.click());
-      assert.match(container.textContent ?? "", /Billion Context/);
+      assert.match(container.textContent ?? "", /Community Notes/);
       assert.match(container.textContent ?? "", /已暂存，重启应用后生效/);
     } finally {
       (window as unknown as { oplStudio?: unknown }).oplStudio = previousBridge;

@@ -28,19 +28,6 @@ export type OplSettingsGroupMeta = {
   searchKeywords?: string;
 };
 
-export type OplBillionContextPreferenceSnapshot = {
-  enabled: boolean;
-  installed: boolean;
-  version: string | null;
-  availableVersion: string | null;
-  updateAvailable: boolean;
-  activeVersion: string | null;
-  active: boolean;
-  startupFailed: boolean;
-  pendingOperation?: "update" | "remove" | null;
-  pendingVersion?: string | null;
-};
-
 export type OplComputerUseConsentMode = "elicit" | "allow";
 
 export type OplComputerUsePermissionSnapshot = {
@@ -89,10 +76,6 @@ export type OplSettingsGroupOwner = {
     destination: string,
     focus?: { packageId?: string; resourceId?: string; section?: "libraries" | "remote" }
   ) => void;
-  billionContext?: {
-    readBillionContext?: () => Promise<OplBillionContextPreferenceSnapshot>;
-    setBillionContext?: (request: { enabled: boolean }) => Promise<OplBillionContextPreferenceSnapshot>;
-  };
   computerUse?: {
     readComputerUse?: () => Promise<OplComputerUseStateSnapshot>;
     setComputerUse?: (request: { enabled?: boolean; consentMode?: OplComputerUseConsentMode }) => Promise<OplComputerUseStateSnapshot>;

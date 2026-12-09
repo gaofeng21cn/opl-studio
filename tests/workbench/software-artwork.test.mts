@@ -14,7 +14,7 @@ import {
 import { publicSoftwareIconUrl, SoftwareArtwork } from "../../plugins/core/opl-studio-client/src/client/workbench/SoftwareArtwork.tsx";
 
 test("every managed OPL catalog and built-in plugin identity has bundled Liquid Glass light + dark WebP artwork", () => {
-  assert.ok(softwareArtworkCatalogIds.length >= 33);
+  assert.ok(softwareArtworkCatalogIds.length >= 32);
   assert.equal(new Set(softwareArtworkCatalogIds).size, softwareArtworkCatalogIds.length);
   for (const id of softwareArtworkCatalogIds) {
     const lightIcon = localSoftwareIconUrl(id, false);
@@ -28,6 +28,7 @@ test("every managed OPL catalog and built-in plugin identity has bundled Liquid 
   assert.equal(new Set(softwareArtworkCatalogIds.map(id => softwareDarkArtworkById[id])).size, softwareArtworkCatalogIds.length, "catalog entries should remain visually distinct in dark mode");
   assert.equal(localSoftwareIconUrl("glkvm-native"), undefined, "retired glkvm-native must not remain in active registry");
   assert.equal(localSoftwareIconUrl("opl-fleet-agent"), undefined, "retired opl-fleet-agent must not remain in active registry");
+  assert.equal(localSoftwareIconUrl("billion-context"), undefined, "retired billion-context must not remain in active registry");
   assert.match(genericSoftwareIconUrl, /\.(?:webp|png)$/i);
   assert.match(genericSoftwareDarkIconUrl, /-dark\.(?:webp|png)$/i);
 });
