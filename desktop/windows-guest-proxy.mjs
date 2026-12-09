@@ -49,7 +49,7 @@ export async function createWindowsGuestHost({ windowsRuntime, resourcesPath, us
   const hostRoot = path.join(resourcesPath, "opl-wsl-host");
   const manifestBytes = readFile(path.join(hostRoot, "manifest.json"), "utf8");
   const manifest = JSON.parse(manifestBytes);
-  if (!["opl_studio_windows_guest_host.v1", "opl_studio_windows_guest_host.v2"].includes(manifest.schema) || manifest.platform !== "linux" || manifest.arch !== "x64"
+  if (manifest.schema !== "opl_studio_windows_guest_host.v2" || manifest.platform !== "linux" || manifest.arch !== "x64"
     || manifest.entry !== "desktop/windows-guest-host.mjs" || !/^[0-9a-f]{40}$/.test(manifest.shell_ref)
     || !/^[0-9a-f]{64}$/.test(manifest.package_lock_sha256)) throw new Error("Packaged Windows guest Host manifest is invalid");
   await verifyPayload(hostRoot, manifest, { paths: ["guest-host.tar.gz", "desktop/windows-guest-stage.mjs", "package-lock.json"] });

@@ -14,13 +14,9 @@ export function stageWindowsGuestHost(source, expectedDigest, cacheRoot = "/home
   const bytes = fs.readFileSync(path.join(source, "manifest.json"));
   if (!/^[0-9a-f]{64}$/.test(expectedDigest) || digest(bytes) !== expectedDigest) throw new Error("Guest Host manifest digest mismatch");
   const manifest = JSON.parse(bytes);
-  const isV2 = manifest.schema === "opl_studio_windows_guest_host.v2";
-  const isV1 = manifest.schema === "opl_studio_windows_guest_host.v1";
   const archive = manifest.files?.find(item => item.path === archiveName);
-  const files = isV2
-    ? manifest.archive_files
-    : manifest.files?.filter(item => !item.path.startsWith("runtime/") && item.path !== archiveName);
-  if ((!isV1 && !isV2) || manifest.entry !== "desktop/windows-guest-host.mjs" || !archive || !files?.length
+  const files = manifest.archive_files;
+  if (manifest.schema !== "opl_studio_windows_guest_host.v2" || manifest.entry !== "desktop/windows-guest-host.mjs" || !archive || !files?.length
     || files.some(item => typeof item.path !== "string" || item.path.startsWith("/") || item.path.split("/").some(part => !part || part === "." || part === "..")
       || /[\r\n\0]/.test(item.path) || !/^[0-9a-f]{64}$/.test(item.sha256))) throw new Error("Invalid guest Host staging manifest");
   const target = path.join(cacheRoot, expectedDigest, "opl-wsl-host");
