@@ -8,7 +8,22 @@ if [ "$(id -u)" = 0 ]; then
   if [ "$(stat -c %u /projects)" = 0 ]; then chown node:node /projects; fi
   exec gosu node "$0" "$@"
 fi
-mkdir -p /data/codex /data/inputs
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/data/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-/data/.local/share}"
+export XDG_STATE_HOME="${XDG_STATE_HOME:-/data/.local/state}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/data/.cache}"
+export DSH_HOME="${DSH_HOME:-/data/.dsh}"
+export OPL_RUNTIME_ROOT="${OPL_RUNTIME_ROOT:-${XDG_STATE_HOME}/opl/runtime}"
+mkdir -p /data/codex /data/inputs "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}" "${DSH_HOME}" "${OPL_RUNTIME_ROOT}" 2>/dev/null || true
+if [ -f /app/scripts/headless/reconcile-opl-base-slot.mjs ] && [ -w "${OPL_RUNTIME_ROOT}" ]; then
+  node /app/scripts/headless/reconcile-opl-base-slot.mjs --runtime-root "${OPL_RUNTIME_ROOT}" --seed-dir /opt/opl-framework/runtime --quiet || true
+fi
+if [ -x "${OPL_RUNTIME_ROOT}/current/bin/opl" ] && [ -d "${OPL_RUNTIME_ROOT}/current/opl" ]; then
+  export OPL_APP_OPL_BIN="${OPL_RUNTIME_ROOT}/current/bin/opl"
+  export OPL_FRAMEWORK_PACKAGE_ROOT="${OPL_RUNTIME_ROOT}/current/opl"
+  export OPL_FRAMEWORK_UPDATE_TARGET_ROOT="${OPL_RUNTIME_ROOT}/current/opl"
+  export PATH="${OPL_RUNTIME_ROOT}/current/bin:${PATH:-/opt/opl-framework/bin:/opt/codex/bin:/opt/agy/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+fi
 # Legacy cloud deployments already supply a password but no separate signing
 # secret. Persist a private random key so their compose file remains usable.
 if [ "${OPL_WEBUI_AUTH_MODE:-}" = password ] || [ "${OPL_WEBUI_DEPLOYMENT_MODE:-}" = cloud ]; then

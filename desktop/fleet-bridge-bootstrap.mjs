@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdtemp, readFile, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -492,6 +492,173 @@ export async function checkAndUpgradeWindowsFleetBridge({
   }
 }
 
+function systemdEscapeArg(value) {
+  const text = String(value ?? "");
+  if (!text || /[\0\r\n]/.test(text)) throw new Error("Invalid systemd service argument");
+  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
+}
+
+function systemdEscapePath(value) {
+  const text = String(value ?? "");
+  if (!text || /[\0\r\n]/.test(text) || !path.posix.isAbsolute(text)) {
+    throw new Error("Invalid systemd WorkingDirectory path");
+  }
+  return text
+    .replaceAll("\\", "\\x5c")
+    .replaceAll(" ", "\\x20")
+    .replaceAll("\t", "\\x09")
+    .replaceAll('"', "\\x22")
+    .replaceAll("'", "\\x27")
+    .replaceAll("%", "%%");
+}
+
+export function resolveLinuxLinkHostPaths({ homeDir = os.homedir(), env = process.env } = {}) {
+  const xdgConfig = env?.XDG_CONFIG_HOME?.trim() || path.posix.join(homeDir, ".config");
+  const xdgData = env?.XDG_DATA_HOME?.trim() || path.posix.join(homeDir, ".local", "share");
+  const systemdUserDir = path.posix.join(xdgConfig, "systemd", "user");
+  const unitFile = path.posix.join(systemdUserDir, "opl-link-host.service");
+  const dataDir = env?.OPL_LINK_HOST_DATA_DIR?.trim() || path.posix.join(homeDir, ".opl-link-host");
+  const stateDir = officialProfileStateDirectory({ homeDir, env, platform: "linux" });
+  const receiptFile = path.posix.join(stateDir, "linux-link-host-bootstrap-receipt.json");
+  return { xdgConfig, xdgData, systemdUserDir, unitFile, dataDir, stateDir, receiptFile };
+}
+
+async function isExecutableFileFollowSymlink(candidate) {
+  if (typeof candidate !== "string" || !candidate.trim()) return false;
+  try {
+    const info = await stat(candidate);
+    return info.isFile() && (info.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+async function findLinuxLinkHostCli({ homeDir, env }) {
+  const paths = resolveLinuxLinkHostPaths({ homeDir, env });
+  const pathEntries = typeof env?.PATH === "string" && env.PATH.trim()
+    ? env.PATH.split(":").map(entry => entry.trim()).filter(Boolean)
+    : [];
+  const candidates = [
+    env?.OPL_LINK_HOST_BIN?.trim(),
+    path.posix.join(homeDir, ".local", "bin", "opl-link-host"),
+    path.posix.join(homeDir, ".npm-global", "bin", "opl-link-host"),
+    path.posix.join(paths.xdgData, "opl", "runtime", "current", "bin", "opl-link-host"),
+    path.posix.join(paths.xdgData, "opl-studio", "runtime", "current", "bin", "opl-link-host"),
+    ...pathEntries.map(dir => path.posix.join(dir, "opl-link-host"))
+  ];
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    if (await isExecutableFileFollowSymlink(candidate)) return candidate;
+  }
+  return null;
+}
+
+function renderLinuxLinkHostUnit({ cliPath, dataDir, homeDir, env }) {
+  const oplBin = env?.OPL_LINK_OPL_BIN?.trim() || env?.OPL_APP_OPL_BIN?.trim() || "";
+  const stateDir = env?.OPL_STATE_DIR?.trim() || "";
+  const servicePath = env?.PATH?.trim() || "/usr/local/bin:/usr/bin:/bin";
+  const envEntries = [
+    ["HOME", homeDir],
+    ["OPL_LINK_HOST_DATA_DIR", dataDir],
+    ["PATH", servicePath],
+    ...(oplBin ? [["OPL_LINK_OPL_BIN", oplBin]] : []),
+    ...(stateDir ? [["OPL_STATE_DIR", stateDir]] : [])
+  ].filter(([, val]) => typeof val === "string" && val.length > 0 && !/[\0\r\n]/.test(val));
+
+  return [
+    "[Unit]",
+    "Description=One Person Lab Link Host (Persistent Remote Companion)",
+    "After=network-online.target",
+    "Wants=network-online.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    `WorkingDirectory=${systemdEscapePath(homeDir)}`,
+    `ExecStart=${systemdEscapeArg(cliPath)} "start" "--data-dir" ${systemdEscapeArg(dataDir)}`,
+    ...envEntries.map(([k, v]) => `Environment=${systemdEscapeArg(`${k}=${v}`)}`),
+    "Restart=on-failure",
+    "RestartSec=3",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    ""
+  ].join("\n");
+}
+
+export async function ensureLinuxLinkHostService({
+  homeDir = os.homedir(),
+  env = process.env,
+  runCommand = exec,
+  userRequested = false
+} = {}) {
+  const cliPath = await findLinuxLinkHostCli({ homeDir, env });
+  if (!cliPath) return { status: "skipped" };
+
+  const paths = resolveLinuxLinkHostPaths({ homeDir, env });
+  const unitInfo = await fileInfo(paths.unitFile);
+  const unitExisted = Boolean(unitInfo);
+  if (!unitExisted && !userRequested && await fileInfo(paths.receiptFile)) {
+    return { status: "opted_out" };
+  }
+
+  let tempUnit;
+  let pendingReceipt;
+  try {
+    const desiredUnit = renderLinuxLinkHostUnit({
+      cliPath,
+      dataDir: paths.dataDir,
+      homeDir,
+      env
+    });
+    if (unitExisted) {
+      const existingContent = await readFile(paths.unitFile, "utf8").catch(() => "");
+      if (existingContent === desiredUnit) {
+        return { status: "current" };
+      }
+    }
+
+    await mkdir(paths.systemdUserDir, { recursive: true, mode: 0o755 });
+    await mkdir(paths.dataDir, { recursive: true, mode: 0o700 });
+    tempUnit = `${paths.unitFile}.${randomUUID()}.tmp`;
+    await writeFile(tempUnit, desiredUnit, { encoding: "utf8", mode: 0o644, flag: "wx" });
+    await rename(tempUnit, paths.unitFile);
+    tempUnit = null;
+
+    const runSystemctl = (args) => runCommand("systemctl", ["--user", ...args], {
+      env: { ...env, HOME: homeDir },
+      timeout: 30_000
+    });
+    await runSystemctl(["daemon-reload"]);
+    await runSystemctl(["enable", "--now", "opl-link-host.service"]);
+
+    await mkdir(paths.stateDir, { recursive: true, mode: 0o700 });
+    pendingReceipt = `${paths.receiptFile}.${randomUUID()}.tmp`;
+    await writeFile(
+      pendingReceipt,
+      `${JSON.stringify({
+        schema: "opl_linux_link_host_bootstrap_receipt.v1",
+        serviceId: "opl-link-host.service",
+        cliPath,
+        installedAt: new Date().toISOString()
+      }, null, 2)}\n`,
+      { encoding: "utf8", mode: 0o600, flag: "wx" }
+    );
+    await rename(pendingReceipt, paths.receiptFile);
+    pendingReceipt = null;
+    return { status: unitExisted ? "upgraded" : "installed" };
+  } catch (error) {
+    if (!unitExisted) {
+      await rm(paths.unitFile, { force: true }).catch(() => {});
+    }
+    return { status: "failed", reason: error.code === undefined ? error.message : String(error.code) };
+  } finally {
+    if (tempUnit) await rm(tempUnit, { force: true }).catch(() => {});
+    if (pendingReceipt) await rm(pendingReceipt, { force: true }).catch(() => {});
+  }
+}
+
 export async function ensureBundledFleetBridge({
   isPackaged, resourcesPath, homeDir = os.homedir(), env = process.env, platform = process.platform,
   applicationsDir = "/Applications", runCommand = exec, spawnDetached = spawnDetachedCommand,
@@ -501,6 +668,11 @@ export async function ensureBundledFleetBridge({
   if (platform === "win32") {
     return ensureWindowsBundledFleetBridge({
       resourcesPath, homeDir, env, runCommand, spawnDetached, checkPid, userRequested
+    });
+  }
+  if (platform === "linux") {
+    return ensureLinuxLinkHostService({
+      homeDir, env, runCommand, userRequested
     });
   }
   if (platform !== "darwin") return { status: "skipped" };
