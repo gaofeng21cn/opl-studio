@@ -280,7 +280,7 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }
 
-const GUEST_HOST_SCHEMAS = new Set(['opl_studio_windows_guest_host.v1', 'opl_studio_windows_guest_host.v2']);
+const GUEST_HOST_SCHEMA = 'opl_studio_windows_guest_host.v2';
 const V2_REQUIRED_NTFS_FILES = [
   'package-lock.json',
   'guest-host.tar.gz',
@@ -321,40 +321,30 @@ function assertValidInventoryEntries(entries, message) {
 
 export function validateWslHostPayload(directory, expectedShellRef) {
   const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-  if (!GUEST_HOST_SCHEMAS.has(manifest.schema) || manifest.platform !== 'linux'
+  if (manifest.schema !== GUEST_HOST_SCHEMA || manifest.platform !== 'linux'
     || manifest.arch !== 'x64' || manifest.entry !== 'desktop/windows-guest-host.mjs'
     || !/^[0-9a-f]{40}$/.test(manifest.shell_ref)
     || (expectedShellRef && manifest.shell_ref !== expectedShellRef)) {
     throw new Error('Windows guest Host payload identity mismatch');
   }
-  const isV2 = manifest.schema === 'opl_studio_windows_guest_host.v2';
   const bootstrap = manifest.bootstrap;
   if (bootstrap?.node?.root !== 'runtime/node' || !/^\d+\.\d+\.\d+$/.test(bootstrap?.node?.version ?? '')
     || bootstrap?.codex?.path !== 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'
     || !/^\d+\.\d+\.\d+$/.test(bootstrap?.codex?.version ?? '')
     || !/^[0-9a-f]{40}$/.test(bootstrap?.framework_ref ?? '') || bootstrap?.framework_installer !== 'runtime/opl-install.sh'
-    || (isV2 && (bootstrap?.node?.archive !== 'runtime/node.tar.gz' || bootstrap?.codex?.archive !== 'runtime/codex.tar.gz'))) {
+    || bootstrap?.node?.archive !== 'runtime/node.tar.gz' || bootstrap?.codex?.archive !== 'runtime/codex.tar.gz') {
     throw new Error('Windows guest Host first-install bootstrap identity is missing');
   }
-  if (isV2 && fs.existsSync(path.join(directory, 'node_modules'))) {
+  if (fs.existsSync(path.join(directory, 'node_modules'))) {
     throw new Error('Windows guest Host v2 payload must not ship unpacked node_modules on NTFS');
   }
-  const requiredFiles = isV2 ? V2_REQUIRED_NTFS_FILES : [
-    'package.json', 'package-lock.json', manifest.entry, 'desktop/windows-guest-rpc.mjs', 'desktop/guest-host-core.mjs', 'desktop/node-host-runtime.mjs', 'desktop/node-host-policy.json', 'desktop/windows-runtime.mjs',
-    'desktop/windows-bootstrap.sh', 'desktop/windows-framework-install.mjs', 'desktop/windows-guest-inspect.mjs', 'desktop/windows-guest-stage.mjs', 'guest-host.tar.gz', 'packages/host-kit/official-profile.mjs', 'runtime/node/bin/node', 'runtime/node/bin/npm',
-    'runtime/node/lib/node_modules/npm/bin/npm-cli.js', bootstrap.codex.path, bootstrap.framework_installer,
-    'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs', 'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs', 'resources/opl-official-profile/manifest.json', 'resources/opl-official-profile/app-product-profile.json',
-    'resources/opl-official-profile/official-profile-package-apply.ts', 'node_modules/@deepseek-ai/cordis/package.json'
-  ];
-  for (const relative of requiredFiles) {
+  for (const relative of V2_REQUIRED_NTFS_FILES) {
     if (!fs.statSync(path.join(directory, relative)).isFile()) throw new Error(`Missing Windows guest Host payload: ${relative}`);
   }
-  if (isV2) {
-    assertValidInventoryEntries(manifest.archive_files, 'Windows guest Host v2 archive inventory is invalid');
-    const archivedPaths = new Set(manifest.archive_files.map(entry => entry.path));
-    for (const relative of V2_REQUIRED_ARCHIVE_FILES) {
-      if (!archivedPaths.has(relative)) throw new Error(`Missing archived Windows guest Host payload entry: ${relative}`);
-    }
+  assertValidInventoryEntries(manifest.archive_files, 'Windows guest Host v2 archive inventory is invalid');
+  const archivedPaths = new Set(manifest.archive_files.map(entry => entry.path));
+  for (const relative of V2_REQUIRED_ARCHIVE_FILES) {
+    if (!archivedPaths.has(relative)) throw new Error(`Missing archived Windows guest Host payload entry: ${relative}`);
   }
   if (sha256(fs.readFileSync(path.join(directory, 'package-lock.json'))) !== manifest.package_lock_sha256) {
     throw new Error('Windows guest Host dependency lock digest mismatch');
@@ -365,19 +355,16 @@ export function validateWslHostPayload(directory, expectedShellRef) {
   return manifest;
 }
 
-// v1 payloads include unpacked node_modules on NTFS; v2 payloads ship only
-// verified archives and compact bootstrap scripts so NSIS extraction stays fast.
+// v2 payloads ship only verified archives and compact bootstrap scripts
+// without unpacked node_modules so NSIS extraction stays fast.
 export function assertPackagedWslHostPayloadBytes(directory) {
   const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-  if (!GUEST_HOST_SCHEMAS.has(manifest.schema) || manifest.platform !== 'linux'
+  if (manifest.schema !== GUEST_HOST_SCHEMA || manifest.platform !== 'linux'
     || manifest.arch !== 'x64' || manifest.entry !== 'desktop/windows-guest-host.mjs'
     || !/^[0-9a-f]{40}$/.test(manifest.shell_ref) || !/^[0-9a-f]{64}$/.test(manifest.package_lock_sha256)) {
     throw new Error('Packaged Windows guest Host manifest is invalid');
   }
-  const isV2 = manifest.schema === 'opl_studio_windows_guest_host.v2';
-  if (isV2) {
-    assertValidInventoryEntries(manifest.archive_files, 'Packaged Windows guest Host v2 archive inventory is missing');
-  }
+  assertValidInventoryEntries(manifest.archive_files, 'Packaged Windows guest Host v2 archive inventory is missing');
   const lockDigest = sha256(fs.readFileSync(path.join(directory, 'package-lock.json')));
   if (lockDigest !== manifest.package_lock_sha256) {
     throw new Error('Packaged Windows guest Host dependency lock digest mismatch');
@@ -414,7 +401,7 @@ export function assertPackagedWslHostPayloadBytes(directory) {
     package_lock_sha256: lockDigest,
     declared_file_count: manifest.files.length,
     actual_file_count: actual.length,
-    ...(isV2 ? { archived_file_count: manifest.archive_files.length } : {}),
+    archived_file_count: manifest.archive_files.length,
     missing_file_count: 0,
     extra_file_count: 0,
     changed_file_count: 0,

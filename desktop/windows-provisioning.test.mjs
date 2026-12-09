@@ -112,19 +112,27 @@ test("bootstrap installs libatomic1 before payload_validation when packaged Node
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, "bin");
   const payload = path.join(root, "mnt", "c", "opl-wsl-host");
+  const nodeStage = path.join(root, "node-stage");
+  const optRuntime = path.join(root, "opt-runtime");
   const marker = path.join(root, "libatomic-installed");
   const callsLog = path.join(root, "apt-calls.log");
   fs.mkdirSync(bin, { recursive: true });
-  fs.mkdirSync(path.join(payload, "runtime/node/bin"), { recursive: true });
+  fs.mkdirSync(path.join(nodeStage, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(payload, "runtime"), { recursive: true });
   fs.writeFileSync(path.join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "apt-get"), `#!/bin/sh\necho "$*" >> "${callsLog}"\ncase "$*" in *libatomic1*) touch "${marker}";; esac\nexit 0\n`, { mode: 0o755 });
-  fs.writeFileSync(path.join(payload, "runtime/node/bin/node"), `#!/bin/sh\n[ -f "${marker}" ] || exit 127\necho "v26.14.0"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(nodeStage, "bin", "node"), `#!/bin/sh\n[ -f "${marker}" ] || exit 127\necho "v26.14.0"\n`, { mode: 0o755 });
+  assert.equal(spawnSync("tar", ["-czf", path.join(payload, "runtime", "node.tar.gz"), "-C", nodeStage, "bin"], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+    encoding: "utf8"
+  }).status, 0);
+  fs.writeFileSync(path.join(payload, "runtime", "codex.tar.gz"), "dummy-codex-tarball");
   const preflight = script.slice(0, script.indexOf("# The host already verifies"));
   const harness = preflight
     .replace('payload=${1:?Missing packaged Linux payload}', `payload="${payload}"`)
     .replace('[[ "$payload" == /mnt/*/opl-wsl-host ]]', '[[ "$payload" == */mnt/*/opl-wsl-host ]]');
   const res = spawnSync("bash", ["-c", harness], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, OPL_STUDIO_RUNTIME_ROOT: optRuntime },
     encoding: "utf8"
   });
   assert.equal(res.status, 0, res.stderr);

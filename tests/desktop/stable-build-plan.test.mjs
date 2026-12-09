@@ -16,31 +16,22 @@ const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // Mirrors the real Windows guest Host payload shape closely enough to exercise the
 // post-pack byte-inventory gate: manifest declared files must equal packaged bytes.
-function writePackagedWslHostPayload(payloadRoot, { includeNodeModules = true } = {}) {
+function writePackagedWslHostPayload(payloadRoot) {
   const contents = {
-    'package.json': '{"name":"opl-studio","version":"0.1.19"}',
     'package-lock.json': '{"lockfileVersion":3}',
-    'desktop/windows-guest-host.mjs': 'guest-host',
-    'desktop/windows-guest-rpc.mjs': 'rpc',
-    'desktop/windows-runtime.mjs': 'runtime',
-    'desktop/windows-bootstrap.sh': 'bootstrap',
-    'desktop/windows-framework-install.mjs': 'framework owner adapter',
-    'desktop/windows-guest-inspect.mjs': 'inspect',
-    'packages/host-kit/official-profile.mjs': 'profile',
-    'src/host/create-host.mjs': 'create-host',
-    'plugins/core/opl-host-core/lib/index.mjs': 'host-core',
-    'runtime/node/bin/node': 'node',
-    'runtime/node/bin/npm': 'npm',
-    'runtime/node/lib/node_modules/npm/bin/npm-cli.js': 'npm-cli',
-    'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex': 'codex',
+    'guest-host.tar.gz': 'guest-host-tarball',
+    'runtime/node.tar.gz': 'node-tarball',
+    'runtime/codex.tar.gz': 'codex-tarball',
     'runtime/opl-install.sh': 'installer',
+    'desktop/windows-bootstrap.sh': 'bootstrap',
+    'desktop/windows-guest-stage.mjs': 'stage',
+    'desktop/windows-guest-inspect.mjs': 'inspect',
+    'desktop/windows-framework-install.mjs': 'framework owner adapter',
+    'packages/host-kit/official-profile.mjs': 'profile',
     'resources/opl-official-profile/manifest.json': '{}',
     'resources/opl-official-profile/app-product-profile.json': '{}',
-    'resources/opl-official-profile/official-profile-package-apply.ts': 'apply',
-    'node_modules/@deepseek-ai/cordis/package.json': '{"name":"@deepseek-ai/cordis"}',
-    'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs': 'host-core-dep'
+    'resources/opl-official-profile/official-profile-package-apply.ts': 'apply'
   };
-  if (includeNodeModules) contents['node_modules/dependency-closure/index.js'] = 'closure';
   for (const [relative, body] of Object.entries(contents)) {
     const file = path.join(payloadRoot, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -52,17 +43,32 @@ function writePackagedWslHostPayload(payloadRoot, { includeNodeModules = true } 
       if (entry.isDirectory()) return inventory(directory, name);
       return name === 'manifest.json' ? [] : [{ path: name, sha256: sha256(fs.readFileSync(path.join(directory, name))) }];
     });
+  const archivedNames = [
+    'package.json',
+    'package-lock.json',
+    'desktop/windows-guest-host.mjs',
+    'desktop/windows-guest-rpc.mjs',
+    'desktop/guest-host-core.mjs',
+    'desktop/node-host-runtime.mjs',
+    'desktop/node-host-policy.json',
+    'desktop/windows-runtime.mjs',
+    'packages/host-kit/official-profile.mjs',
+    'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs',
+    'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs',
+    'node_modules/@deepseek-ai/cordis/package.json'
+  ];
   const manifest = {
-    schema: 'opl_studio_windows_guest_host.v1', platform: 'linux', arch: 'x64',
+    schema: 'opl_studio_windows_guest_host.v2', platform: 'linux', arch: 'x64',
     entry: 'desktop/windows-guest-host.mjs', shell_ref: 'a'.repeat(40), node_version: 'v24.21.0',
     package_lock_sha256: sha256(fs.readFileSync(path.join(payloadRoot, 'package-lock.json'))),
     production_dependencies: true, linux_host_smoke: 'passed',
     bootstrap: {
-      node: { root: 'runtime/node', version: '24.21.0' },
-      codex: { path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex', version: '0.157.0' },
+      node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: '24.21.0' },
+      codex: { path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex', archive: 'runtime/codex.tar.gz', version: '0.157.0' },
       framework_ref: 'a'.repeat(40), framework_installer: 'runtime/opl-install.sh'
     },
-    files: inventory(payloadRoot)
+    files: inventory(payloadRoot),
+    archive_files: archivedNames.sort((a, b) => a.localeCompare(b)).map(name => ({ path: name, sha256: sha256(name) }))
   };
   fs.writeFileSync(path.join(payloadRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
@@ -131,11 +137,7 @@ test('Stable Windows and Linux package validators preserve published names', () 
   }
 });
 
-test('Stable Windows package validation rejects a packaged guest Host payload that lost node_modules', () => {
-  // Regression: electron-builder omits the root-level node_modules of an
-  // extraResources directory, so the bytes inside the built package no longer
-  // match the manifest.json written before packing. Pre-pack validation passed
-  // and the defect only surfaced as an App startup failure.
+test('Stable Windows package validation rejects a packaged guest Host payload that lost guest-host.tar.gz', () => {
   const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-stable-payload-'));
   try {
     const unpacked = path.join(outRoot, 'win-unpacked');
@@ -144,7 +146,7 @@ test('Stable Windows package validation rejects a packaged guest Host payload th
     fs.writeFileSync(path.join(unpacked, 'One Person Lab.exe'), 'exe');
     const payload = path.join(unpacked, 'resources', 'opl-wsl-host');
     writePackagedWslHostPayload(payload);
-    fs.rmSync(path.join(payload, 'node_modules'), { recursive: true, force: true });
+    fs.rmSync(path.join(payload, 'guest-host.tar.gz'));
     assert.throws(
       () => validateDesktopPackage({ outRoot, platform: 'win32', arch: 'x64', version: '26.9.24', identity: 'stable' }),
       /payload bytes differ from the packaged manifest: missing \d+/
@@ -215,30 +217,19 @@ test('Stable Linux metadata binds the existing DEB namespace and exact bytes', (
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('Windows guest Host requires its Linux dependency closure and exact source lock', () => {
+test('Windows guest Host validates v2 NTFS + archive closure and rejects retired v1 manifests', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-host-'));
   try {
     const shellRef = 'a'.repeat(40);
-    const names = ['package.json', 'package-lock.json', 'desktop/windows-guest-host.mjs', 'desktop/windows-guest-rpc.mjs', 'desktop/guest-host-core.mjs', 'desktop/node-host-runtime.mjs', 'desktop/node-host-policy.json', 'desktop/windows-runtime.mjs',
-      'desktop/windows-bootstrap.sh', 'desktop/windows-framework-install.mjs', 'desktop/windows-guest-inspect.mjs', 'desktop/windows-guest-stage.mjs', 'guest-host.tar.gz', 'packages/host-kit/official-profile.mjs', 'runtime/node/bin/node', 'runtime/node/bin/npm',
-      'runtime/node/lib/node_modules/npm/bin/npm-cli.js', 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex', 'runtime/opl-install.sh',
-      'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs', 'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs', 'resources/opl-official-profile/manifest.json', 'resources/opl-official-profile/app-product-profile.json',
-      'resources/opl-official-profile/official-profile-package-apply.ts', 'node_modules/@deepseek-ai/cordis/package.json'];
-    for (const name of names) {
-      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-      fs.writeFileSync(path.join(root, name), '{}');
-    }
-    const manifest = { schema: 'opl_studio_windows_guest_host.v1', platform: 'linux', arch: 'x64',
-      entry: 'desktop/windows-guest-host.mjs', shell_ref: shellRef,
-      package_lock_sha256: crypto.createHash('sha256').update('{}').digest('hex'),
-      bootstrap: { node: { root: 'runtime/node', version: '24.21.0' }, codex: { path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex', version: '0.144.5' },
-        framework_ref: 'b'.repeat(40), framework_installer: 'runtime/opl-install.sh' },
-      files: names.sort((a, b) => a.localeCompare(b)).map(name => ({ path: name, sha256: crypto.createHash('sha256').update('{}').digest('hex') })) };
-    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest));
+    const manifest = writePackagedWslHostPayload(root);
     assert.equal(validateWslHostPayload(root, shellRef).shell_ref, shellRef);
-    fs.rmSync(path.join(root, 'desktop/guest-host-core.mjs'));
-    assert.throws(() => validateWslHostPayload(root, shellRef), /guest-host-core/);
-    fs.writeFileSync(path.join(root, 'desktop/guest-host-core.mjs'), '{}');
+    const retired = { ...manifest, schema: 'opl_studio_windows_guest_host.v1' };
+    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(retired));
+    assert.throws(() => validateWslHostPayload(root, shellRef), /identity mismatch/);
+    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest));
+    fs.rmSync(path.join(root, 'desktop/windows-bootstrap.sh'));
+    assert.throws(() => validateWslHostPayload(root, shellRef), /windows-bootstrap\.sh/);
+    writePackagedWslHostPayload(root);
     assert.throws(() => validateWslHostPayload(root, 'b'.repeat(40)), /identity/);
     fs.writeFileSync(path.join(root, 'package-lock.json'), '{"changed":true}');
     assert.throws(() => validateWslHostPayload(root, shellRef), /lock digest/);

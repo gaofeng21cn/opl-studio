@@ -53,7 +53,7 @@ function fixture({ verifyPayload = () => {} } = {}) {
     spawnGuestHost: entry => { assert.match(entry, /^\/home\/opl\/\.opl\/studio-host\/[0-9a-f]{64}\/opl-wsl-host\/desktop\/windows-guest-host\.mjs$/); spawned = true; return child; },
     close: async () => { child.emit("close", 0); }
   };
-  const proxy = (schema = "opl_studio_windows_guest_host.v1") => createWindowsGuestHost({ windowsRuntime: runtime, resourcesPath: "C:\\App\\resources", userDataPath: "C:\\UserData",
+  const proxy = (schema = "opl_studio_windows_guest_host.v2") => createWindowsGuestHost({ windowsRuntime: runtime, resourcesPath: "C:\\App\\resources", userDataPath: "C:\\UserData",
     version: "26.9.24", instanceId: "instance", canonicalThreadHost: "NATIVE-WINDOWS", verifyPayload, readFile: () => JSON.stringify({ schema, platform: "linux", arch: "x64",
       entry: "desktop/windows-guest-host.mjs", shell_ref: "a".repeat(40), package_lock_sha256: "b".repeat(64) }),
     platform: {
@@ -152,10 +152,12 @@ test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-
   assert.equal(tarRes.status, 0, tarRes.stderr);
   const tarDigest = sha(fs.readFileSync(tarPath));
   const manifest = {
-    schema: "opl_studio_windows_guest_host.v1",
+    schema: "opl_studio_windows_guest_host.v2",
     entry: "desktop/windows-guest-host.mjs",
     files: [
-      { path: "guest-host.tar.gz", sha256: tarDigest },
+      { path: "guest-host.tar.gz", sha256: tarDigest }
+    ],
+    archive_files: [
       { path: "desktop/windows-guest-host.mjs", sha256: sha(Buffer.from(entryBody)) }
     ]
   };
@@ -173,6 +175,12 @@ test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-
   assert.equal(fs.readFileSync(first.entry, "utf8"), entryBody);
   const second = stageWindowsGuestHost(src, expectedDigest, cache);
   assert.equal(second.reused, true);
+});
+
+test("guest stdio proxy rejects retired opl_studio_windows_guest_host.v1 manifest schema", async context => {
+  const fx = fixture();
+  context.after(() => fx.cleanup());
+  await assert.rejects(() => fx.proxy("opl_studio_windows_guest_host.v1"), /manifest is invalid/);
 });
 
 

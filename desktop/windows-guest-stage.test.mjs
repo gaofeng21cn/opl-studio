@@ -9,19 +9,25 @@ import { PassThrough } from 'node:stream';
 import { stageWindowsGuestHost } from './windows-guest-stage.mjs';
 import { createGuestRpc } from './windows-guest-rpc.mjs';
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-test('guest Host staging verifies the transferred closure, cache reuse, and tamper rejection', context => {
+test('guest Host staging verifies the transferred v2 archive closure, cache reuse, tamper rejection, and retired v1 rejection', context => {
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'opl-stage-test-'));
  context.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const source=path.join(root,'source'),cache=path.join(root,'cache');fs.mkdirSync(path.join(source,'desktop'),{recursive:true});
- const entry='desktop/windows-guest-host.mjs';fs.writeFileSync(path.join(source,entry),'export const fixture = true;');
- assert.equal(spawnSync('tar',['-czf','guest-host.tar.gz',entry],{cwd:source}).status,0);
- const files=[entry,'guest-host.tar.gz'].map(name=>({path:name,sha256:sha(fs.readFileSync(path.join(source,name)))}));
- const manifest=JSON.stringify({schema:'opl_studio_windows_guest_host.v1',entry,files});fs.writeFileSync(path.join(source,'manifest.json'),manifest);
+ const source=path.join(root,'source'),archiveSrc=path.join(root,'archive-src'),cache=path.join(root,'cache');
+ fs.mkdirSync(source,{recursive:true});
+ fs.mkdirSync(path.join(archiveSrc,'desktop'),{recursive:true});
+ const entry='desktop/windows-guest-host.mjs';fs.writeFileSync(path.join(archiveSrc,entry),'export const fixture = true;');
+ assert.equal(spawnSync('tar',['-czf',path.join(source,'guest-host.tar.gz'),entry],{cwd:archiveSrc,env:{...process.env,COPYFILE_DISABLE:'1'}}).status,0);
+ const archiveFiles=[{path:entry,sha256:sha(fs.readFileSync(path.join(archiveSrc,entry)))}];
+ const files=[{path:'guest-host.tar.gz',sha256:sha(fs.readFileSync(path.join(source,'guest-host.tar.gz')))}];
+ const manifest=JSON.stringify({schema:'opl_studio_windows_guest_host.v2',entry,files,archive_files:archiveFiles});fs.writeFileSync(path.join(source,'manifest.json'),manifest);
  const digest=sha(manifest),first=stageWindowsGuestHost(source,digest,cache);
  assert.equal(first.reused,false);assert.equal(stageWindowsGuestHost(source,digest,cache).reused,true);
  fs.writeFileSync(first.entry,'tampered');assert.throws(()=>stageWindowsGuestHost(source,digest,cache),/byte mismatch/);
  fs.rmSync(cache,{recursive:true});fs.appendFileSync(path.join(source,'guest-host.tar.gz'),'tampered');assert.throws(()=>stageWindowsGuestHost(source,digest,cache),/archive digest mismatch/);
  assert.throws(()=>stageWindowsGuestHost(source,'0'.repeat(64),cache),/manifest digest mismatch/);
+ const retired=JSON.stringify({schema:'opl_studio_windows_guest_host.v1',entry,files});
+ fs.writeFileSync(path.join(source,'manifest.json'),retired);
+ assert.throws(()=>stageWindowsGuestHost(source,sha(retired),cache),/Invalid guest Host staging manifest/);
 });
 test('guest Host v2 staging validates archive_files without requiring unpacked node_modules on NTFS', context => {
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'opl-stage-v2-test-'));

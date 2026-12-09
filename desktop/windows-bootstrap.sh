@@ -10,22 +10,16 @@ payload=${1:?Missing packaged Linux payload}
 [[ "$payload" == /mnt/*/opl-wsl-host ]] || { printf 'Invalid OPL bootstrap payload path.\n' >&2; exit 64; }
 [[ "$(id -u)" == 0 ]] || { printf 'OPL guest bootstrap requires root.\n' >&2; exit 64; }
 
-payload_mode=""
-bootstrap_node=""
-if [[ -f "$payload/runtime/node.tar.gz" && -f "$payload/runtime/codex.tar.gz" ]]; then
-  payload_mode="v2"
-  install -d -m 0755 /opt/opl/studio-runtime
-  rm -rf /opt/opl/studio-runtime/node.pending
-  mkdir -p /opt/opl/studio-runtime/node.pending
-  tar -xzf "$payload/runtime/node.tar.gz" --no-same-owner -C /opt/opl/studio-runtime/node.pending
-  bootstrap_node="/opt/opl/studio-runtime/node.pending/bin/node"
-elif [[ -x "$payload/runtime/node/bin/node" ]]; then
-  payload_mode="v1"
-  bootstrap_node="$payload/runtime/node/bin/node"
-else
+runtime_root="${OPL_STUDIO_RUNTIME_ROOT:-/opt/opl/studio-runtime}"
+if [[ ! -f "$payload/runtime/node.tar.gz" || ! -f "$payload/runtime/codex.tar.gz" ]]; then
   printf 'Packaged Linux Node is unavailable.\n' >&2
   exit 69
 fi
+install -d -m 0755 "$runtime_root"
+rm -rf "$runtime_root/node.pending"
+mkdir -p "$runtime_root/node.pending"
+tar -xzf "$payload/runtime/node.tar.gz" --no-same-owner -C "$runtime_root/node.pending"
+bootstrap_node="$runtime_root/node.pending/bin/node"
 [[ -x "$bootstrap_node" ]] || { printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
 
 legacy_identity=0
@@ -41,33 +35,29 @@ fi
 
 # The host already verifies the full payload inventory. Recheck the exact
 # bootstrap paths before privileged guest installation, without eval or shell text.
-if ! mapfile -t binding < <("$bootstrap_node" --input-type=module - "$payload" "$payload_mode" <<'NODE'
+if ! mapfile -t binding < <("$bootstrap_node" --input-type=module - "$payload" <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-const root=process.argv[2], mode=process.argv[3], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
+const root=process.argv[2], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 const b=manifest.bootstrap;
-const isV2=manifest.schema==='opl_studio_windows_guest_host.v2';
-if((mode==='v2'?!isV2:manifest.schema!=='opl_studio_windows_guest_host.v1')
-  ||b?.node?.root!=='runtime/node'
-  ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'||b?.framework_installer!=='runtime/opl-install.sh'
+if(manifest.schema!=='opl_studio_windows_guest_host.v2'
+  ||b?.node?.root!=='runtime/node'||b?.node?.archive!=='runtime/node.tar.gz'
+  ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'||b?.codex?.archive!=='runtime/codex.tar.gz'
+  ||b?.framework_installer!=='runtime/opl-install.sh'
   ||!/^v?\d+\.\d+\.\d+$/.test(b.node.version)||!/^\d+\.\d+\.\d+$/.test(b.codex.version)
-  ||! /^[0-9a-f]{40}$/.test(b.framework_ref)
-  ||(isV2&&(b?.node?.archive!=='runtime/node.tar.gz'||b?.codex?.archive!=='runtime/codex.tar.gz'))) throw Error('Invalid bootstrap manifest');
-const required = isV2
-  ? ['runtime/node.tar.gz','runtime/codex.tar.gz',b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']
-  : ['runtime/node/bin/node',b.codex.path,b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs'];
-for(const relative of required) {
+  ||!/^[0-9a-f]{40}$/.test(b.framework_ref)) throw Error('Invalid bootstrap manifest');
+for(const relative of ['runtime/node.tar.gz','runtime/codex.tar.gz',b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']) {
   const expected=manifest.files.find(item=>item.path===relative)?.sha256;
   if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
 }
 console.log(b.framework_ref);console.log(b.node.version);console.log(b.codex.version);
 NODE
 ); then
-  rm -rf /opt/opl/studio-runtime/node.pending
+  rm -rf "$runtime_root/node.pending"
   exit 65
 fi
-[[ ${#binding[@]} == 3 ]] || { rm -rf /opt/opl/studio-runtime/node.pending; printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
+[[ ${#binding[@]} == 3 ]] || { rm -rf "$runtime_root/node.pending"; printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
 framework_ref=${binding[0]}
 
 stage system_dependencies
@@ -102,41 +92,27 @@ fi
 stage guest_user
 if ! id opl >/dev/null 2>&1; then useradd --create-home --shell /bin/bash opl; fi
 [[ "$(getent passwd opl | cut -d: -f6)" == /home/opl ]] || { printf 'OPL guest user has an unexpected home.\n' >&2; exit 65; }
-install -d -m 0755 /opt/opl/studio-runtime /opt/opl/studio-bootstrap /etc/opl-studio
+install -d -m 0755 "$runtime_root" /opt/opl/studio-bootstrap /etc/opl-studio
 stage runtime_install
-if [[ "$payload_mode" == "v2" ]]; then
-  # /opt/opl/studio-runtime/node.pending was already extracted from node.tar.gz inside Linux.
-  if [[ -e "/opt/opl/studio-runtime/node" ]]; then
-    rm -rf "/opt/opl/studio-runtime/node.previous"
-    mv "/opt/opl/studio-runtime/node" "/opt/opl/studio-runtime/node.previous"
-  fi
-  mv "/opt/opl/studio-runtime/node.pending" "/opt/opl/studio-runtime/node"
-  rm -rf "/opt/opl/studio-runtime/codex-root.pending"
-  mkdir -p "/opt/opl/studio-runtime/codex-root.pending"
-  tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "/opt/opl/studio-runtime/codex-root.pending"
-  chmod +x /opt/opl/studio-runtime/node/bin/node /opt/opl/studio-runtime/node/bin/npm /opt/opl/studio-runtime/node/bin/npx || true
-  chmod +x /opt/opl/studio-runtime/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex || true
-  if [[ -e "/opt/opl/studio-runtime/codex-root" ]]; then
-    rm -rf "/opt/opl/studio-runtime/codex-root.previous"
-    mv "/opt/opl/studio-runtime/codex-root" "/opt/opl/studio-runtime/codex-root.previous"
-  fi
-  mv "/opt/opl/studio-runtime/codex-root.pending" "/opt/opl/studio-runtime/codex-root"
-else
-  for binding in node:node codex:codex-root; do
-    source=${binding%%:*}
-    target=${binding##*:}
-    rm -rf "/opt/opl/studio-runtime/$target.pending"
-    cp -a "$payload/runtime/$source" "/opt/opl/studio-runtime/$target.pending"
-    if [[ -e "/opt/opl/studio-runtime/$target" ]]; then
-      rm -rf "/opt/opl/studio-runtime/$target.previous"
-      mv "/opt/opl/studio-runtime/$target" "/opt/opl/studio-runtime/$target.previous"
-    fi
-    mv "/opt/opl/studio-runtime/$target.pending" "/opt/opl/studio-runtime/$target"
-  done
+# $runtime_root/node.pending was already extracted from node.tar.gz inside Linux.
+if [[ -e "$runtime_root/node" ]]; then
+  rm -rf "$runtime_root/node.previous"
+  mv "$runtime_root/node" "$runtime_root/node.previous"
 fi
+mv "$runtime_root/node.pending" "$runtime_root/node"
+rm -rf "$runtime_root/codex-root.pending"
+mkdir -p "$runtime_root/codex-root.pending"
+tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "$runtime_root/codex-root.pending"
+chmod +x "$runtime_root/node/bin/node" "$runtime_root/node/bin/npm" "$runtime_root/node/bin/npx" || true
+chmod +x "$runtime_root/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex" || true
+if [[ -e "$runtime_root/codex-root" ]]; then
+  rm -rf "$runtime_root/codex-root.previous"
+  mv "$runtime_root/codex-root" "$runtime_root/codex-root.previous"
+fi
+mv "$runtime_root/codex-root.pending" "$runtime_root/codex-root"
 install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
-for command in node npm npx; do ln -sfn "/opt/opl/studio-runtime/node/bin/$command" "/usr/local/bin/$command"; done
-ln -sfn /opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex /usr/local/bin/codex
+for command in node npm npx; do ln -sfn "$runtime_root/node/bin/$command" "/usr/local/bin/$command"; done
+ln -sfn "$runtime_root/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
 install -d -o opl -g opl -m 0700 /home/opl/.codex /home/opl/code
 # Persist the first-install intent before Framework creates owner state. Existing
 # upgrades retain their receipt and never enter this path.
