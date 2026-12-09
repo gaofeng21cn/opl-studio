@@ -134,27 +134,12 @@ test("saved CUA app permission store reads, revokes, and retries under dsh-stora
   assert.equal(cuaHome, path.join(dshHome, "opl-cua-mcp"));
 });
 
-test("OplCodexNative wires native CUA controls, preserves Billion Context across reloads, and handles busy turns", { skip: process.platform !== "darwin" }, async (t) => {
+test("OplCodexNative wires native CUA controls and handles deferred reloads during busy turns", { skip: process.platform !== "darwin" }, async (t) => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "opl-cua-service-"));
   t.after(() => rm(tempRoot, { recursive: true, force: true }));
   const dshHome = path.join(tempRoot, "dsh-home");
   const dshProfileDir = path.join(dshHome, "profiles", "opl-studio");
-  initProfile(dshProfileDir, ["billion-context"]);
-  const profilePkgPath = path.join(dshProfileDir, "package.json");
-  const profilePkg = JSON.parse(await readFile(profilePkgPath, "utf8"));
-  profilePkg.dependencies = { ...(profilePkg.dependencies ?? {}), "billion-context": "1.0.0" };
-  await writeFile(profilePkgPath, JSON.stringify(profilePkg, null, 2));
-
-  const bcDir = path.join(dshProfileDir, "node_modules", "billion-context");
-  await mkdir(path.join(bcDir, "dist"), { recursive: true });
-  const bcBin = path.join(bcDir, "dist", "index.js");
-  await writeFile(bcBin, "export {};\n");
-  await writeFile(path.join(bcDir, "package.json"), JSON.stringify({
-    name: "billion-context",
-    version: "1.0.0",
-    main: "./dist/index.js",
-    dsh: { bundle: { patch: [] } }
-  }));
+  initProfile(dshProfileDir, []);
 
   const helper = resolveBundledCuaHelper({ installAnchor });
   const dshCli = resolveDshCliEntry({ installAnchor });
@@ -168,7 +153,6 @@ test("OplCodexNative wires native CUA controls, preserves Billion Context across
     dshHome,
     dshProfileDir,
     dshInstallAnchor: installAnchor,
-    billionContextAdmitted: true,
     platform: "darwin",
     nativeCuaControl: {
       async inspectPermissions() {
@@ -187,10 +171,6 @@ test("OplCodexNative wires native CUA controls, preserves Billion Context across
     }
   });
 
-  // Billion Context wraps [bcBin, "codex", ...codexArgs] on construction.
-  assert.equal(service.contextLaunch !== null, true);
-  assert.equal(service.transport.args[0], bcBin);
-  assert.equal(service.transport.args[1], "codex");
   assert.ok(service.transport.args.includes('mcp_servers.dsh_cua.env.DSH_CUA_CONSENT="elicit"'));
 
   const initial = await service.readComputerUse();
@@ -213,16 +193,13 @@ test("OplCodexNative wires native CUA controls, preserves Billion Context across
   const deferredState = await service.setComputerUse({ enabled: true, consentMode: "allow" });
   assert.equal(deferredState.consentMode, "allow");
   assert.equal(deferredState.restartPending, true);
-  assert.equal(service.contextLaunch, null);
   assert.ok(service.transport.args.includes('mcp_servers.dsh_cua.env.DSH_CUA_CONSENT="allow"'));
   assert.ok(service.transport.args.includes('mcp_servers.dsh_cua.tools.cua_run_code.approval_mode="approve"'));
 
-  // Simulate reload completing when idle and verifying Billion Context re-wraps updated args cleanly.
+  // Simulate reload completing when idle and verifying updated args remain clean.
   service.transport.start = async () => { service.transport.initialized = true; };
   service.transport.stop = async () => { service.transport.initialized = false; };
   await service.start();
-  assert.equal(service.contextLaunch !== null, true);
-  assert.equal(service.transport.args[0], bcBin);
   assert.ok(service.transport.args.includes('mcp_servers.dsh_cua.tools.cua_run_code.approval_mode="approve"'));
 
   service.transport.runWhenIdle = async (fn) => ({ status: "ran", result: await fn() });
@@ -230,7 +207,6 @@ test("OplCodexNative wires native CUA controls, preserves Billion Context across
   assert.equal(disabledState.enabled, false);
   assert.equal(disabledState.active, false);
   assert.equal(disabledState.restartPending, false);
-  assert.equal(service.transport.args[0], bcBin);
   assert.ok(!service.transport.args.some((arg) => arg.includes("mcp_servers.dsh_cua")));
 });
 

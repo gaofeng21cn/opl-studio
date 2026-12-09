@@ -621,7 +621,7 @@ test("pruneSupersededProfileOverrides removes older OPL overrides while keeping 
   };
   await fs.mkdir(carrierDir, { recursive: true });
   await fs.writeFile(path.join(carrierDir, "package.json"), JSON.stringify({ name: "carrier", version: "1.0.0" }));
-  const profileDeps = { "billion-context": "file:/tmp/billion-context.tgz" };
+  const profileDeps = { "community-dsh-notes": "file:/tmp/community-dsh-notes.tgz" };
   for (const [name, spec] of Object.entries(pkgs)) {
     const bundledPkgDir = path.join(carrierDir, "node_modules", ...name.split("/"));
     await fs.mkdir(bundledPkgDir, { recursive: true });
@@ -632,8 +632,8 @@ test("pruneSupersededProfileOverrides removes older OPL overrides while keeping 
     await fs.writeFile(path.join(profilePkgDir, "package.json"), JSON.stringify({ name, version: spec.override }));
     profileDeps[name] = `file:/tmp/${name.replace("/", "-")}-${spec.override}.tgz`;
   }
-  await fs.mkdir(path.join(profileDir, "node_modules", "billion-context"), { recursive: true });
-  await fs.writeFile(path.join(profileDir, "node_modules", "billion-context", "package.json"), JSON.stringify({ name: "billion-context", version: "0.2.0" }));
+  await fs.mkdir(path.join(profileDir, "node_modules", "community-dsh-notes"), { recursive: true });
+  await fs.writeFile(path.join(profileDir, "node_modules", "community-dsh-notes", "package.json"), JSON.stringify({ name: "community-dsh-notes", version: "0.2.0" }));
   await fs.writeFile(path.join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-opl-studio", private: true, dependencies: profileDeps }, null, 2));
 
   const pruned = pruneSupersededProfileOverrides(profileDir, path.join(carrierDir, "package.json"));
@@ -647,13 +647,13 @@ test("pruneSupersededProfileOverrides removes older OPL overrides while keeping 
   assert.equal(updated.dependencies["@gaofeng21cn/opl-studio-client"], undefined);
   assert.ok(updated.dependencies["@gaofeng21cn/opl-runtime-status"]);
   assert.ok(updated.dependencies["@gaofeng21cn/opl-superagent"]);
-  assert.ok(updated.dependencies["billion-context"]);
+  assert.ok(updated.dependencies["community-dsh-notes"]);
 
   await assert.rejects(() => fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-codex-native")));
   await assert.rejects(() => fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-studio-client")));
   assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-runtime-status"))).isDirectory());
   assert.ok((await fs.stat(path.join(profileDir, "node_modules", "@gaofeng21cn", "opl-superagent"))).isDirectory());
-  assert.ok((await fs.stat(path.join(profileDir, "node_modules", "billion-context"))).isDirectory());
+  assert.ok((await fs.stat(path.join(profileDir, "node_modules", "community-dsh-notes"))).isDirectory());
 });
 
 test("Stable vs Canary channel manifest pins Stable plugin upgrades to composition_id and enforces min_shell_abi", async (t) => {

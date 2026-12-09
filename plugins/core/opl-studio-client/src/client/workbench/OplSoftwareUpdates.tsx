@@ -70,7 +70,6 @@ export function packageUpdateRequests(model: WorkbenchModel, locale: "zh" | "en"
 export type SoftwareUpdatesSummary = {
   dshUpdatesCount: number;
   externalUpdatablePlugins: Array<{ pluginId: string; label: string }>;
-  billionContextUpdateReady: boolean;
 };
 
 function DshPluginUpdates({ locale, updateChannel = "stable", dshCatalog, externalRestartRequired = false, externalReloadReady = false, hideBulkUpdateButton = false, refreshRevision = 0, onSummaryChange, onRestartRequired, onReloadReady }: {
@@ -256,43 +255,6 @@ export function OplSoftwareUpdates({ model, locale, updateChannel = "stable", ac
         value => { if (active) setLocalDshCatalog(value); },
         () => undefined
       );
-      return () => { active = false; };
-    }
-    if (typeof bridge?.readBillionContext === "function") {
-      void bridge.readBillionContext().then(bc => {
-        if (!active || !bc?.installed) return;
-        setLocalDshCatalog({
-          schema: "opl_dsh_plugin_catalog.v1",
-          checkedAt: new Date().toISOString(),
-          restartRequired: Boolean(bc.pendingOperation) || bc.active !== bc.enabled,
-          activity: [],
-          entries: [{
-            pluginId: "billion-context",
-            packageName: "billion-context",
-            tier: "external_plugin",
-            origin: "external",
-            intentCategory: "extension",
-            canToggle: true,
-            canInstall: true,
-            canUninstall: true,
-            labelI18n: { zh: "Billion Context", en: "Billion Context" },
-            descriptionI18n: { zh: "", en: "" },
-            permissionsI18n: { zh: [], en: [] },
-            installed: bc.installed,
-            enabled: bc.enabled,
-            active: bc.active,
-            version: bc.version,
-            activeVersion: bc.activeVersion,
-            availableVersion: bc.availableVersion,
-            updateAvailable: bc.updateAvailable,
-            startupFailed: bc.startupFailed,
-            pendingRestart: Boolean(bc.pendingOperation) || bc.active !== bc.enabled,
-            pendingOperation: bc.pendingOperation ?? null,
-            pendingVersion: bc.pendingVersion ?? null,
-            requiresRestartOnMutate: Boolean(bc.active || bc.pendingOperation)
-          }]
-        });
-      }).catch(() => undefined);
     }
     return () => { active = false; };
   }, [bridge, dshCatalog, refreshRevision]);
@@ -309,17 +271,13 @@ export function OplSoftwareUpdates({ model, locale, updateChannel = "stable", ac
       .filter(entry => entry.updateAvailable && !entry.pendingOperation)
       .map(entry => ({ pluginId: entry.pluginId, label: entry.labelI18n[locale] ?? entry.pluginId })),
     [externalActionable, locale]);
-  const billionContextUpdateReady = useMemo(() =>
-    externalUpdatablePlugins.some(item => item.pluginId === "billion-context"),
-    [externalUpdatablePlugins]);
 
   useEffect(() => {
     onPluginUpdateSummary?.({
       dshUpdatesCount,
-      externalUpdatablePlugins,
-      billionContextUpdateReady
+      externalUpdatablePlugins
     });
-  }, [billionContextUpdateReady, dshUpdatesCount, externalUpdatablePlugins, onPluginUpdateSummary]);
+  }, [dshUpdatesCount, externalUpdatablePlugins, onPluginUpdateSummary]);
 
   const packages = softwareCatalogPackages(model, "all");
   const actionable = packages.filter(item => ["update_available", "attention"].includes(packageCatalogState(item)));
@@ -342,28 +300,6 @@ export function OplSoftwareUpdates({ model, locale, updateChannel = "stable", ac
         const next = await bridge.manageDshPlugin({ pluginId: entry.pluginId, packageName: entry.packageName, operation: "update" });
         setLocalDshCatalog(next);
         if (next.restartRequired) onDshRestartRequired?.();
-        return;
-      }
-      if (entry.pluginId === "billion-context" && typeof bridge.manageBillionContext === "function") {
-        const bc = await bridge.manageBillionContext({ operation: "update" });
-        const staged = Boolean(bc.pendingOperation) || bc.active !== bc.enabled;
-        setLocalDshCatalog(current => current ? {
-          ...current,
-          restartRequired: current.restartRequired || staged,
-          entries: current.entries.map(item => item.pluginId === "billion-context" ? {
-            ...item,
-            installed: bc.installed,
-            enabled: bc.enabled,
-            active: bc.active,
-            version: bc.version,
-            availableVersion: bc.availableVersion,
-            updateAvailable: bc.updateAvailable,
-            pendingOperation: bc.pendingOperation ?? null,
-            pendingVersion: bc.pendingVersion ?? null,
-            pendingRestart: staged
-          } : item)
-        } : current);
-        if (staged) onDshRestartRequired?.();
       }
     } catch (reason) {
       setExternalErrorById(prev => ({ ...prev, [entry.pluginId]: reason instanceof Error ? reason.message : String(reason) }));
@@ -385,8 +321,8 @@ export function OplSoftwareUpdates({ model, locale, updateChannel = "stable", ac
       const needsRestart = entry.pendingRestart || Boolean(entry.pendingOperation) || entry.active !== entry.enabled;
       const rowError = externalErrorById[entry.pluginId];
       const busy = externalBusyId === entry.pluginId;
-      const canUpdate = entry.updateAvailable && (typeof bridge?.manageDshPlugin === "function" || (entry.pluginId === "billion-context" && typeof bridge?.manageBillionContext === "function"));
-      return <div className="opl-package-update-row" key={entry.pluginId} data-testid={entry.pluginId === "billion-context" ? "third-party-dsh-plugin-update" : `external-dsh-plugin-update-${entry.pluginId}`}>
+      const canUpdate = entry.updateAvailable && typeof bridge?.manageDshPlugin === "function";
+      return <div className="opl-package-update-row" key={entry.pluginId} data-testid={`external-dsh-plugin-update-${entry.pluginId}`}>
         <div><strong>{label}</strong><span>{entry.version ?? "—"}{(entry.updateAvailable || entry.pendingVersion) && (entry.pendingVersion ?? entry.availableVersion) ? ` → ${entry.pendingVersion ?? entry.availableVersion}` : ""}</span></div>
         <span>{needsRestart ? (zh ? "待重启生效" : "Restart required") : (zh ? "可更新" : "Update available")}</span>
         {needsRestart && bridge?.restartNativeApp

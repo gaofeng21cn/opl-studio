@@ -2922,7 +2922,6 @@ export function App({
       onChooseWorkspaceRoot={chooseWorkspaceRoot}
       onInstallCodex={installCodex}
       onConfigureCodexApiKey={configureCodexApiKey}
-      billionContext={bridge}
       computerUse={bridge}
       onChangeLogDirectory={() => void changeLogDirectory()}
       onOpenLogDirectory={bridge.platformCapabilities.nativeWorkspaceFileAccess ? () => bridge.openLogDirectory() : undefined}

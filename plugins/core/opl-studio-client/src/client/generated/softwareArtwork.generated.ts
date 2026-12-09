@@ -61,12 +61,10 @@ import artworkL29 from "../assets/software-icons/opl-channel-weixin.webp";
 import artworkD29 from "../assets/software-icons/opl-channel-weixin-dark.webp";
 import artworkL30 from "../assets/software-icons/libreoffice-kit.webp";
 import artworkD30 from "../assets/software-icons/libreoffice-kit-dark.webp";
-import artworkL31 from "../assets/software-icons/billion-context.webp";
-import artworkD31 from "../assets/software-icons/billion-context-dark.webp";
-import artworkL32 from "../assets/software-icons/opl-media-preview.webp";
-import artworkD32 from "../assets/software-icons/opl-media-preview-dark.webp";
-import artworkL33 from "../assets/software-icons/software-generic.webp";
-import artworkD33 from "../assets/software-icons/software-generic-dark.webp";
+import artworkL31 from "../assets/software-icons/opl-media-preview.webp";
+import artworkD31 from "../assets/software-icons/opl-media-preview-dark.webp";
+import artworkL32 from "../assets/software-icons/software-generic.webp";
+import artworkD32 from "../assets/software-icons/software-generic-dark.webp";
 
 export const softwareArtworkById: Readonly<Record<string, string>> = Object.freeze({
   "agent-old-photo-workflow": artworkL0,
@@ -138,9 +136,8 @@ export const softwareArtworkById: Readonly<Record<string, string>> = Object.free
   "@gaofeng21cn/opl-channel-weixin": artworkL29,
   "libreoffice-kit": artworkL30,
   "@deepseek-ai/libreoffice-kit": artworkL30,
-  "billion-context": artworkL31,
-  "opl-media-preview": artworkL32,
-  "@gaofeng21cn/opl-media-preview": artworkL32,
+  "opl-media-preview": artworkL31,
+  "@gaofeng21cn/opl-media-preview": artworkL31,
 });
 
 export const softwareDarkArtworkById: Readonly<Record<string, string>> = Object.freeze({
@@ -213,11 +210,10 @@ export const softwareDarkArtworkById: Readonly<Record<string, string>> = Object.
   "@gaofeng21cn/opl-channel-weixin": artworkD29,
   "libreoffice-kit": artworkD30,
   "@deepseek-ai/libreoffice-kit": artworkD30,
-  "billion-context": artworkD31,
-  "opl-media-preview": artworkD32,
-  "@gaofeng21cn/opl-media-preview": artworkD32,
+  "opl-media-preview": artworkD31,
+  "@gaofeng21cn/opl-media-preview": artworkD31,
 });
 
-export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","iphone-steward","travel-passport","kindle-pilot","kvm-bridge","mac-media-assets","mas-scholar-skills","med-autocast","mag","med-autopractice","mas","occ","github:gaofeng21cn/one-person-lab-app","obf","opl-flow","github:gaofeng21cn/one-person-lab","opl-image","oma","opl-persona","photo-steward","rca","rednote-steward","opl-team-bots","opl-superagent","opl-materials-space","opl-runtime-status","opl-flow-workbench","opl-channel-weixin","libreoffice-kit","billion-context","opl-media-preview"]);
-export const genericSoftwareIconUrl = artworkL33;
-export const genericSoftwareDarkIconUrl = artworkD33;
+export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","iphone-steward","travel-passport","kindle-pilot","kvm-bridge","mac-media-assets","mas-scholar-skills","med-autocast","mag","med-autopractice","mas","occ","github:gaofeng21cn/one-person-lab-app","obf","opl-flow","github:gaofeng21cn/one-person-lab","opl-image","oma","opl-persona","photo-steward","rca","rednote-steward","opl-team-bots","opl-superagent","opl-materials-space","opl-runtime-status","opl-flow-workbench","opl-channel-weixin","libreoffice-kit","opl-media-preview"]);
+export const genericSoftwareIconUrl = artworkL32;
+export const genericSoftwareDarkIconUrl = artworkD32;

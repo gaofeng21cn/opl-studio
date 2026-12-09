@@ -289,9 +289,6 @@ export type OplStudioSurface = Pick<
   OplBridge,
   keyof McpAppsBridge | "readSuperagent" | "executeSuperagent" | "readTeamBots" | "executeTeamBot" | "requestSettingsSearchLog" | "platformCapabilities" | "beginWindowDrag" | "readState" | "readInitialize" | "readFullDrilldown" | "readContribution" | "readDomainDetailView" | "executeAction" | "readCodexModels" | "readCodexCapabilities" | "readCodexPermissionProfiles" | "listPendingServerRequests" | "respondToServerRequest" | "pickFiles" | "pickDirectory" | "revealLocalPath" | "resolveDroppedInputs" | "releaseInputs" | "notifyCompletion" | "statWorkspacePreviewFile" | "readWorkspacePreviewTextPage" | "readWorkspacePreviewBytes" | "renderWorkspaceOfficePreview" | "readOfficePreviewEngineStatus" | "listThreadWorkspace" | "readThreadWorkspaceFile" | "readThreadWorkspaceGit" | "readThreadWorkspaceBytes" | "searchThreadWorkspace" | "accessThreadWorkspace" | "openLogDirectory" | "setLogDirectory" | "sendMessage" | "steerTurn" | "interruptTurn" | "loginGatewayAccount" | "configureCodexApiKey" | "approveConnectionAccess" | "readNativeAppUpdateStatus" | "checkNativeAppUpdate" | "applyNativeAppUpdate" | "restartNativeApp" | "subscribeEvents"
 > & Partial<CodexThreadAdapterBridge> & {
-  readBillionContext?: () => Promise<BillionContextPreference>;
-  setBillionContext?: (request: { enabled: boolean }) => Promise<BillionContextPreference>;
-  manageBillionContext?: (request: { operation: "check" | "install" | "update" | "remove" | "cancel_pending" }) => Promise<BillionContextPreference>;
   readComputerUse?: () => Promise<ComputerUseState>;
   setComputerUse?: (request: { enabled?: boolean; consentMode?: ComputerUseConsentMode }) => Promise<ComputerUseState>;
   performComputerUseAction?: (request: ComputerUseActionRequest) => Promise<ComputerUseState>;
@@ -312,19 +309,6 @@ export type OplStudioSurface = Pick<
   accessProjectWorkspace?: (request: ProjectWorkspaceAccessRequest) => Promise<{ accepted: boolean }>;
   retryDesktopHost?: () => Promise<{ status: string }>;
   connectEvents?: (onEvent: (event: OplBridgeEvent) => void) => () => void;
-};
-
-export type BillionContextPreference = {
-  enabled: boolean;
-  installed: boolean;
-  version: string | null;
-  availableVersion: string | null;
-  updateAvailable: boolean;
-  activeVersion: string | null;
-  active: boolean;
-  startupFailed: boolean;
-  pendingOperation?: "update" | "remove" | null;
-  pendingVersion?: string | null;
 };
 
 export type ComputerUseConsentMode = "elicit" | "allow";
@@ -367,9 +351,6 @@ export type ComputerUseActionRequest = {
 };
 
 export type OplBridge = CodexThreadAdapterBridge & McpAppsBridge & {
-  readBillionContext?: OplStudioSurface["readBillionContext"];
-  setBillionContext?: OplStudioSurface["setBillionContext"];
-  manageBillionContext?: OplStudioSurface["manageBillionContext"];
   readComputerUse?: OplStudioSurface["readComputerUse"];
   setComputerUse?: OplStudioSurface["setComputerUse"];
   performComputerUseAction?: OplStudioSurface["performComputerUseAction"];

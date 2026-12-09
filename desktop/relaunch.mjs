@@ -1,8 +1,8 @@
 /**
  * Clean restart helper for packaged Desktop installs. When an Electron installer
  * update is already downloaded it delegates to quitAndInstall; otherwise (DSH
- * plugin updates, Framework pending generation, Billion Context toggles) it
- * closes the active Host cleanly under its idle lease and relaunches the app.
+ * plugin updates or Framework pending generation) it closes the active Host
+ * cleanly under its idle lease and relaunches the app.
  */
 export async function performDesktopRestart({
   desktopUpdater,

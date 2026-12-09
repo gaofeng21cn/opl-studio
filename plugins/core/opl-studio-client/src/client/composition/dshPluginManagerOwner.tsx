@@ -21,7 +21,6 @@ import type { AgentPackageLifecycleRef, PackageLifecycleActionRef, WorkbenchMode
 import type { WorkbenchSettings } from "../workbench/settingsModel";
 import type { CodexCapabilityCatalog, CodexSkillCapability } from "../bridge/oplBridge";
 import type {
-  BillionContextPreference,
   DshPluginCatalogEntry,
   DshPluginCatalogProjection,
   DshPluginManageRequest,
@@ -245,52 +244,12 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const [localDshReloadNonce, setLocalDshReloadNonce] = useState(0);
   const dshEntriesRef = useRef<DshPluginCatalogEntry[]>([]);
 
-  const synthesizeBillionContextCatalog = (bc: BillionContextPreference): DshPluginCatalogProjection => ({
-    schema: "opl_dsh_plugin_catalog.v1",
-    checkedAt: new Date().toISOString(),
-    restartRequired: Boolean(bc.pendingOperation) || bc.active !== bc.enabled,
-    activity: [],
-    entries: [{
-      pluginId: "billion-context",
-      packageName: "billion-context",
-      tier: "external_plugin",
-      origin: "external",
-      intentCategory: "extension",
-      canToggle: true,
-      canInstall: true,
-      canUninstall: true,
-      approximateDownloadBytes: 245_760,
-      approximateUnpackedBytes: 696_320,
-      settingsDestination: "models",
-      upstreamUrl: "https://github.com/ranxianglei/billion-context",
-      labelI18n: { zh: "Billion Context", en: "Billion Context" },
-      descriptionI18n: { zh: "通过本机代理压缩 Codex 长对话。", en: "Compress long Codex conversations through a local proxy." },
-      permissionsI18n: {
-        zh: ["作为本机 Codex 启动包装代理运行", "从 npm 安装且全程禁用生命周期脚本"],
-        en: ["Runs as a local Codex launch wrapper proxy", "Installed from npm with lifecycle scripts disabled"]
-      },
-      installed: bc.installed,
-      enabled: bc.enabled,
-      active: bc.active,
-      version: bc.version ?? null,
-      activeVersion: bc.activeVersion ?? null,
-      availableVersion: bc.availableVersion ?? null,
-      updateAvailable: Boolean(bc.updateAvailable),
-      startupFailed: Boolean(bc.startupFailed),
-      pendingRestart: Boolean(bc.pendingOperation) || bc.active !== bc.enabled,
-      pendingOperation: bc.pendingOperation ?? null,
-      pendingVersion: bc.pendingVersion ?? null
-    }]
-  });
-
   useEffect(() => {
     if (kind !== "all" || (props.selectedTab ?? "installed") !== "installed") return;
     let mounted = true;
     const loader = dshBridge?.readDshPluginCatalog
       ? dshBridge.readDshPluginCatalog()
-      : dshBridge?.readBillionContext
-        ? dshBridge.readBillionContext().then(synthesizeBillionContextCatalog)
-        : undefined;
+      : undefined;
     if (!loader) return;
     void loader.then(catalog => {
       if (!mounted) return;
@@ -312,13 +271,6 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
       let nextCatalog: DshPluginCatalogProjection | undefined;
       if (dshBridge?.manageDshPlugin) {
         nextCatalog = await dshBridge.manageDshPlugin({ pluginId, ...(packageName ? { packageName } : {}), operation });
-      } else if (pluginId === "billion-context") {
-        const bc = operation === "enable" || operation === "disable"
-          ? await dshBridge?.setBillionContext?.({ enabled: operation === "enable" })
-          : dshBridge?.manageBillionContext
-            ? await dshBridge.manageBillionContext({ operation })
-            : undefined;
-        if (bc) nextCatalog = synthesizeBillionContextCatalog(bc);
       }
       if (nextCatalog) {
         dshEntriesRef.current = nextCatalog.entries;
@@ -684,8 +636,8 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     const permissions = dshEntryPermissions(entry);
     const entryBusy = busy || dshBusyId === entry.pluginId;
     const restarting = dshRestartingId === entry.pluginId;
-    const canManage = Boolean(dshBridge?.manageDshPlugin || (entry.pluginId === "billion-context" && dshBridge?.manageBillionContext));
-    const canToggle = entry.canToggle && Boolean(dshBridge?.manageDshPlugin || (entry.pluginId === "billion-context" && dshBridge?.setBillionContext));
+    const canManage = Boolean(dshBridge?.manageDshPlugin);
+    const canToggle = entry.canToggle && Boolean(dshBridge?.manageDshPlugin);
     const pendingRestart = entry.pendingRestart || Boolean(entry.pendingOperation);
     const category = dshIntentCategory(entry.intentCategory);
     const typeLabel = catalogTypeLabel(category, locale);
