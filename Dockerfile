@@ -47,7 +47,7 @@ RUN apt-get update \
 
 FROM source-builder-base AS framework-builder
 ARG OPL_FRAMEWORK_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab.git
-ARG OPL_FRAMEWORK_REF=f15000576429130a54d668d2e2578198de295691
+ARG OPL_FRAMEWORK_REF=b0a340b8850f36bfcdb881b1e4ec706bef3fe69b
 WORKDIR /src/opl-framework
 
 RUN git init \
@@ -126,7 +126,7 @@ RUN --mount=type=bind,target=/mnt/build-context \
 
 FROM source-builder-base AS app-product-profile
 ARG OPL_APP_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab-app.git
-ARG OPL_APP_REF=7fb66137bc58ca40d0c4b49c69f1a6c3d33bc56c
+ARG OPL_APP_REF=6c611eea7ef5f016322680cd625a924700ca7909
 WORKDIR /src/one-person-lab-app
 RUN git init \
   && git remote add origin "${OPL_APP_REPOSITORY}" \
@@ -219,8 +219,8 @@ RUN --mount=type=bind,target=/mnt/build-context \
   fi
 COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
-ARG OPL_FRAMEWORK_REF=f15000576429130a54d668d2e2578198de295691
-ARG OPL_APP_REF=7fb66137bc58ca40d0c4b49c69f1a6c3d33bc56c
+ARG OPL_FRAMEWORK_REF=b0a340b8850f36bfcdb881b1e4ec706bef3fe69b
+ARG OPL_APP_REF=6c611eea7ef5f016322680cd625a924700ca7909
 ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
 RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
