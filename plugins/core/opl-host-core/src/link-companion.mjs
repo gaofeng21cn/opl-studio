@@ -96,6 +96,16 @@ function readSavedHarnessIds(file) {
   }
 }
 
+function readSavedApprovalMode(file) {
+  try {
+    if (!fs.existsSync(file)) return "auto";
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed?.approvalMode === "manual" ? "manual" : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
 /** Unified embedded OPL Link companion backed by @one-person-lab/opl-link-host. */
 export async function createLinkCompanion({
   hostCore,
@@ -112,6 +122,7 @@ export async function createLinkCompanion({
   const legacyStoreFile = env.OPL_LINK_DEVICES_FILE ?? path.join(root, "link-devices.json");
   const targetStoreFile = path.join(dataDir, DEVICE_STATE);
   const harnessesFile = path.join(dataDir, "link-embedded-harnesses.json");
+  const preferencesFile = path.join(dataDir, "link-embedded-preferences.json");
   await migrateLegacyDeviceStore(legacyStoreFile, targetStoreFile);
 
   const allowLoopback = env.OPL_LINK_ALLOW_LOOPBACK_HTTP === "1";
@@ -121,8 +132,11 @@ export async function createLinkCompanion({
   const hostPlatform = env.OPL_LINK_HOST_PLATFORM || process.platform;
   const hostCwd = hostCore?.codex?.transport?.cwd ?? hostCore?.transport?.cwd ?? process.cwd();
 
+  let approvalMode = readSavedApprovalMode(preferencesFile);
   const codexAdapter = new StudioCodexHarnessAdapter(hostCore);
   const agyAdapter = new StudioAgyHarnessAdapter(hostCore);
+  codexAdapter.setApprovalMode(approvalMode);
+  agyAdapter.setApprovalMode(approvalMode);
   const savedHarnesses = readSavedHarnessIds(harnessesFile);
   const supportedIds = new Set(["codex", "antigravity-cli"]);
   const initialEnabled = savedHarnesses?.filter((id) => supportedIds.has(id));
@@ -239,7 +253,30 @@ export async function createLinkCompanion({
   function readDevices() {
     return {
       ...companion.readDevices(),
-      harnesses: router.harnesses()
+      harnesses: router.harnesses(),
+      approvalMode
+    };
+  }
+
+  async function setPreferences({ approvalMode: nextApprovalMode, singleIconCooperation } = {}) {
+    if (nextApprovalMode !== undefined) {
+      if (nextApprovalMode !== "auto" && nextApprovalMode !== "manual") {
+        throw fail("invalid_link_request", "approvalMode must be 'auto' or 'manual'");
+      }
+      approvalMode = nextApprovalMode;
+      codexAdapter.setApprovalMode(approvalMode);
+      agyAdapter.setApprovalMode(approvalMode);
+      await writeFileAtomic(
+        preferencesFile,
+        JSON.stringify({ schema: "opl_link_embedded_preferences.v1", approvalMode }, null, 2) + "\n",
+        { mode: 0o600, dirMode: 0o700 }
+      );
+    }
+    return {
+      config: {
+        approvalMode,
+        ...(singleIconCooperation !== undefined ? { singleIconCooperation: Boolean(singleIconCooperation) } : {})
+      }
     };
   }
 
@@ -335,6 +372,7 @@ export async function createLinkCompanion({
     readDevices,
     harnesses: () => router.harnesses(),
     setHarnesses,
+    setPreferences,
     notifyHarnessesChanged: () => router.notifyHarnessesChanged(),
     revokeDevice: ({ id }) => companion.revokeDevice(id),
     clearRemoteDevices: (options) => companion.clearRemoteDevices(options),

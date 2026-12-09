@@ -174,7 +174,7 @@ export type DshPluginUpdateResult = Record<string, unknown> & {
   externalStaged?: string[];
 };
 
-export type LinkPairedDevice = { id: string; name: string; createdAt: string; lastSeenAt: string; expiresAt: string };
+export type LinkPairedDevice = { id: string; name: string; createdAt: string; lastSeenAt: string; expiresAt: string; connected?: boolean };
 export type LinkInternetStatus = { status: "disabled" | "account_required" | "connecting" | "reconnecting" | "ready" | "error"; enabled?: boolean; reasonCode?: string };
 export type LinkHarnessStatus = {
   id: string;
@@ -201,6 +201,7 @@ export type LinkDeviceReadback = {
   service?: { installed: boolean; active: boolean };
   menuBar?: { installed: boolean; active: boolean; singleIconCooperation: boolean; hidden?: boolean };
   account?: { signedIn: boolean; email?: string };
+  approvalMode?: "auto" | "manual";
 };
 export type LinkPairing = { schema: "opl_link_studio_wire.v2"; endpoint?: string; serverUrl?: string; accountScope?: string; hostDeviceId?: string; hostIdentityKey?: string; hostFingerprint?: string; code: string; expiresAt: string; pairingURL: string };
 export type LinkCompanionManagement = {
@@ -212,7 +213,7 @@ export type LinkCompanionManagement = {
   revokeDevice(request: { id: string }): Promise<{ id: string; revoked: boolean }>;
   setHarnesses?(request: { harnesses: string[] }): Promise<{ harnesses: LinkHarnessStatus[]; enabledHarnesses?: string[] }>;
   setBackgroundService?(request: { enabled: boolean }): Promise<LinkDeviceReadback>;
-  setPreferences?(request: { singleIconCooperation?: boolean }): Promise<{ config: Record<string, unknown> }>;
+  setPreferences?(request: { singleIconCooperation?: boolean; approvalMode?: "auto" | "manual" }): Promise<{ config: Record<string, unknown> }>;
   openMenuBar?(): Promise<{ launched: boolean }>;
 };
 

@@ -959,4 +959,10 @@ test("createLinkCompanion honors OPL_LINK_COMPANION_DATA_DIR when OPL_DATA_DIR i
   assert.equal(persisted.harnesses.find(h => h.id === "codex")?.enabled, true);
   const saved = JSON.parse(await readFile(path.join(companionDir, "link-embedded-harnesses.json"), "utf8"));
   assert.deepEqual(saved.enabledHarnesses, ["codex"]);
+
+  const prefs = await service.setPreferences({ approvalMode: "manual" });
+  assert.equal(prefs.config.approvalMode, "manual");
+  assert.equal(service.readDevices().approvalMode, "manual");
+  const savedPrefs = JSON.parse(await readFile(path.join(companionDir, "link-embedded-preferences.json"), "utf8"));
+  assert.equal(savedPrefs.approvalMode, "manual");
 });

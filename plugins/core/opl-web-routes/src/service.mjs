@@ -80,6 +80,7 @@ async function dispatchApi(req, res, hostCore) {
   if (req.method === "POST" && url.pathname === "/api/link-management/pair") { json(res, 200, await hostCore.invoke("createLinkPairing", await body(req, 16 * 1024))); return; }
   if (req.method === "POST" && url.pathname === "/api/link-management/revoke") { json(res, 200, await hostCore.invoke("revokeLinkDevice", await body(req, 16 * 1024))); return; }
   if (req.method === "POST" && url.pathname === "/api/link-management/harnesses") { json(res, 200, await hostCore.invoke("setLinkHarnesses", await body(req, 16 * 1024))); return; }
+  if (req.method === "POST" && url.pathname === "/api/link-management/preferences") { json(res, 200, await hostCore.invoke("setLinkPreferences", await body(req, 16 * 1024))); return; }
   if (req.method === "GET" && url.pathname === "/api/capabilities") {
     json(res, 200, hostCore.capabilities());
     return;

@@ -411,7 +411,7 @@ export const codexWorkbenchStyleSettingsCore = `  .settings-detail {
   }
 
   .settings-status[data-tone="ready"] > span {
-    background: var(--opl-success);
+    background: var(--dsw-alias-state-business-primary, #0369a1);
   }
 
   .settings-status[data-tone="attention"] > span {
