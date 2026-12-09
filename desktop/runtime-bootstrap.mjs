@@ -707,7 +707,23 @@ export async function ensureStudioDesktopRuntime({
   if (!existingManagedRuntime) {
     if (identity === "stable") captureStableOfficialProfileIntent({ homeDir, env, platform });
     onProgress({ stage: 'preparing_framework', source: 'network' });
-    await runBootstrapInstaller(standard.installerPath, { ...env, HOME: homeDir }, undefined, onProgress);
+    const defaultMirror = ["https:", "", "dl.medopl.com"].join("/");
+    const mirrorBase = env.OPL_MIRROR_BASE_URL || env.OPL_DL_MIRROR_BASE_URL || defaultMirror;
+    await runBootstrapInstaller(
+      standard.installerPath,
+      {
+        ...env,
+        HOME: homeDir,
+        OPL_FRAMEWORK_SOURCE_COMMIT: env.OPL_FRAMEWORK_SOURCE_COMMIT || standard.manifest.framework_ref,
+        OPL_FRAMEWORK_SOURCE_REF: env.OPL_FRAMEWORK_SOURCE_REF || standard.manifest.framework_ref,
+        OPL_INSTALL_BRANCH: env.OPL_INSTALL_BRANCH || standard.manifest.framework_ref,
+        OPL_INSTALL_SOURCE_MODE: env.OPL_INSTALL_SOURCE_MODE || "archive",
+        OPL_MIRROR_BASE_URL: mirrorBase,
+        OPL_DL_MIRROR_BASE_URL: env.OPL_DL_MIRROR_BASE_URL || mirrorBase
+      },
+      undefined,
+      onProgress
+    );
   }
   const installedEnv = installedFrameworkEnvironment(homeDir, env);
   if (!installedEnv || (!existingManagedRuntime && !frameworkAtRef(homeDir, standard.manifest.framework_ref))) {
@@ -731,7 +747,18 @@ export async function ensureDesktopHostNode({ runtime, resourcesPath, homeDir = 
   catch (cause) {
     const standard = resourcesPath && resolveStandardBootstrap(resourcesPath);
     if (!standard) throw cause;
-    await runBootstrapInstaller(standard.installerPath, { ...effectiveEnv, HOME: homeDir }, ["--headless", "--ensure-node"]);
+    const defaultMirror = ["https:", "", "dl.medopl.com"].join("/");
+    const mirrorBase = effectiveEnv.OPL_MIRROR_BASE_URL || effectiveEnv.OPL_DL_MIRROR_BASE_URL || defaultMirror;
+    await runBootstrapInstaller(
+      standard.installerPath,
+      {
+        ...effectiveEnv,
+        HOME: homeDir,
+        OPL_MIRROR_BASE_URL: mirrorBase,
+        OPL_DL_MIRROR_BASE_URL: effectiveEnv.OPL_DL_MIRROR_BASE_URL || mirrorBase
+      },
+      ["--headless", "--ensure-node"]
+    );
     const nodeExecutable = resolveManagedNodeExecutable({ runtimeHome: runtime?.runtimeHome ?? installedFrameworkRoot(homeDir), homeDir, platform });
     return resolveHostNode({ nodeExecutable, env: effectiveEnv });
   }

@@ -79,14 +79,22 @@ else
   stage github_cli
   if [[ ! -f /etc/apt/sources.list.d/opl-github-cli.list ]] || ! command -v gh >/dev/null; then
     install -d -m 0755 /etc/apt/keyrings
-    curl --fail --location --connect-timeout 20 --max-time 120 --retry 3 \
+    if curl --fail --location --connect-timeout 10 --max-time 45 --retry 2 \
       https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
-    chmod 0644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
-    printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' \
-      > /etc/apt/sources.list.d/opl-github-cli.list
-    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
-    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends gh
+      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg 2>/dev/null \
+      && chmod 0644 /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+      && printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' \
+        > /etc/apt/sources.list.d/opl-github-cli.list \
+      && apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update \
+      && apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends gh; then
+      :
+    else
+      rm -f /etc/apt/sources.list.d/opl-github-cli.list
+      if ! command -v gh >/dev/null 2>&1; then
+        apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends gh \
+          || printf 'OPL_BOOTSTRAP_WARN=github_cli_optional_unavailable\n' >&2
+      fi
+    fi
   fi
 fi
 stage guest_user
@@ -192,6 +200,7 @@ NODE
   chown -R opl:opl /home/opl/.opl
 else
   runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_STATE_DIR=/home/opl/.local/state/opl OPL_CODEX_BIN=/usr/local/bin/codex \
+    OPL_MIRROR_BASE_URL="${OPL_MIRROR_BASE_URL:-https://dl.medopl.com}" OPL_DL_MIRROR_BASE_URL="${OPL_DL_MIRROR_BASE_URL:-https://dl.medopl.com}" \
     OPL_WORKSPACE_ROOT=/home/opl/code PATH=/usr/local/bin:/usr/bin:/bin \
     /usr/local/bin/node "$payload/desktop/windows-framework-install.mjs" "$payload"
 fi

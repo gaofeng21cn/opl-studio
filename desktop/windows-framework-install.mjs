@@ -3,8 +3,12 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+const DEFAULT_MIRROR_BASE_URL = ["https:", "", "dl.medopl.com"].join("/");
+const GITHUB_ARCHIVE_BASE_URL = ["https:", "", "github.com", "gaofeng21cn", "one-person-lab", "archive"].join("/");
+
 // Framework keeps its existing carrier and update authority during WSL repair.
 export function ensureGuestFramework({ payload, installRoot = "/home/opl/.opl/one-person-lab", env = process.env } = {}) {
+  const mirrorBase = env.OPL_MIRROR_BASE_URL || env.OPL_DL_MIRROR_BASE_URL || DEFAULT_MIRROR_BASE_URL;
   const cli = path.join(installRoot, "bin", "opl");
   const hasExecutableOpld = root => {
     const homeBin = env.HOME ? path.join(env.HOME, ".local", "bin", "opld") : null;
@@ -26,12 +30,23 @@ export function ensureGuestFramework({ payload, installRoot = "/home/opl/.opl/on
     // Legacy v0.3.x installs may lack the daemon `opld` binary required by v2.0.0+.
     // Install into a sibling staging dir because opl-install.sh refuses an existing target dir.
     const manifest = JSON.parse(fs.readFileSync(path.join(payload, "manifest.json"), "utf8"));
+    const ref = manifest.bootstrap?.framework_ref;
     const stagingRoot = `${installRoot}.staging-${process.pid}-${Date.now()}`;
     const previousRoot = `${installRoot}.previous-${process.pid}`;
     fs.rmSync(stagingRoot, { recursive: true, force: true });
     try {
       const upgrade = spawnSync("bash", [path.join(payload, "runtime/opl-install.sh"), "--headless", "--skip-packages"], {
-        env: { ...env, OPL_INSTALL_BRANCH: manifest.bootstrap.framework_ref, OPL_INSTALL_DIR: stagingRoot },
+        env: {
+          ...env,
+          OPL_FRAMEWORK_SOURCE_COMMIT: ref,
+          OPL_FRAMEWORK_SOURCE_REF: ref,
+          OPL_INSTALL_BRANCH: ref,
+          OPL_INSTALL_SOURCE_MODE: "archive",
+          OPL_SOURCE_ARCHIVE_URL: `${GITHUB_ARCHIVE_BASE_URL}/${ref}.tar.gz`,
+          OPL_MIRROR_BASE_URL: mirrorBase,
+          OPL_DL_MIRROR_BASE_URL: env.OPL_DL_MIRROR_BASE_URL || mirrorBase,
+          OPL_INSTALL_DIR: stagingRoot
+        },
         stdio: "inherit",
         timeout: 600_000
       });
@@ -54,9 +69,19 @@ export function ensureGuestFramework({ payload, installRoot = "/home/opl/.opl/on
   const ref = manifest.bootstrap?.framework_ref;
   if (!/^[0-9a-f]{40}$/.test(ref)) throw new Error("Framework bootstrap source is unavailable");
   const install = spawnSync("/bin/bash", [path.join(payload, "runtime/opl-install.sh"), "--headless", "--skip-packages"], {
-    env: { ...env, OPL_INSTALL_DIR: installRoot, OPL_INSTALL_BRANCH: ref, OPL_INSTALL_SOURCE_MODE: "archive",
-      OPL_SOURCE_ARCHIVE_URL: `https://github.com/gaofeng21cn/one-person-lab/archive/${ref}.tar.gz` },
-    stdio: "inherit", timeout: 20 * 60_000
+    env: {
+      ...env,
+      OPL_INSTALL_DIR: installRoot,
+      OPL_FRAMEWORK_SOURCE_COMMIT: ref,
+      OPL_FRAMEWORK_SOURCE_REF: ref,
+      OPL_INSTALL_BRANCH: ref,
+      OPL_INSTALL_SOURCE_MODE: "archive",
+      OPL_SOURCE_ARCHIVE_URL: `${GITHUB_ARCHIVE_BASE_URL}/${ref}.tar.gz`,
+      OPL_MIRROR_BASE_URL: mirrorBase,
+      OPL_DL_MIRROR_BASE_URL: env.OPL_DL_MIRROR_BASE_URL || mirrorBase
+    },
+    stdio: "inherit",
+    timeout: 20 * 60_000
   });
   if (install.status !== 0) throw new Error("Framework bootstrap installation failed");
   return { status: "installed" };
