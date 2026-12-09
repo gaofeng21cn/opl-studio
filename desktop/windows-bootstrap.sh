@@ -47,7 +47,8 @@ if(manifest.schema!=='opl_studio_windows_guest_host.v2'
   ||b?.framework_installer!=='runtime/opl-install.sh'
   ||!/^v?\d+\.\d+\.\d+$/.test(b.node.version)||!/^\d+\.\d+\.\d+$/.test(b.codex.version)
   ||!/^[0-9a-f]{40}$/.test(b.framework_ref)) throw Error('Invalid bootstrap manifest');
-for(const relative of ['runtime/node.tar.gz','runtime/codex.tar.gz',b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']) {
+const optionalArchives = [b.agy?.archive, b.l0_tools?.archive].filter(Boolean);
+for(const relative of ['runtime/node.tar.gz','runtime/codex.tar.gz',...optionalArchives,b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']) {
   const expected=manifest.files.find(item=>item.path===relative)?.sha256;
   if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
 }
@@ -121,6 +122,29 @@ mv "$runtime_root/codex-root.pending" "$runtime_root/codex-root"
 install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
 for command in node npm npx; do ln -sfn "$runtime_root/node/bin/$command" "/usr/local/bin/$command"; done
 ln -sfn "$runtime_root/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
+if [[ -f "$payload/runtime/agy.tar.gz" ]]; then
+  rm -rf "$runtime_root/agy.pending"
+  mkdir -p "$runtime_root/agy.pending"
+  tar -xzf "$payload/runtime/agy.tar.gz" --no-same-owner -C "$runtime_root/agy.pending"
+  chmod +x "$runtime_root/agy.pending/bin/agy" || true
+  rm -rf "$runtime_root/agy.previous"
+  if [[ -e "$runtime_root/agy" ]]; then mv "$runtime_root/agy" "$runtime_root/agy.previous"; fi
+  mv "$runtime_root/agy.pending" "$runtime_root/agy"
+  ln -sfn "$runtime_root/agy/bin/agy" /usr/local/bin/agy
+fi
+if [[ -f "$payload/runtime/l0-tools.tar.gz" ]]; then
+  rm -rf "$runtime_root/l0-tools.pending"
+  mkdir -p "$runtime_root/l0-tools.pending"
+  tar -xzf "$payload/runtime/l0-tools.tar.gz" --no-same-owner -C "$runtime_root/l0-tools.pending"
+  chmod -R a+rX "$runtime_root/l0-tools.pending" || true
+  chmod +x "$runtime_root/l0-tools.pending/bin/"* "$runtime_root/l0-tools.pending/xberg/xberg" "$runtime_root/l0-tools.pending/xberg/xberg.bin" 2>/dev/null || true
+  rm -rf "$runtime_root/l0-tools.previous"
+  if [[ -e "$runtime_root/l0-tools" ]]; then mv "$runtime_root/l0-tools" "$runtime_root/l0-tools.previous"; fi
+  mv "$runtime_root/l0-tools.pending" "$runtime_root/l0-tools"
+  for l0_cmd in "$runtime_root/l0-tools/bin/"*; do
+    [[ -e "$l0_cmd" ]] && ln -sfn "$l0_cmd" "/usr/local/bin/$(basename "$l0_cmd")"
+  done
+fi
 install -d -o opl -g opl -m 0700 /home/opl/.codex /home/opl/code
 # Persist the first-install intent before Framework creates owner state. Existing
 # upgrades retain their receipt and never enter this path.

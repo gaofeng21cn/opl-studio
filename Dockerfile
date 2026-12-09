@@ -40,6 +40,46 @@ RUN set -eu; \
   install -m 0755 /tmp/l0/rtk /opt/l0-bin/rtk; \
   rm -rf /tmp/l0
 
+FROM ${NODE_IMAGE} AS xberg-builder
+ARG TARGETARCH
+ARG OPL_XBERG_VERSION
+ARG OPL_XBERG_ARCHIVE_URL
+ARG OPL_XBERG_PLATFORM_SHA256
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+COPY scripts/oci/xberg-build-inputs.mjs /tmp/xberg-build-inputs.mjs
+RUN --mount=type=bind,target=/mnt/build-context \
+  set -eu; \
+  case "${TARGETARCH}" in amd64) xb_arch=x64 ;; arm64) xb_arch=arm64 ;; *) exit 1 ;; esac; \
+  xb_archive=/mnt/build-context/.opl-frozen-inputs/xberg-cli.tar.gz; \
+  if [ ! -f "${xb_archive}" ]; then \
+    if [ -z "${OPL_XBERG_ARCHIVE_URL:-}${OPL_XBERG_PLATFORM_SHA256:-}" ]; then \
+      xb_input="$(node /tmp/xberg-build-inputs.mjs "${xb_arch}" --shell)"; \
+      set -f; \
+      set -- ${xb_input}; \
+      OPL_XBERG_ARCHIVE_URL="$1"; OPL_XBERG_PLATFORM_SHA256="$2"; OPL_XBERG_VERSION="${OPL_XBERG_VERSION:-${3:-}}"; \
+    fi; \
+    test -n "${OPL_XBERG_ARCHIVE_URL:-}" && test -n "${OPL_XBERG_PLATFORM_SHA256:-}"; \
+    xb_archive=/tmp/xberg-cli.tar.gz; \
+    curl -fsSL --proto '=https' --retry 2 --max-time 180 "${OPL_XBERG_ARCHIVE_URL}" -o "${xb_archive}"; \
+  fi; \
+  xb_source="${OPL_XBERG_ARCHIVE_URL:-frozen:.opl-frozen-inputs/xberg-cli.tar.gz}"; \
+  printf '%s  %s\n' "${OPL_XBERG_PLATFORM_SHA256}" "${xb_archive}" | sha256sum --check --status; \
+  mkdir -p /opt/xberg /tmp/xberg-unpack; \
+  tar -xzf "${xb_archive}" -C /tmp/xberg-unpack; \
+  xb_entry="$(find /tmp/xberg-unpack -maxdepth 3 \( -type f -o -type l \) -name xberg | head -n 1)"; \
+  test -n "${xb_entry}"; \
+  xb_dir="$(dirname "${xb_entry}")"; \
+  cp -a "${xb_dir}"/. /opt/xberg/; \
+  chmod 0755 /opt/xberg/xberg; \
+  if [ -f /opt/xberg/xberg.bin ]; then chmod 0755 /opt/xberg/xberg.bin; fi; \
+  rm -rf /tmp/xberg-unpack /tmp/xberg-cli.tar.gz; \
+  xb_ver_out="$(/opt/xberg/xberg --version)"; \
+  printf '%s\n' "${xb_ver_out}"; \
+  xb_ver="${OPL_XBERG_VERSION:-$(printf '%s' "${xb_ver_out}" | awk '{print $NF}')}"; \
+  node -e 'require("fs").writeFileSync("/opt/xberg/metadata.json", JSON.stringify({version: process.argv[1], source: process.argv[2], archive_sha256: process.argv[3]}, null, 2) + "\n")' "${xb_ver}" "${xb_source}" "${OPL_XBERG_PLATFORM_SHA256}"
+
 FROM ${NODE_IMAGE} AS source-builder-base
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git \
@@ -210,10 +250,15 @@ RUN apt-get update \
 COPY --from=framework-builder /opt/opl-framework /opt/opl-framework
 COPY --from=codex-builder /opt/codex /opt/codex
 COPY --from=agy-builder /opt/agy /opt/agy
+COPY --from=xberg-builder /opt/xberg /opt/xberg
 COPY --from=uv-builder /uv /uvx /usr/local/bin/
 COPY --from=l0-tools-builder /opt/l0-bin/ /usr/local/bin/
+RUN ln -sf /opt/xberg/xberg /usr/local/bin/xberg
 RUN --mount=type=bind,target=/mnt/build-context \
-  if [ -f /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed/catalog-index.json ]; then \
+  if [ -f /mnt/build-context/.opl-frozen-inputs/catalog-seed/opl/catalog-seed/catalog-index.json ]; then \
+    mkdir -p /opt/opl/full-seed/opl \
+    && cp -a /mnt/build-context/.opl-frozen-inputs/catalog-seed/opl/catalog-seed /opt/opl/full-seed/opl/; \
+  elif [ -f /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed/catalog-index.json ]; then \
     mkdir -p /opt/opl/full-seed/opl \
     && cp -a /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed /opt/opl/full-seed/opl/; \
   fi

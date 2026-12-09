@@ -31,6 +31,7 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
   const wsl = path.win32.join(system, "System32/wsl.exe");
   const powershell = path.win32.join(system, "System32/WindowsPowerShell/v1.0/powershell.exe");
   const installRoot = path.win32.join(userDataPath, "wsl", "OPL-Linux");
+  const hostInstallRoot = platform === process.platform ? installRoot : path.join(userDataPath, "wsl", "OPL-Linux");
   const guest = (args, user = "opl") => ["--distribution", "OPL-Linux", "--user", user, "--exec", ...args];
   const run = (command, args, { stage = "checking_host", timeoutMs = 1200000, extraEnv = {} } = {}) => new Promise(resolve => {
     const started = Date.now();
@@ -74,8 +75,7 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
         if (status.exitCode !== 0 || status.timedOut) throw fail("wsl_restart_required", true);
       }
       if (!await registry()) {
-        fs.mkdirSync(path.dirname(installRoot), { recursive: true });
-        fs.mkdirSync(installRoot, { recursive: true });
+        fs.mkdirSync(hostInstallRoot, { recursive: true });
         let importedBase = false;
         const wslBase = manifest.bootstrap?.wsl_base;
         const importVerifiedBase = async (archivePath) => {

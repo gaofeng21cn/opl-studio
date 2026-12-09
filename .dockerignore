@@ -23,9 +23,13 @@ src/host/fixtures
 
 **/*.tgz
 **/agy-cli.tar.gz
+**/xberg-cli.tar.gz
 !.opl-frozen-inputs/agy-cli.tar.gz
+!.opl-frozen-inputs/xberg-cli.tar.gz
 !.opl-frozen-inputs/codex-cli.tgz
 !.opl-frozen-inputs/npm-lock-cache.tar.gz
 !.opl-frozen-inputs/bun-linux-aarch64.tgz
 !.opl-frozen-inputs/android-full-seed
 !.opl-frozen-inputs/android-full-seed/**
+!.opl-frozen-inputs/catalog-seed
+!.opl-frozen-inputs/catalog-seed/**

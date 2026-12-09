@@ -132,6 +132,7 @@ contextBridge.exposeInMainWorld("oplStudio", {
   readComputerUse: () => invoke("readComputerUse"),
   setComputerUse: request => invoke("setComputerUse", request),
   performComputerUseAction: request => invoke("performComputerUseAction", request),
+  readCarrierCapabilities: () => invoke("readCarrierCapabilities"),
   readCodexCapabilities: (threadId) => invoke("readCodexCapabilities", { threadId }),
   readCodexPermissionProfiles: () => invoke("readCodexPermissionProfiles"),
   listPendingServerRequests: () => invoke("listPendingServerRequests"),

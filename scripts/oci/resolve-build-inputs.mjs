@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveAppRepoRoot } from "../resolve-app-repo-root.mjs";
 import { validateAgyBuildInput } from "./agy-build-inputs.mjs";
+import { validateXbergBuildInput } from "./xberg-build-inputs.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const exactCommit = /^[a-f0-9]{40}$/;
@@ -135,10 +136,20 @@ export function resolveDockerBuildInputs() {
     : JSON.parse(execFileSync(process.execPath, [path.join(root, "scripts/oci/agy-build-inputs.mjs"), architecture], {
       encoding: "utf8", timeout: 10_000
     }));
+  const { OPL_XBERG_VERSION, OPL_XBERG_ARCHIVE_URL, OPL_XBERG_PLATFORM_SHA256 } = process.env;
+  const frozenXberg = fs.existsSync(path.join(root, ".opl-frozen-inputs", "xberg-cli.tar.gz"));
+  const xbergOverride = { version: OPL_XBERG_VERSION, url: OPL_XBERG_ARCHIVE_URL, sha256: OPL_XBERG_PLATFORM_SHA256 };
+  const xbergPlatform = frozenXberg || OPL_XBERG_ARCHIVE_URL || OPL_XBERG_PLATFORM_SHA256
+    ? validateXbergBuildInput(xbergOverride, { frozen: frozenXberg })
+    : JSON.parse(execFileSync(process.execPath, [path.join(root, "scripts/oci/xberg-build-inputs.mjs"), architecture], {
+      encoding: "utf8", timeout: 15_000
+    }));
   return {
     appRef, frameworkRef, sourceRevision, platform, codexVersion: match[1], codexSpec,
     agyPlatform,
     agyPlatformArchive: !frozenAgy && agyPlatform.url ? cachedArchivePath(agyPlatform.url) : undefined,
+    xbergPlatform,
+    xbergPlatformArchive: !frozenXberg && xbergPlatform.url ? cachedArchivePath(xbergPlatform.url) : undefined,
     codexPlatform,
     codexPlatformArchive: codexPlatform ? cachedArchivePath(codexPlatform.url) : undefined
   };
@@ -151,11 +162,13 @@ export function buildLocalDockerImage(image, inputs) {
   const frozenDirectory = path.join(root, ".opl-frozen-inputs");
   const frozenArchive = path.join(frozenDirectory, "codex-cli.tgz");
   const frozenAgyArchive = path.join(frozenDirectory, "agy-cli.tar.gz");
+  const frozenXbergArchive = path.join(frozenDirectory, "xberg-cli.tar.gz");
   const frozenNpmCache = path.join(frozenDirectory, "npm-lock-cache.tar.gz");
   const frozenBunArchive = path.join(frozenDirectory, "bun-linux-aarch64.tgz");
-  const frozenFullSeed = path.join(frozenDirectory, "android-full-seed");
+  const frozenFullSeed = path.join(frozenDirectory, "catalog-seed");
   let stagedArchive = false;
   let stagedAgyArchive = false;
+  let stagedXbergArchive = false;
   let stagedNpmCache = false;
   let stagedBunArchive = false;
   let stagedFullSeed = false;
@@ -171,10 +184,16 @@ export function buildLocalDockerImage(image, inputs) {
       fs.copyFileSync(inputs.agyPlatformArchive, frozenAgyArchive, fs.constants.COPYFILE_EXCL);
       stagedAgyArchive = true;
     }
-    if (inputs.fullSeedDir && fs.existsSync(inputs.fullSeedDir)) {
+    if (inputs.xbergPlatformArchive && inputs.xbergPlatform) {
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      fs.copyFileSync(inputs.xbergPlatformArchive, frozenXbergArchive, fs.constants.COPYFILE_EXCL);
+      stagedXbergArchive = true;
+    }
+    const seedSourceDir = inputs.catalogSeedDir ?? inputs.fullSeedDir;
+    if (seedSourceDir && fs.existsSync(seedSourceDir)) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
       fs.rmSync(frozenFullSeed, { recursive: true, force: true });
-      fs.cpSync(inputs.fullSeedDir, frozenFullSeed, { recursive: true });
+      fs.cpSync(seedSourceDir, frozenFullSeed, { recursive: true });
       stagedFullSeed = true;
     }
     const npmCacheSource = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
@@ -210,6 +229,11 @@ export function buildLocalDockerImage(image, inputs) {
       ["OPL_AGY_ARCHIVE_URL", inputs.agyPlatform.url],
       ["OPL_AGY_PLATFORM_SHA256", inputs.agyPlatform.sha256]
     ].filter(([, value]) => value).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]) : [];
+    const xbergArgs = inputs.xbergPlatform ? [
+      ["OPL_XBERG_VERSION", inputs.xbergPlatform.version],
+      ["OPL_XBERG_ARCHIVE_URL", inputs.xbergPlatform.url],
+      ["OPL_XBERG_PLATFORM_SHA256", inputs.xbergPlatform.sha256]
+    ].filter(([, value]) => value).flatMap(([name, value]) => ["--build-arg", `${name}=${value}`]) : [];
     execFileSync("docker", [
       "build", "--platform", inputs.platform, "--tag", image,
       ...repositoryArgs,
@@ -218,11 +242,12 @@ export function buildLocalDockerImage(image, inputs) {
       "--build-arg", `OPL_SOURCE_REVISION=${inputs.sourceRevision}`,
       "--build-arg", `OPL_CODEX_PACKAGE_VERSION=${inputs.codexVersion}`,
       "--build-arg", `OPL_CODEX_NPM_SPEC=${inputs.codexSpec}`,
-      ...platformArgs, ...agyArgs, ...npmCacheArgs, ...bunArchiveArgs, "."
+      ...platformArgs, ...agyArgs, ...xbergArgs, ...npmCacheArgs, ...bunArchiveArgs, "."
     ], { cwd: root, stdio: "inherit", timeout: 20 * 60_000 });
   } finally {
     if (stagedArchive) fs.rmSync(frozenArchive, { force: true });
     if (stagedAgyArchive) fs.rmSync(frozenAgyArchive, { force: true });
+    if (stagedXbergArchive) fs.rmSync(frozenXbergArchive, { force: true });
     if (stagedNpmCache) fs.rmSync(frozenNpmCache, { force: true });
     if (stagedBunArchive) fs.rmSync(frozenBunArchive, { force: true });
     if (stagedFullSeed) fs.rmSync(frozenFullSeed, { recursive: true, force: true });

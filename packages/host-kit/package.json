@@ -15,6 +15,7 @@
     "./webui-auth": "./webui-auth.mjs",
     "./official-profile": "./official-profile.mjs",
     "./channel-bindings": "./channel-bindings.mjs",
-    "./workspace-fs": "./workspace-fs.mjs"
+    "./workspace-fs": "./workspace-fs.mjs",
+    "./carrier-capabilities": "./carrier-capabilities.mjs"
   }
 }

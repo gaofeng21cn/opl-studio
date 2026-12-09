@@ -14,6 +14,30 @@ export function writeWebUiImageManifests(env = process.env) {
     : {};
   const agyBytes = fs.existsSync(agyBin) && fs.statSync(agyBin).size > 0 ? fs.readFileSync(agyBin) : null;
   const agySha256 = agyBytes ? crypto.createHash('sha256').update(agyBytes).digest('hex') : '';
+
+  const xbergRoot = env.OPL_XBERG_ROOT || '/opt/xberg';
+  const xbergLauncher = env.OPL_XBERG_BIN_PATH || `${xbergRoot}/xberg`;
+  const xbergMeta = fs.existsSync(`${xbergRoot}/metadata.json`)
+    ? JSON.parse(fs.readFileSync(`${xbergRoot}/metadata.json`, 'utf8'))
+    : {};
+  const xbergBytes = fs.existsSync(xbergLauncher) && fs.statSync(xbergLauncher).size > 0
+    ? fs.readFileSync(xbergLauncher)
+    : null;
+  const xbergSha256 = xbergBytes ? crypto.createHash('sha256').update(xbergBytes).digest('hex') : '';
+
+  const catalogSeedDir = env.OPL_CATALOG_SEED_ROOT || `${containerRoot}/full-seed/opl/catalog-seed`;
+  const catalogIndexPath = `${catalogSeedDir}/catalog-index.json`;
+  const catalogSeedManifestPath = `${catalogSeedDir}/seed-manifest.json`;
+  const catalogIndexBytes = fs.existsSync(catalogIndexPath) && fs.statSync(catalogIndexPath).size > 0
+    ? fs.readFileSync(catalogIndexPath)
+    : null;
+  const catalogSeedManifest = fs.existsSync(catalogSeedManifestPath)
+    ? JSON.parse(fs.readFileSync(catalogSeedManifestPath, 'utf8'))
+    : null;
+  const catalogIndexSha256 = catalogIndexBytes
+    ? crypto.createHash('sha256').update(catalogIndexBytes).digest('hex')
+    : '';
+
   fs.mkdirSync(`${outputRoot}/seed`, { recursive: true });
   const write = (name, value) => fs.writeFileSync(`${outputRoot}/${name}`, JSON.stringify(value, null, 2) + '\n');
   write('image-manifest.json', {
@@ -25,6 +49,7 @@ export function writeWebUiImageManifests(env = process.env) {
     data_dir: '/data', projects_dir: '/projects', seed_dir: `${containerRoot}/seed`,
     seed_metadata: `${containerRoot}/seed/metadata.json`, seed_strategy: 'payload_preheated',
     official_profile_resources: `${containerRoot}/resources/opl-official-profile`,
+    ...(catalogIndexBytes ? { catalog_seed_dir: catalogSeedDir } : {}),
   });
   write('seed/metadata.json', {
     schema: 'dev.onepersonlab.opl-webui-image-seed.v2',
@@ -42,6 +67,29 @@ export function writeWebUiImageManifests(env = process.env) {
         size_bytes: agyBytes.byteLength,
         payload_path: '/opt/agy',
         receipt_kind: 'embedded_runtime'
+      }] : []),
+      ...(xbergBytes ? [{
+        id: 'xberg_cli',
+        version: (typeof xbergMeta.version === 'string' && xbergMeta.version.trim())
+          || execFileSync(xbergLauncher, ['--version'], { encoding: 'utf8' }).trim().split(/\s+/).at(-1)
+          || '1.5.5',
+        source: (typeof xbergMeta.source === 'string' && xbergMeta.source.trim()) || 'xberg-io/xberg',
+        sha256: xbergSha256,
+        source_fingerprint: (typeof xbergMeta.archive_sha256 === 'string' && xbergMeta.archive_sha256.trim()) || xbergSha256,
+        size_bytes: xbergBytes.byteLength,
+        payload_path: '/opt/xberg',
+        receipt_kind: 'embedded_runtime'
+      }] : []),
+      ...(catalogIndexBytes ? [{
+        id: 'official_catalog_seed',
+        version: `${Array.isArray(catalogSeedManifest?.packages) ? catalogSeedManifest.packages.length : 8}-packages`,
+        source: 'gaofeng21cn/opl-catalog',
+        sha256: catalogIndexSha256,
+        source_fingerprint: (typeof catalogSeedManifest?.seed_digest === 'string' && catalogSeedManifest.seed_digest.trim())
+          || `sha256:${catalogIndexSha256}`,
+        size_bytes: catalogIndexBytes.byteLength,
+        payload_path: catalogSeedDir,
+        receipt_kind: 'embedded_catalog_seed'
       }] : []),
     ],
   });

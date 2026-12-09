@@ -494,7 +494,9 @@ async function createDesktopHost(appLogDirectory) {
   });
   hostEnvironment.OPL_APP_VERSION ??= packageMetadata.oplReleaseVersion ?? app.getVersion();
   if (app.isPackaged) {
-    hostEnvironment.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET = "1";
+    if (process.platform === "darwin" || process.platform === "win32") {
+      hostEnvironment.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET = "1";
+    }
     hostEnvironment.OPL_STUDIO_READ_ONLY ??= "0";
     hostEnvironment.OPL_OFFICIAL_PROFILE_RESOURCES = process.resourcesPath;
   }

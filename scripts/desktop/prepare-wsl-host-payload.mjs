@@ -165,8 +165,33 @@ export function resolveWindowsBootstrapPins(policy, qualification, resolved) {
     || !/^sha512-[A-Za-z0-9+/]+=*$/.test(platform.npm_integrity ?? '')) {
     throw new Error('Invalid resolved Windows bootstrap archive identity');
   }
-  return { node: { version: node.version, url: node.archive_url, sha256: node.archive_sha256 },
-    codex: { version: codex.version, url: platform.tarball_url, sha256: platform.tarball_sha256, integrity: platform.npm_integrity } };
+  const optionalById = id => (resolved.dependencies ?? []).find(entry => entry.dependency_id === id);
+  const validateHttpsArchive = (entry, label) => {
+    if (!entry) return undefined;
+    if (!/^\d+\.\d+\.\d+$/.test(entry.version ?? '')
+      || !/^https:\/\/\S+$/.test(entry.archive_url ?? '')
+      || !/^[a-f0-9]{64}$/i.test(entry.archive_sha256 ?? '')) {
+      throw new Error(`Invalid resolved Windows bootstrap archive identity for ${label}`);
+    }
+    return {
+      id: entry.dependency_id,
+      version: entry.version,
+      url: entry.archive_url,
+      sha256: entry.archive_sha256.toLowerCase(),
+    };
+  };
+  const agyEntry = policy.agy?.dependency_id ? validateHttpsArchive(optionalById(policy.agy.dependency_id), policy.agy.dependency_id) : undefined;
+  const l0Tools = Array.isArray(policy.l0_tools)
+    ? policy.l0_tools
+        .map(spec => spec?.dependency_id ? validateHttpsArchive(optionalById(spec.dependency_id), spec.dependency_id) : undefined)
+        .filter(Boolean)
+    : [];
+  return {
+    node: { version: node.version, url: node.archive_url, sha256: node.archive_sha256 },
+    codex: { version: codex.version, url: platform.tarball_url, sha256: platform.tarball_sha256, integrity: platform.npm_integrity },
+    ...(agyEntry ? { agy: agyEntry } : {}),
+    ...(l0Tools.length > 0 ? { l0_tools: l0Tools } : {}),
+  };
 }
 
 function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
@@ -217,6 +242,81 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     };
     packRuntimeDir(nodeRoot, path.join(staging, 'runtime/node.tar.gz'));
     packRuntimeDir(path.join(staging, 'runtime/codex'), path.join(staging, 'runtime/codex.tar.gz'));
+    let agyMeta;
+    if (pins.agy) {
+      const agyArchive = path.join(temporary, 'agy-cli.tar.gz');
+      run('curl', ['--fail', '--location', '--silent', '--show-error', '--output', agyArchive, pins.agy.url]);
+      if (sha256(fs.readFileSync(agyArchive)) !== pins.agy.sha256) throw new Error('Windows bootstrap AGY archive SHA-256 mismatch');
+      const agyUnpack = path.join(temporary, 'agy-unpack');
+      fs.mkdirSync(agyUnpack, { recursive: true });
+      run('tar', ['-xzf', agyArchive, '-C', agyUnpack, 'antigravity']);
+      const agyDir = path.join(staging, 'runtime/agy/bin');
+      fs.mkdirSync(agyDir, { recursive: true });
+      const agyTarget = path.join(agyDir, 'agy');
+      fs.copyFileSync(path.join(agyUnpack, 'antigravity'), agyTarget);
+      fs.chmodSync(agyTarget, 0o755);
+      if (!run(agyTarget, ['--version']).includes(pins.agy.version)) throw new Error('Pinned guest AGY version mismatch');
+      packRuntimeDir(path.join(staging, 'runtime/agy'), path.join(staging, 'runtime/agy.tar.gz'));
+      agyMeta = { path: 'runtime/agy/bin/agy', archive: 'runtime/agy.tar.gz', version: pins.agy.version };
+    }
+    let l0ToolsMeta;
+    if (Array.isArray(pins.l0_tools) && pins.l0_tools.length > 0) {
+      const l0Root = path.join(staging, 'runtime/l0-tools');
+      const l0Bin = path.join(l0Root, 'bin');
+      fs.mkdirSync(l0Bin, { recursive: true });
+      const findFileNamed = (dir, targetName) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if ((entry.isFile() || entry.isSymbolicLink()) && entry.name === targetName) return full;
+          if (entry.isDirectory()) {
+            const nested = findFileNamed(full, targetName);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
+      const materializedTools = [];
+      for (const tool of pins.l0_tools) {
+        const dlFile = path.join(temporary, `l0-${tool.id}`);
+        run('curl', ['--fail', '--location', '--silent', '--show-error', '--output', dlFile, tool.url]);
+        if (sha256(fs.readFileSync(dlFile)) !== tool.sha256) throw new Error(`Windows bootstrap L0 ${tool.id} SHA-256 mismatch`);
+        if (/\.(?:tar\.gz|tgz)$/.test(tool.url)) {
+          const unpackDir = path.join(temporary, `l0-unpack-${tool.id}`);
+          fs.mkdirSync(unpackDir, { recursive: true });
+          run('tar', ['-xzf', dlFile, '-C', unpackDir]);
+          if (tool.id === 'xberg') {
+            const xbEntry = findFileNamed(unpackDir, 'xberg');
+            if (!xbEntry) throw new Error('Windows bootstrap xberg archive missing xberg binary');
+            const xbDir = path.dirname(fs.realpathSync(xbEntry));
+            const xbDest = path.join(l0Root, 'xberg');
+            copyMaterializedTree(xbDir, xbDest, xbDir);
+            fs.chmodSync(path.join(xbDest, 'xberg'), 0o755);
+            if (fs.existsSync(path.join(xbDest, 'xberg.bin'))) fs.chmodSync(path.join(xbDest, 'xberg.bin'), 0o755);
+            fs.writeFileSync(path.join(l0Bin, 'xberg'), '#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$ROOT/xberg/xberg" "$@"\n', { mode: 0o755 });
+          } else {
+            const binEntry = findFileNamed(unpackDir, tool.id);
+            if (!binEntry) throw new Error(`Windows bootstrap L0 archive missing ${tool.id}`);
+            const dst = path.join(l0Bin, tool.id);
+            fs.copyFileSync(fs.realpathSync(binEntry), dst);
+            fs.chmodSync(dst, 0o755);
+            if (tool.id === 'uv') {
+              const uvxEntry = findFileNamed(unpackDir, 'uvx');
+              if (uvxEntry) {
+                fs.copyFileSync(fs.realpathSync(uvxEntry), path.join(l0Bin, 'uvx'));
+                fs.chmodSync(path.join(l0Bin, 'uvx'), 0o755);
+              }
+            }
+          }
+        } else {
+          const dst = path.join(l0Bin, tool.id);
+          fs.copyFileSync(dlFile, dst);
+          fs.chmodSync(dst, 0o755);
+        }
+        materializedTools.push({ id: tool.id, version: tool.version });
+      }
+      packRuntimeDir(l0Root, path.join(staging, 'runtime/l0-tools.tar.gz'));
+      l0ToolsMeta = { archive: 'runtime/l0-tools.tar.gz', tools: materializedTools };
+    }
     const materialize = run(process.execPath, ['--experimental-strip-types', path.join(appRoot, 'scripts/prepare-standard-release-payload.ts'), 'studio',
       '--target-root', temporary, '--framework-ref', frameworkRef], { cwd: appRoot });
     if (!materialize) throw new Error('Frozen Framework installer materialization returned no identity');
@@ -272,6 +372,8 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     return {
       node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: pins.node.version },
       codex: { path: codexPath, archive: 'runtime/codex.tar.gz', version: pins.codex.version },
+      ...(agyMeta ? { agy: agyMeta } : {}),
+      ...(l0ToolsMeta ? { l0_tools: l0ToolsMeta } : {}),
       framework_ref: frameworkRef,
       framework_installer: 'runtime/opl-install.sh',
       ...(wslBaseMeta ? { wsl_base: wslBaseMeta } : {}),
@@ -458,6 +560,8 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
         'package-lock.json',
         'runtime/node.tar.gz',
         'runtime/codex.tar.gz',
+        ...(fs.existsSync(path.join(materialized, 'runtime/agy.tar.gz')) ? ['runtime/agy.tar.gz'] : []),
+        ...(fs.existsSync(path.join(materialized, 'runtime/l0-tools.tar.gz')) ? ['runtime/l0-tools.tar.gz'] : []),
         'runtime/opl-install.sh',
         ...(fs.existsSync(path.join(materialized, 'runtime/opl-wsl-base-x64.tar.zst')) ? ['runtime/opl-wsl-base-x64.tar.zst'] : []),
         ...(fs.existsSync(path.join(materialized, 'full-runtime/opl-offline-seed.tar.zst'))

@@ -17,6 +17,7 @@ import { createSettingsSearchLog } from "./settings-search-log.mjs";
 import { EventEmitter } from "node:events";
 import { createNativeAppUpdaterFromEnvironment } from "./native-app-updater.mjs";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
+import { resolveCarrierCapabilities } from "@gaofeng21cn/opl-host-kit/carrier-capabilities";
 import { isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { createLinkCompanion } from "./link-companion.mjs";
 import { createLinkHostClient } from "./link-host-client.mjs";
@@ -1070,6 +1071,20 @@ export class OplHostCore extends EventEmitter {
     }
   }
 
+  readCarrierCapabilities() {
+    const env = this.linkOptions?.env ?? process.env;
+    return resolveCarrierCapabilities({
+      env,
+      platform: process.platform,
+      arch: process.arch,
+      setLogDirectorySupported: typeof this.carrierDiagnostics?.openLogDirectory === "function",
+      nativeFileDialogSupported: env.OPL_DESKTOP_CARRIER === "1",
+      localPathRevealSupported: env.OPL_DESKTOP_CARRIER === "1",
+      standaloneLinkRunning: Boolean(this.standaloneLinkHost),
+      desktopLinkManaged: Boolean(this.desktopLinkManaged)
+    });
+  }
+
   capabilities() {
     return {
       localHost: true,
@@ -1078,7 +1093,8 @@ export class OplHostCore extends EventEmitter {
       appServerAvailable: this.codex.capabilities().available,
       threadAdapter: this.codex.capabilities().threadAdapter,
       appServerError: this.codex.capabilities().appServerError,
-      oplPassthrough: this.framework.capabilities()
+      oplPassthrough: this.framework.capabilities(),
+      carrierCapabilities: this.readCarrierCapabilities()
     };
   }
 
@@ -1151,6 +1167,7 @@ export class OplHostCore extends EventEmitter {
       case "readBillionContext": return this.codex.readBillionContext();
       case "setBillionContext": return this.codex.setBillionContext(payload);
       case "manageBillionContext": return this.codex.manageBillionContext(payload);
+      case "readCarrierCapabilities": return this.readCarrierCapabilities();
       case "readComputerUse": return this.codex.readComputerUse();
       case "setComputerUse": return this.codex.setComputerUse(payload);
       case "performComputerUseAction": return this.codex.performComputerUseAction(payload);

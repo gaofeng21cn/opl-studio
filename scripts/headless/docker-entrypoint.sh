@@ -15,6 +15,9 @@ export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/data/.cache}"
 export DSH_HOME="${DSH_HOME:-/data/.dsh}"
 export OPL_RUNTIME_ROOT="${OPL_RUNTIME_ROOT:-${XDG_STATE_HOME}/opl/runtime}"
 mkdir -p /data/codex /data/inputs "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}" "${DSH_HOME}" "${OPL_RUNTIME_ROOT}" 2>/dev/null || true
+if [ -f /opt/opl/full-seed/opl/catalog-seed/catalog-index.json ]; then
+  export OPL_FULL_RUNTIME_HOME="${OPL_FULL_RUNTIME_HOME:-/opt/opl/full-seed}"
+fi
 if [ -f /app/scripts/headless/reconcile-opl-base-slot.mjs ] && [ -w "${OPL_RUNTIME_ROOT}" ]; then
   node /app/scripts/headless/reconcile-opl-base-slot.mjs --runtime-root "${OPL_RUNTIME_ROOT}" --seed-dir /opt/opl-framework/runtime --quiet || true
 fi
