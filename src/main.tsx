@@ -19,11 +19,19 @@ if (desktopTransportInstalled || window.location.protocol === "file:") {
     enabling_wsl: "正在启用 Windows WSL2 子系统…",
     installing_owned_distribution: "正在安装并注册 OPL-Linux 环境…",
     initializing_guest: "正在初始化 Linux 运行环境与依赖组件…",
+    starting_guest_host: "正在启动本地运行环境…",
     updating_guest_runtime: "正在更新本地运行时组件…",
     validating_routes: "正在校验系统接口与路由…",
     preparing_framework: "正在准备 One Person Lab 核心服务…",
-    checking_components: "正在检查应用扩展与工作台组件…"
+    checking_components: "正在检查应用扩展与工作台组件…",
+    ready: "正在连接本地工作台…"
   };
+  const HEAVY_SETUP_STAGES = new Set([
+    "enabling_wsl",
+    "installing_owned_distribution",
+    "initializing_guest",
+    "updating_guest_runtime"
+  ]);
   const setupBridge = (window as {
     oplStudio?: { subscribeEvents?: (listener: (ev: { method?: string; params?: RuntimeSetupParams }) => void) => unknown };
   }).oplStudio;
@@ -32,6 +40,7 @@ if (desktopTransportInstalled || window.location.protocol === "file:") {
   let setupWrap: HTMLDivElement | null = null;
   let setupStageEl: HTMLParagraphElement | null = null;
   let setupElapsedEl: HTMLParagraphElement | null = null;
+  let setupNoteEl: HTMLParagraphElement | null = null;
   let latestSetup: RuntimeSetupParams | null = null;
   const formatElapsed = (sec?: number) => {
     if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return "";
@@ -75,7 +84,7 @@ if (desktopTransportInstalled || window.location.protocol === "file:") {
     elapsedEl.style.cssText = `margin:0 0 8px;font-size:12px;color:${mutedColor};`;
     const noteEl = document.createElement("p");
     noteEl.style.cssText = `margin:0;font-size:12px;line-height:1.5;color:${mutedColor};`;
-    noteEl.textContent = "首次安装系统依赖与运行时可能需要数分钟，请勿关闭窗口。";
+    noteEl.textContent = "正在连接本地工作台，通常只需数秒…";
     card.append(header, stageEl, elapsedEl, noteEl);
     wrap.appendChild(card);
     rootElement.textContent = "";
@@ -83,14 +92,18 @@ if (desktopTransportInstalled || window.location.protocol === "file:") {
     setupWrap = wrap;
     setupStageEl = stageEl;
     setupElapsedEl = elapsedEl;
+    setupNoteEl = noteEl;
   };
   const renderSetupUi = (params?: RuntimeSetupParams | null) => {
     if (bootFinished) return;
     if (params) latestSetup = params;
     ensureSetupUi();
-    if (!setupStageEl || !setupElapsedEl) return;
+    if (!setupStageEl || !setupElapsedEl || !setupNoteEl) return;
     const stageKey = typeof latestSetup?.stage === "string" ? latestSetup.stage : "";
     setupStageEl.textContent = STAGE_LABELS[stageKey] ?? (stageKey ? `正在初始化环境 (${stageKey})…` : "正在准备本地运行环境…");
+    setupNoteEl.textContent = HEAVY_SETUP_STAGES.has(stageKey)
+      ? "首次安装系统依赖与运行时可能需要数分钟，请勿关闭窗口。"
+      : "正在连接本地工作台，通常只需数秒…";
     const elapsedText = formatElapsed(latestSetup?.elapsedSeconds);
     setupElapsedEl.textContent = elapsedText;
     setupElapsedEl.style.display = elapsedText ? "block" : "none";

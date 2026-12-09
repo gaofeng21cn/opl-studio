@@ -1,7 +1,11 @@
 import { EventEmitter } from "node:events";
 import { createGuestRpc } from "./windows-guest-rpc.mjs";
 
-const nativeMethods = new Set(["beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths", "releaseInputs", "notifyCompletion", "accessWorkspacePath", "installFleetBridge"]);
+const nativeMethods = new Set([
+  "beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths",
+  "releaseInputs", "notifyCompletion", "accessWorkspacePath",
+  "installFleetBridge", "readFleetBridgeStatus", "setFleetBridgeLinkEnabled", "openFleetBridge"
+]);
 
 // The same private stdio protocol backs the Windows guest and local Node Host.
 export async function createGuestCoreProxy({ child, initialize, platform = {}, nativeUpdater, carrierDiagnostics,
@@ -71,7 +75,8 @@ export async function createGuestCoreProxy({ child, initialize, platform = {}, n
   onProgress({ stage: "validating_routes", elapsedSeconds: 0 });
   const progress = setInterval(() => onProgress({ stage: "validating_routes", elapsedSeconds: Math.floor((Date.now() - started) / 1000), heartbeat: true }), 15000);
   try {
-    initialized = await rpc.request("initialize", initialize);
+    const nativePlatformMethods = [...nativeMethods].filter(name => typeof platform[name] === "function");
+    initialized = await rpc.request("initialize", { ...initialize, nativePlatformMethods });
     await validateInitialize(initialized);
     onProgress({ stage: "ready", elapsedSeconds: Math.floor((Date.now() - started) / 1000) });
   } catch (cause) {

@@ -221,9 +221,9 @@ export function createWindowsRuntime({ userDataPath, env = process.env, spawnImp
     async stageGuestHost(source, manifestDigest) {
       if (!identity || closing || typeof source !== "string" || !/^\/mnt\/.*\/opl-wsl-host$/.test(source)
         || /[\r\n\0]/.test(source) || !/^[0-9a-f]{64}$/.test(manifestDigest)) throw error("wsl_guest_host_entry_invalid");
-      onProgress?.({ stage: "initializing_guest", elapsedSeconds: 0 });
+      onProgress?.({ stage: "starting_guest_host", elapsedSeconds: 0 });
       const started = Date.now();
-      const progress = setInterval(() => onProgress?.({ stage: "initializing_guest", elapsedSeconds: Math.floor((Date.now() - started) / 1000), heartbeat: true }), 15000);
+      const progress = setInterval(() => onProgress?.({ stage: "starting_guest_host", elapsedSeconds: Math.floor((Date.now() - started) / 1000), heartbeat: true }), 15000);
       try {
         const result = await collected(guestArgs(["/usr/local/bin/node", `${source}/desktop/windows-guest-stage.mjs`, source, manifestDigest]), { timeout: 1200000 });
         if (result.exitCode !== 0) {

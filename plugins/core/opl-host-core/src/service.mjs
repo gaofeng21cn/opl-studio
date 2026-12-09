@@ -222,7 +222,10 @@ export class OplHostCore extends EventEmitter {
     this.linkOptions = { env, webAuth: options.webAuth, stagedInputs: options.stagedInputs };
     this.desktopLinkManaged = env.OPL_DESKTOP_CARRIER === "1"
       && env.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET === "1";
-    this.linkHostClient = options.linkHostClient ?? createLinkHostClient({ env: this.linkOptions.env });
+    this.linkHostClient = options.linkHostClient ?? createLinkHostClient({
+      env: this.linkOptions.env,
+      platformBridge: this.platform
+    });
     this.linkInternetFactory = options.linkInternetFactory ?? createLinkInternet;
     this.readLinkAccount = options.readLinkAccount ?? (options.linkInternetFactory || env.NODE_TEST_CONTEXT
       ? undefined

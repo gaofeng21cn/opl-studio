@@ -206,38 +206,107 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     if (run(path.join(nodeRoot, 'bin/node'), ['--version']) !== `v${pins.node.version}`) throw new Error('Pinned guest Node version mismatch');
     run(path.join(nodeRoot, 'bin/npm'), ['--version']);
     if (!run(codexEntry, ['--version']).includes(pins.codex.version)) throw new Error('Pinned guest Codex version mismatch');
+    const packRuntimeDir = (sourceDir, archiveFile) => {
+      const topEntries = fs.readdirSync(sourceDir).sort((a, b) => a.localeCompare(b));
+      const archive = spawnSync('tar', ['-czf', archiveFile, ...topEntries], {
+        cwd: sourceDir,
+        encoding: 'utf8',
+        env: { ...process.env, COPYFILE_DISABLE: '1' }
+      });
+      if (archive.status !== 0) throw new Error(`Windows bootstrap runtime archive failed: ${archive.stderr || archive.error?.message}`);
+    };
+    packRuntimeDir(nodeRoot, path.join(staging, 'runtime/node.tar.gz'));
+    packRuntimeDir(path.join(staging, 'runtime/codex'), path.join(staging, 'runtime/codex.tar.gz'));
     const materialize = run(process.execPath, ['--experimental-strip-types', path.join(appRoot, 'scripts/prepare-standard-release-payload.ts'), 'studio',
       '--target-root', temporary, '--framework-ref', frameworkRef], { cwd: appRoot });
     if (!materialize) throw new Error('Frozen Framework installer materialization returned no identity');
     fs.copyFileSync(path.join(temporary, 'resources/opl-framework-bootstrap/opl-install.sh'), path.join(staging, 'runtime/opl-install.sh'));
     fs.mkdirSync(path.join(staging, 'resources'), { recursive: true });
     fs.cpSync(path.join(temporary, 'resources/opl-official-profile'), path.join(staging, 'resources/opl-official-profile'), { recursive: true });
-    return { node: { root: 'runtime/node', version: pins.node.version }, codex: { path: codexPath, version: pins.codex.version },
-      framework_ref: frameworkRef, framework_installer: 'runtime/opl-install.sh' };
+    return {
+      node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: pins.node.version },
+      codex: { path: codexPath, archive: 'runtime/codex.tar.gz', version: pins.codex.version },
+      framework_ref: frameworkRef,
+      framework_installer: 'runtime/opl-install.sh'
+    };
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+}
+
+const GUEST_HOST_SCHEMAS = new Set(['opl_studio_windows_guest_host.v1', 'opl_studio_windows_guest_host.v2']);
+const V2_REQUIRED_NTFS_FILES = [
+  'package-lock.json',
+  'guest-host.tar.gz',
+  'runtime/node.tar.gz',
+  'runtime/codex.tar.gz',
+  'runtime/opl-install.sh',
+  'desktop/windows-bootstrap.sh',
+  'desktop/windows-guest-stage.mjs',
+  'desktop/windows-guest-inspect.mjs',
+  'desktop/windows-framework-install.mjs',
+  'packages/host-kit/official-profile.mjs',
+  'resources/opl-official-profile/manifest.json',
+  'resources/opl-official-profile/app-product-profile.json',
+  'resources/opl-official-profile/official-profile-package-apply.ts',
+];
+const V2_REQUIRED_ARCHIVE_FILES = [
+  'package.json',
+  'package-lock.json',
+  'desktop/windows-guest-host.mjs',
+  'desktop/windows-guest-rpc.mjs',
+  'desktop/guest-host-core.mjs',
+  'desktop/node-host-runtime.mjs',
+  'desktop/node-host-policy.json',
+  'desktop/windows-runtime.mjs',
+  'packages/host-kit/official-profile.mjs',
+  'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs',
+  'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs',
+  'node_modules/@deepseek-ai/cordis/package.json',
+];
+
+function assertValidInventoryEntries(entries, message) {
+  if (!Array.isArray(entries) || entries.length === 0 || !entries.every(entry => typeof entry?.path === 'string'
+    && !entry.path.startsWith('/') && !entry.path.split('/').some(part => !part || part === '.' || part === '..')
+    && !/[\r\n\0]/.test(entry.path) && /^[0-9a-f]{64}$/.test(entry.sha256 ?? ''))) {
+    throw new Error(message);
+  }
 }
 
 export function validateWslHostPayload(directory, expectedShellRef) {
   const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-  if (manifest.schema !== 'opl_studio_windows_guest_host.v1' || manifest.platform !== 'linux'
+  if (!GUEST_HOST_SCHEMAS.has(manifest.schema) || manifest.platform !== 'linux'
     || manifest.arch !== 'x64' || manifest.entry !== 'desktop/windows-guest-host.mjs'
     || !/^[0-9a-f]{40}$/.test(manifest.shell_ref)
     || (expectedShellRef && manifest.shell_ref !== expectedShellRef)) {
     throw new Error('Windows guest Host payload identity mismatch');
   }
+  const isV2 = manifest.schema === 'opl_studio_windows_guest_host.v2';
   const bootstrap = manifest.bootstrap;
   if (bootstrap?.node?.root !== 'runtime/node' || !/^\d+\.\d+\.\d+$/.test(bootstrap?.node?.version ?? '')
     || bootstrap?.codex?.path !== 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'
     || !/^\d+\.\d+\.\d+$/.test(bootstrap?.codex?.version ?? '')
-    || !/^[0-9a-f]{40}$/.test(bootstrap?.framework_ref ?? '') || bootstrap?.framework_installer !== 'runtime/opl-install.sh') {
+    || !/^[0-9a-f]{40}$/.test(bootstrap?.framework_ref ?? '') || bootstrap?.framework_installer !== 'runtime/opl-install.sh'
+    || (isV2 && (bootstrap?.node?.archive !== 'runtime/node.tar.gz' || bootstrap?.codex?.archive !== 'runtime/codex.tar.gz'))) {
     throw new Error('Windows guest Host first-install bootstrap identity is missing');
   }
-  for (const relative of ['package.json', 'package-lock.json', manifest.entry, 'desktop/windows-guest-rpc.mjs', 'desktop/guest-host-core.mjs', 'desktop/node-host-runtime.mjs', 'desktop/node-host-policy.json', 'desktop/windows-runtime.mjs',
+  if (isV2 && fs.existsSync(path.join(directory, 'node_modules'))) {
+    throw new Error('Windows guest Host v2 payload must not ship unpacked node_modules on NTFS');
+  }
+  const requiredFiles = isV2 ? V2_REQUIRED_NTFS_FILES : [
+    'package.json', 'package-lock.json', manifest.entry, 'desktop/windows-guest-rpc.mjs', 'desktop/guest-host-core.mjs', 'desktop/node-host-runtime.mjs', 'desktop/node-host-policy.json', 'desktop/windows-runtime.mjs',
     'desktop/windows-bootstrap.sh', 'desktop/windows-framework-install.mjs', 'desktop/windows-guest-inspect.mjs', 'desktop/windows-guest-stage.mjs', 'guest-host.tar.gz', 'packages/host-kit/official-profile.mjs', 'runtime/node/bin/node', 'runtime/node/bin/npm',
     'runtime/node/lib/node_modules/npm/bin/npm-cli.js', bootstrap.codex.path, bootstrap.framework_installer,
     'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs', 'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs', 'resources/opl-official-profile/manifest.json', 'resources/opl-official-profile/app-product-profile.json',
-    'resources/opl-official-profile/official-profile-package-apply.ts', 'node_modules/@deepseek-ai/cordis/package.json']) {
+    'resources/opl-official-profile/official-profile-package-apply.ts', 'node_modules/@deepseek-ai/cordis/package.json'
+  ];
+  for (const relative of requiredFiles) {
     if (!fs.statSync(path.join(directory, relative)).isFile()) throw new Error(`Missing Windows guest Host payload: ${relative}`);
+  }
+  if (isV2) {
+    assertValidInventoryEntries(manifest.archive_files, 'Windows guest Host v2 archive inventory is invalid');
+    const archivedPaths = new Set(manifest.archive_files.map(entry => entry.path));
+    for (const relative of V2_REQUIRED_ARCHIVE_FILES) {
+      if (!archivedPaths.has(relative)) throw new Error(`Missing archived Windows guest Host payload entry: ${relative}`);
+    }
   }
   if (sha256(fs.readFileSync(path.join(directory, 'package-lock.json'))) !== manifest.package_lock_sha256) {
     throw new Error('Windows guest Host dependency lock digest mismatch');
@@ -248,16 +317,18 @@ export function validateWslHostPayload(directory, expectedShellRef) {
   return manifest;
 }
 
-// electron-builder drops the *root-level* node_modules of an extraResources
-// directory (app-builder-lib filter.js: `if (relative === "node_modules") return false;`).
-// The packaged tree is therefore a different artifact than the staged source, so
-// the byte inventory must be re-verified against the manifest after packing.
+// v1 payloads include unpacked node_modules on NTFS; v2 payloads ship only
+// verified archives and compact bootstrap scripts so NSIS extraction stays fast.
 export function assertPackagedWslHostPayloadBytes(directory) {
   const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-  if (manifest.schema !== 'opl_studio_windows_guest_host.v1' || manifest.platform !== 'linux'
+  if (!GUEST_HOST_SCHEMAS.has(manifest.schema) || manifest.platform !== 'linux'
     || manifest.arch !== 'x64' || manifest.entry !== 'desktop/windows-guest-host.mjs'
     || !/^[0-9a-f]{40}$/.test(manifest.shell_ref) || !/^[0-9a-f]{64}$/.test(manifest.package_lock_sha256)) {
     throw new Error('Packaged Windows guest Host manifest is invalid');
+  }
+  const isV2 = manifest.schema === 'opl_studio_windows_guest_host.v2';
+  if (isV2) {
+    assertValidInventoryEntries(manifest.archive_files, 'Packaged Windows guest Host v2 archive inventory is missing');
   }
   const lockDigest = sha256(fs.readFileSync(path.join(directory, 'package-lock.json')));
   if (lockDigest !== manifest.package_lock_sha256) {
@@ -295,6 +366,7 @@ export function assertPackagedWslHostPayloadBytes(directory) {
     package_lock_sha256: lockDigest,
     declared_file_count: manifest.files.length,
     actual_file_count: actual.length,
+    ...(isV2 ? { archived_file_count: manifest.archive_files.length } : {}),
     missing_file_count: 0,
     extra_file_count: 0,
     changed_file_count: 0,
@@ -323,31 +395,60 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       cwd: staging, stdio: 'inherit', env: process.env,
     });
     if (install.status !== 0) throw new Error(`Windows guest Host production dependencies failed: ${install.error?.message ?? install.status}`);
-    // NTFS resource extraction must not depend on symlink creation privileges.
-    fs.mkdirSync(path.dirname(output), { recursive: true });
-    copyMaterializedTree(staging, output, fs.realpathSync(staging));
-    const smoke = spawnSync(process.execPath, ['src/host/packaged-host-smoke.mjs'], {
-      cwd: output, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
-    });
-    if (smoke.status !== 0 || !smoke.stdout.includes('OPL_PACKAGED_HOST_READY')) {
-      throw new Error(`Linux guest Host smoke failed: ${smoke.stderr || smoke.error?.message || smoke.status}`);
+    // Materialize into an isolated tree so symlinks become regular files before smoke & archiving.
+    const materialized = path.join(os.tmpdir(), `opl-wsl-host-mat-${process.pid}-${Date.now()}`);
+    try {
+      copyMaterializedTree(staging, materialized, fs.realpathSync(staging));
+      const smoke = spawnSync(process.execPath, ['src/host/packaged-host-smoke.mjs'], {
+        cwd: materialized, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
+      });
+      if (smoke.status !== 0 || !smoke.stdout.includes('OPL_PACKAGED_HOST_READY')) {
+        throw new Error(`Linux guest Host smoke failed: ${smoke.stderr || smoke.error?.message || smoke.status}`);
+      }
+      const archiveEntries = payloadFiles(materialized).filter(item => !item.path.startsWith('runtime/'));
+      const list = path.join(staging, 'guest-host-files');
+      fs.writeFileSync(list, archiveEntries.map(item => item.path).join('\0') + '\0');
+      fs.mkdirSync(output, { recursive: true });
+      const archive = spawnSync('tar', ['-czf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list], {
+        cwd: materialized,
+        encoding: 'utf8',
+        env: { ...process.env, COPYFILE_DISABLE: '1' }
+      });
+      if (archive.status !== 0) throw new Error(`Windows guest Host archive failed: ${archive.stderr || archive.error?.message}`);
+      const ntfsSources = [
+        'package-lock.json',
+        'runtime/node.tar.gz',
+        'runtime/codex.tar.gz',
+        'runtime/opl-install.sh',
+        'desktop/windows-bootstrap.sh',
+        'desktop/windows-guest-stage.mjs',
+        'desktop/windows-guest-inspect.mjs',
+        'desktop/windows-framework-install.mjs',
+        'packages/host-kit/official-profile.mjs',
+        'resources/opl-official-profile/manifest.json',
+        'resources/opl-official-profile/app-product-profile.json',
+        'resources/opl-official-profile/official-profile-package-apply.ts',
+      ];
+      for (const relative of ntfsSources) {
+        const srcPath = path.join(materialized, relative);
+        const dstPath = path.join(output, relative);
+        fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+        fs.copyFileSync(srcPath, dstPath);
+        fs.chmodSync(dstPath, fs.statSync(srcPath).mode);
+      }
+      fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({
+        schema: 'opl_studio_windows_guest_host.v2', platform: 'linux', arch: 'x64',
+        entry: 'desktop/windows-guest-host.mjs', shell_ref: shellRef,
+        node_version: process.version, package_lock_sha256: sha256(fs.readFileSync(path.join(output, 'package-lock.json'))),
+        production_dependencies: true, linux_host_smoke: 'passed',
+        bootstrap,
+        files: payloadFiles(output),
+        archive_files: archiveEntries,
+      }, null, 2) + '\n');
+      return validateWslHostPayload(output, shellRef);
+    } finally {
+      fs.rmSync(materialized, { recursive: true, force: true });
     }
-    // Transfer the Host closure across the mounted Windows drive as one file;
-    // managed Node/Codex have their own bootstrap activation and stay outside it.
-    const hostFiles = payloadFiles(output).filter(item => !item.path.startsWith('runtime/')).map(item => item.path);
-    const list = path.join(staging, 'guest-host-files');
-    fs.writeFileSync(list, hostFiles.join('\0') + '\0');
-    const archive = spawnSync('tar', ['-czf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list], { cwd: output, encoding: 'utf8' });
-    if (archive.status !== 0) throw new Error(`Windows guest Host archive failed: ${archive.stderr || archive.error?.message}`);
-    fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({
-      schema: 'opl_studio_windows_guest_host.v1', platform: 'linux', arch: 'x64',
-      entry: 'desktop/windows-guest-host.mjs', shell_ref: shellRef,
-      node_version: process.version, package_lock_sha256: sha256(fs.readFileSync(path.join(output, 'package-lock.json'))),
-      production_dependencies: true, linux_host_smoke: 'passed',
-      bootstrap,
-      files: payloadFiles(output),
-    }, null, 2) + '\n');
-    return validateWslHostPayload(output, shellRef);
   } finally { fs.rmSync(staging, { recursive: true, force: true }); }
 }
 

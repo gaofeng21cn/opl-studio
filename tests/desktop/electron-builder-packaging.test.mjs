@@ -6,6 +6,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { walkAsync } from '@electron/osx-sign';
+import asar from '@electron/asar';
+import { verifyPackagedWindowsAsar } from '../../scripts/desktop/write-app-update-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -86,4 +88,30 @@ test('macOS signing skips binary resource data while retaining native signing ca
     assert.equal(config.mac.hardenedRuntime, true);
     assert.notEqual(config.mac.strictVerify, false);
   }
+});
+
+test('verifyPackagedWindowsAsar verifies thin Windows app.asar dependency closure when app.asar.unpacked is absent', async context => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-win-asar-verify-'));
+  context.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const src = path.join(temp, 'src');
+  const resourcesDir = path.join(temp, 'resources');
+  fs.mkdirSync(path.join(src, 'desktop'), { recursive: true });
+  fs.mkdirSync(path.join(src, 'dist', 'desktop'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'desktop', 'main.mjs'), '');
+  fs.writeFileSync(path.join(src, 'desktop', 'windows-guest-proxy.mjs'), '');
+  fs.writeFileSync(path.join(src, 'dist', 'desktop', 'index.html'), '<html></html>');
+  for (const pkg of ['electron-updater', 'semver', '@gaofeng21cn/opl-framework-bridge']) {
+    const dir = path.join(src, 'node_modules', ...pkg.split('/'));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pkg, version: '1.0.0', main: 'index.js' }));
+  }
+  fs.mkdirSync(resourcesDir, { recursive: true });
+  await asar.createPackage(src, path.join(resourcesDir, 'app.asar'));
+  assert.equal(await verifyPackagedWindowsAsar({ resourcesDir }), 'OPL_WINDOWS_ASAR_VERIFIED');
+
+  const brokenResourcesDir = path.join(temp, 'broken-resources');
+  fs.mkdirSync(brokenResourcesDir, { recursive: true });
+  fs.rmSync(path.join(src, 'node_modules', 'semver'), { recursive: true, force: true });
+  await asar.createPackage(src, path.join(brokenResourcesDir, 'app.asar'));
+  await assert.rejects(() => verifyPackagedWindowsAsar({ resourcesDir: brokenResourcesDir }), /Cannot find module 'semver\/package\.json'/);
 });

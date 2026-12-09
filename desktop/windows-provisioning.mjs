@@ -61,6 +61,7 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
       if (!manifest.bootstrap || !/^[0-9a-f]{40}$/.test(manifest.bootstrap.framework_ref)) throw fail("wsl_bootstrap_payload_unavailable");
       await verifyPayload(payload, manifest, { paths: manifest.files.filter(entry =>
         entry.path.startsWith("runtime/") || entry.path.startsWith("resources/") || entry.path.startsWith("desktop/")
+        || entry.path === "packages/host-kit/official-profile.mjs"
         || entry.path === "guest-host.tar.gz" || entry.path === "package-lock.json").map(entry => entry.path) });
       let status = await run(wsl, ["--status"], { timeoutMs: 30000 });
       if (status.exitCode !== 0 || status.timedOut) {

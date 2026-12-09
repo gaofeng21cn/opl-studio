@@ -6,7 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { constants, zstdCompressSync } from "node:zlib";
-import { ensureBundledFleetBridge } from "./runtime-bootstrap.mjs";
+import {
+  ensureBundledFleetBridge,
+  openWindowsFleetBridge,
+  readWindowsFleetBridgeStatus,
+  resolveWindowsFleetBridgePaths,
+  setWindowsFleetBridgeLinkEnabled
+} from "./fleet-bridge-bootstrap.mjs";
 
 async function fixture(t, { build = 200, current, running = false, corrupted = false, unsigned = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "studio-bridge-test-"));
@@ -89,4 +95,142 @@ test("missing resources, development and non-macOS are quiet and invalid payload
   const unsigned = await fixture(t, { unsigned: true });
   assert.equal((await ensureBundledFleetBridge(unsigned.options)).status, "failed");
   assert.ok(unsigned.calls.every(([command]) => command !== "/bin/bash"));
+});
+
+async function windowsFixture(t, { build = 1001400, current, slotAlive = false, corrupted = false, incomplete = false } = {}) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "studio-win-bridge-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const resourcesPath = path.join(root, "resources");
+  const resources = path.join(resourcesPath, "opl-fleet-bridge");
+  const localAppData = path.join(root, "LocalAppData");
+  const stateDir = path.join(root, "opl-state");
+  const receipt = path.join(stateDir, "fleet-bridge-bootstrap-receipt.json");
+  const paths = resolveWindowsFleetBridgePaths({ homeDir: root, env: { LOCALAPPDATA: localAppData } });
+  const archive = path.join(resources, "OPL-Fleet-Bridge-Windows-Embedded.zip");
+  const payload = Buffer.from("windows-zip-fixture-bytes");
+  const calls = [];
+  const launches = [];
+  await mkdir(resources, { recursive: true });
+  await writeFile(archive, payload);
+  await writeFile(path.join(resources, "manifest.json"), JSON.stringify({
+    schema: "opl_fleet_bridge_embedded_bundle.v1",
+    platform: "win32",
+    arch: "x64",
+    version: "1.0.14",
+    build: String(build),
+    archive_name: "OPL-Fleet-Bridge-Windows-Embedded.zip",
+    size_bytes: payload.length,
+    sha256: createHash("sha256").update(corrupted ? "bad" : payload).digest("hex")
+  }));
+  if (current !== undefined) {
+    await mkdir(path.join(paths.installDir, "scripts"), { recursive: true });
+    await writeFile(paths.executable, "exe");
+    await writeFile(path.join(paths.installDir, "scripts", "supervise-modules.mjs"), "// supervisor");
+    await writeFile(path.join(paths.installDir, "manifest.json"), JSON.stringify({ build: String(current) }));
+  }
+  if (slotAlive) {
+    await mkdir(path.dirname(paths.bridgeSlotFile), { recursive: true });
+    await writeFile(paths.bridgeSlotFile, JSON.stringify({
+      schema: "opl.fleet.bridge.slot.v1",
+      slotId: "bridge",
+      pid: process.pid,
+      updatedAt: new Date().toISOString()
+    }));
+  }
+  const runCommand = async (command, args) => {
+    calls.push([command, ...args]);
+    const cmdText = args.join(" ");
+    const extractMatch = /ExtractToDirectory\('[^']+', '([^']+)'\)/.exec(cmdText);
+    if (extractMatch) {
+      const dest = extractMatch[1];
+      await mkdir(path.join(dest, "scripts"), { recursive: true });
+      await writeFile(path.join(dest, "OPLFleetBridge.exe"), "exe-new");
+      if (!incomplete) {
+        await writeFile(path.join(dest, "scripts", "supervise-modules.mjs"), "// supervisor");
+      }
+      await writeFile(path.join(dest, "product-version.json"), JSON.stringify({ version: "1.0.14" }));
+    }
+    return { stdout: "" };
+  };
+  const spawnDetached = async (command, args, opts) => {
+    launches.push({ command, args, env: opts?.env });
+  };
+  return {
+    options: {
+      isPackaged: true,
+      platform: "win32",
+      resourcesPath,
+      homeDir: root,
+      env: { LOCALAPPDATA: localAppData, OPL_STATE_DIR: stateDir },
+      runCommand,
+      spawnDetached,
+      checkPid: () => slotAlive
+    },
+    paths,
+    receipt,
+    calls,
+    launches
+  };
+}
+
+test("win32 Fleet Bridge installs once, launches quietly, honors opt-out, upgrades safely, and handles control helpers", async t => {
+  const cold = await windowsFixture(t);
+  assert.deepEqual(await ensureBundledFleetBridge(cold.options), { status: "installed" });
+  assert.equal(cold.launches.length, 1);
+  assert.deepEqual(cold.launches[0].args, ["--background"]);
+  assert.equal(JSON.parse(await readFile(cold.receipt, "utf8")).build, "1001400");
+  assert.deepEqual(await readWindowsFleetBridgeStatus(cold.options), {
+    installed: true, running: false, fleetLinkEnabled: true
+  });
+
+  await setWindowsFleetBridgeLinkEnabled({ ...cold.options, enabled: false });
+  assert.equal(JSON.parse(await readFile(cold.paths.modulesFile, "utf8"))["fleet-link"], false);
+  assert.deepEqual(await readWindowsFleetBridgeStatus(cold.options), {
+    installed: true, running: false, fleetLinkEnabled: false
+  });
+  await openWindowsFleetBridge({ ...cold.options, showPanel: true });
+  assert.deepEqual(cold.launches.at(-1).args, ["--tab", "link"]);
+
+  await rm(cold.paths.installDir, { recursive: true, force: true });
+  cold.calls.length = 0;
+  cold.launches.length = 0;
+  assert.deepEqual(await ensureBundledFleetBridge(cold.options), { status: "opted_out" });
+  assert.equal(cold.calls.length, 0);
+  assert.deepEqual(await ensureBundledFleetBridge({ ...cold.options, userRequested: true }), { status: "installed" });
+  assert.equal(cold.launches.length, 1);
+
+  const dormant = await windowsFixture(t, { current: 1001300, slotAlive: false });
+  assert.deepEqual(await ensureBundledFleetBridge(dormant.options), { status: "upgraded" });
+  assert.equal(dormant.launches.length, 0);
+
+  const live = await windowsFixture(t, { current: 1001300, slotAlive: true });
+  assert.deepEqual(await ensureBundledFleetBridge(live.options), { status: "upgraded" });
+  assert.equal(live.launches.length, 1);
+  assert.deepEqual(live.launches[0].args, ["--background"]);
+
+  const newer = await windowsFixture(t, { current: 1001500 });
+  assert.deepEqual(await ensureBundledFleetBridge(newer.options), { status: "current" });
+  assert.equal(newer.calls.length, 0);
+
+  const badHash = await windowsFixture(t, { corrupted: true });
+  assert.equal((await ensureBundledFleetBridge(badHash.options)).status, "failed");
+  assert.equal(badHash.calls.length, 0);
+
+  const badZip = await windowsFixture(t, { incomplete: true });
+  assert.equal((await ensureBundledFleetBridge(badZip.options)).status, "failed");
+  assert.ok(cold.calls.some(([command]) => command.endsWith("powershell.exe") && command.includes("System32")));
+});
+
+test("win32 Fleet Bridge stores receipt under LOCALAPPDATA\\OPL\\state when OPL_STATE_DIR is unset", async t => {
+  const defaultEnv = await windowsFixture(t);
+  const localAppData = defaultEnv.options.env.LOCALAPPDATA;
+  const options = {
+    ...defaultEnv.options,
+    env: { LOCALAPPDATA: localAppData }
+  };
+  assert.deepEqual(await ensureBundledFleetBridge(options), { status: "installed" });
+  const expectedReceipt = path.join(localAppData, "OPL", "state", "fleet-bridge-bootstrap-receipt.json");
+  assert.equal(JSON.parse(await readFile(expectedReceipt, "utf8")).build, "1001400");
+  const macFallbackReceipt = path.join(options.homeDir, "Library", "Application Support", "OPL", "state", "fleet-bridge-bootstrap-receipt.json");
+  await assert.rejects(() => readFile(macFallbackReceipt, "utf8"), { code: "ENOENT" });
 });

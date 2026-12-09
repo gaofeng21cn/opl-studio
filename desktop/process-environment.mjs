@@ -2,6 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+function readEnvPath(env) {
+  return env?.PATH ?? env?.Path ?? env?.path ?? "";
+}
+
 function uniqueDirectories(values) {
   const seen = new Set();
   return values.filter((value) => {
@@ -139,7 +143,7 @@ export function resolveDesktopRuntimeEnvironment({
   const engineSourceMode = readEngineSourceMode(homeDir, env, readFile);
   const engineBins = managedEngineSlotBins(homeDir, env);
   const searchDirectories = uniqueDirectories([
-    ...String(env.PATH ?? "").split(path.delimiter),
+    ...String(readEnvPath(env)).split(path.delimiter),
     path.join(homeDir, ".local", "bin"),
     path.join(homeDir, ".npm-global", "bin"),
     path.join(homeDir, ".volta", "bin"),
@@ -176,6 +180,8 @@ export function resolveDesktopRuntimeEnvironment({
     ? uniqueDirectories([...externalOnlySearchDirs, ...engineBins])
     : uniqueDirectories([...engineBins, ...searchDirectories]);
   const resolved = { ...env, PATH: pathOrder.join(path.delimiter) };
+  delete resolved.Path;
+  delete resolved.path;
 
   const bundledCodex = Boolean(env.OPL_CODEX_BIN && (env.OPL_CODEX_RUNTIME_SOURCE === "opl_bundle_seed"
     || resourcesPath && path.resolve(env.OPL_CODEX_BIN).startsWith(path.resolve(resourcesPath) + path.sep)));

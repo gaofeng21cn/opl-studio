@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-studio-client",
-  "version": "0.1.45",
+  "version": "0.1.46",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {

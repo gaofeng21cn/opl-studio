@@ -1,4 +1,5 @@
 import { useFirstRunNavigation } from "./useFirstRunNavigation";
+import { applyConversationScrollPosition, findConversationScrollContainer } from "./conversationScroll";
 import { useSettingsActions } from "./useSettingsActions";
 import { FirstInstallProgress, type FirstInstallSnapshot } from "./FirstInstallProgress";
 import { usePackageOperations } from './usePackageOperations';
@@ -784,12 +785,54 @@ export function App({
   }, [settings.fontSize]);
 
   useEffect(() => {
-    if (!codexThreadId || !messages.length) return;
-    const frame = globalThis.requestAnimationFrame?.(() => {
-      conversationRef.current?.scrollIntoView({ block: historyEnd === messages.length ? "end" : "start" });
-    });
-    return () => { if (frame !== undefined) globalThis.cancelAnimationFrame?.(frame); };
-  }, [codexThreadId, historyStart, historyEnd]);
+    if (primaryView !== "conversation" || !codexThreadId || !messages.length) return;
+    const targetBottom = historyEnd === messages.length;
+    let userScrolled = false;
+    let disposed = false;
+    let frame1: number | undefined;
+    let frame2: number | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let resizeObserver: ResizeObserver | undefined;
+    const scroller = findConversationScrollContainer(conversationRef.current);
+    const markUserScrolled = () => { userScrolled = true; };
+    if (scroller) {
+      scroller.addEventListener("wheel", markUserScrolled, { passive: true, once: true });
+      scroller.addEventListener("pointerdown", markUserScrolled, { passive: true, once: true });
+      scroller.addEventListener("touchstart", markUserScrolled, { passive: true, once: true });
+    }
+    const syncScroll = () => {
+      if (disposed || userScrolled) return;
+      applyConversationScrollPosition(conversationRef.current, { toBottom: targetBottom });
+    };
+    const schedule = () => {
+      if (typeof globalThis.requestAnimationFrame !== "function") {
+        syncScroll();
+        return;
+      }
+      frame1 = globalThis.requestAnimationFrame(() => {
+        syncScroll();
+        frame2 = globalThis.requestAnimationFrame(syncScroll);
+      });
+    };
+    schedule();
+    if (targetBottom && typeof globalThis.ResizeObserver === "function" && conversationRef.current) {
+      resizeObserver = new globalThis.ResizeObserver(syncScroll);
+      resizeObserver.observe(conversationRef.current);
+      settleTimer = setTimeout(() => { resizeObserver?.disconnect(); }, 450);
+    }
+    return () => {
+      disposed = true;
+      if (frame1 !== undefined) globalThis.cancelAnimationFrame?.(frame1);
+      if (frame2 !== undefined) globalThis.cancelAnimationFrame?.(frame2);
+      if (settleTimer !== undefined) clearTimeout(settleTimer);
+      resizeObserver?.disconnect();
+      if (scroller) {
+        scroller.removeEventListener("wheel", markUserScrolled);
+        scroller.removeEventListener("pointerdown", markUserScrolled);
+        scroller.removeEventListener("touchstart", markUserScrolled);
+      }
+    };
+  }, [codexThreadId, primaryView, historyStart, historyEnd, messages.length]);
 
   function updateUiMetadata(next: Partial<WorkbenchUiMetadata>) {
     setUiMetadata((current) => {

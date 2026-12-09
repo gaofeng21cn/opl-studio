@@ -65,3 +65,40 @@ test("platform module settings report disabled fleet-link without creating any p
       { installed: true, running: false, fleetLinkEnabled: false });
   }
 });
+
+test("WSL host link client delegates Fleet Bridge status, toggle, and panel open to platformBridge", async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "studio-link-bridge-proxy-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let fleetLinkEnabled = false;
+  let running = false;
+  const openCalls = [];
+  const client = createLinkHostClient({
+    platform: "linux",
+    env: { HOME: home },
+    platformBridge: {
+      readFleetBridgeStatus: async () => ({ installed: true, running, fleetLinkEnabled }),
+      setFleetBridgeLinkEnabled: async ({ enabled }) => {
+        fleetLinkEnabled = enabled;
+        return { ok: true, enabled };
+      },
+      openFleetBridge: async ({ showPanel }) => {
+        openCalls.push(showPanel);
+        running = true;
+        return { launched: true };
+      }
+    },
+    async invokeControl(_, request) {
+      assert.equal(request.command, "status");
+      return running ? { running: true, ready: true, devices: [], harnesses: [] } : { running: false };
+    }
+  });
+  const install = await client.detectInstallation();
+  assert.deepEqual(install.fleetBridge, { installed: true, running: false, fleetLinkEnabled: false });
+  const started = await client.startStandaloneDaemon({ installService: true });
+  assert.equal(started.launched, true);
+  assert.equal(started.status.running, true);
+  assert.deepEqual(openCalls, [false]);
+  await client.launchMenuBarApp({ showPanel: true });
+  assert.deepEqual(openCalls, [false, true]);
+  assert.deepEqual((await client.readDevices()).fleetBridge, { installed: true, running: true, fleetLinkEnabled: true });
+});

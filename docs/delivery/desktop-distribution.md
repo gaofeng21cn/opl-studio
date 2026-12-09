@@ -105,19 +105,21 @@ while App owns the shared toolchain, signing/notarization stages, and public rea
 ## Windows guest Host payload
 
 The Windows Stable carrier ships an App-owned Linux x64 guest Host payload at
-`resources/opl-wsl-host` (guest Host entry, DSH plugin closure, production
-`node_modules`, pinned Node/Codex runtime, Framework installer, Official
-Profile) projected into the App-owned WSL2 `OPL-Linux` distribution.
+`resources/opl-wsl-host` (verified single-file `guest-host.tar.gz` closure,
+`runtime/node.tar.gz` and `runtime/codex.tar.gz` archives, compact bootstrap
+scripts, Framework installer, and Official Profile) projected into the
+App-owned WSL2 `OPL-Linux` distribution.
 
 `scripts/desktop/prepare-wsl-host-payload.mjs` stages tracked sources, runs
 `npm ci --omit=dev --ignore-scripts` and `src/host/packaged-host-smoke.mjs` on
-Linux x64, materializes symlinks (for NTFS extraction), and writes `manifest.json`
-(`opl_studio_windows_guest_host.v1`). Because `electron-builder` omits root
-`node_modules` in `extraResources`, `electron-builder.stable.yml` explicitly
-declares both `resources/opl-wsl-host` and `resources/opl-wsl-host/node_modules`.
-Qualification runs pre-pack (`prepare-wsl-host-payload.mjs --validate`) and
-post-pack (`validate-desktop-package.mjs`), failing closed on any byte/symlink
-mismatch.
+Linux x64, materializes symlinks (for NTFS extraction), packs `guest-host.tar.gz`,
+`runtime/node.tar.gz`, and `runtime/codex.tar.gz` without unpacked `node_modules`
+or raw runtime trees on NTFS, and writes `manifest.json`
+(`opl_studio_windows_guest_host.v2`, with `v1` reader compatibility preserved).
+`desktop/windows-bootstrap.sh` extracts `runtime/node.tar.gz` and
+`runtime/codex.tar.gz` natively inside ext4. Qualification runs pre-pack
+(`prepare-wsl-host-payload.mjs --validate`) and post-pack
+(`validate-desktop-package.mjs`), failing closed on any byte/symlink mismatch.
 
 ### Post-pack receipt
 
@@ -132,7 +134,7 @@ writes `out/opl-windows-guest-host-payload-qualification.json` and emits
   "stage": "post_pack",
   "subject": "packaged_windows_guest_host_payload",
   "payload_root_relative": "resources/opl-wsl-host",
-  "manifest_schema": "opl_studio_windows_guest_host.v1",
+  "manifest_schema": "opl_studio_windows_guest_host.v2",
   "shell_ref": "<40-hex Studio commit>",
   "node_version": "v<version>",
   "framework_ref": "<40-hex Framework commit>",
@@ -140,6 +142,7 @@ writes `out/opl-windows-guest-host-payload-qualification.json` and emits
   "package_lock_sha256": "<64-hex>",
   "declared_file_count": 0,
   "actual_file_count": 0,
+  "archived_file_count": 0,
   "missing_file_count": 0,
   "extra_file_count": 0,
   "changed_file_count": 0,

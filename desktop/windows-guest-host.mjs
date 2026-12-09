@@ -27,14 +27,18 @@ export async function startWindowsGuestHost({ input = process.stdin, output = pr
           OPL_OFFICIAL_PROFILE_RESOURCES: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../resources"),
           OPL_DATA_DIR: payload.guestDataRoot,
           OPL_STATE_DIR: "/home/opl/.local/state/opl",
+          OPL_LINK_COMPANION_DATA_DIR: "/home/opl/.local/state/opl/link-companion",
           OPL_APP_VERSION: String(payload.version ?? "unknown"), OPL_APP_PROCESS_INSTANCE_ID: String(payload.instanceId ?? ""),
-          OPL_APP_HOST_KIND: "desktop", OPL_STUDIO_READ_ONLY: "0", PATH: "/home/opl/.opl/one-person-lab/bin:/home/opl/.npm-global/bin:/home/opl/.local/bin:/usr/local/bin:/usr/bin:/bin" };
+          OPL_APP_HOST_KIND: "desktop", OPL_STUDIO_READ_ONLY: "0",
+          OPL_DESKTOP_CARRIER: "1",
+          ...(payload.desktopLinkManaged ? { OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET: "1" } : {}),
+          PATH: "/home/opl/.opl/one-person-lab/bin:/home/opl/.npm-global/bin:/home/opl/.local/bin:/usr/local/bin:/usr/bin:/bin" };
         // Set process HOME as well: Framework profile imports read process.env.
         Object.assign(process.env, env);
         const options = { env, workspaceRoot: "/home/opl/code", canonicalThreadHost: payload.canonicalThreadHost,
           channelBindingFile: payload.channelBindingFile,
           candidateActionAllowlist: payload.candidateActionAllowlist ?? [],
-          ...nativeHostOptions(native)
+          ...nativeHostOptions(native, payload.nativePlatformMethods)
         };
         syncPreBootstrapOfficialProfileIntent({ preBootstrapHomeDir: "/home/opl", env });
         const admission = captureOfficialProfileAdmission({ homeDir: "/home/opl", env });

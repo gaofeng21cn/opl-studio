@@ -138,7 +138,7 @@ function isLiveBridgeSlot(slot) {
 
 export function createLinkHostClient({
   env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket,
-  platform = process.platform, runCommand = run
+  platform = process.platform, runCommand = run, platformBridge = null
 } = {}) {
   const home = env.HOME || env.USERPROFILE || homedir();
   const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(home, ".opl-link-host"));
@@ -217,6 +217,9 @@ export function createLinkHostClient({
   }
 
   async function readFleetBridge() {
+    if (typeof platformBridge?.readFleetBridgeStatus === "function") {
+      return platformBridge.readFleetBridgeStatus();
+    }
     const [app, preferences, slot] = await Promise.all([
       findFleetBridgeApp(),
       readRecord(bridgePreferences).catch(() => null),
@@ -231,6 +234,10 @@ export function createLinkHostClient({
   }
 
   async function setFleetLinkEnabled(enabled) {
+    if (typeof platformBridge?.setFleetBridgeLinkEnabled === "function") {
+      await platformBridge.setFleetBridgeLinkEnabled({ enabled });
+      return;
+    }
     const preferences = await readRecord(bridgePreferences) ?? {};
     if (platform === "darwin") {
       const plugins = Array.isArray(preferences.enabledPlugins) ? preferences.enabledPlugins
@@ -320,6 +327,9 @@ export function createLinkHostClient({
   }
 
   async function launchMenuBarApp({ showPanel = true } = {}) {
+    if (typeof platformBridge?.openFleetBridge === "function") {
+      return platformBridge.openFleetBridge({ showPanel });
+    }
     if (platform !== "darwin") return { launched: false };
     const [app, serviceEnv] = await Promise.all([findMenuBarApp(), resolveServiceEnv()]);
     const launchEnv = [
@@ -358,7 +368,9 @@ export function createLinkHostClient({
     const installation = await detectInstallation();
     if (installation.fleetBridge.installed) {
       await setFleetLinkEnabled(true);
-      if (platform === "darwin") await launchMenuBarApp({ showPanel: false });
+      if (platform === "darwin" || typeof platformBridge?.openFleetBridge === "function") {
+        await launchMenuBarApp({ showPanel: false });
+      }
       const status = await waitForStatus(SERVICE_TIMEOUT_MS);
       if (!status) throw fail("link_standalone_start_timeout", "Fleet Bridge phone access did not come online");
       return { launched: true, status };

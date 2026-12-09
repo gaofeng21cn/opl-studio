@@ -90,6 +90,10 @@ export function verifyPackagedHostStartup({ resourcesDir, nodeExecutable = proce
 }
 
 export function verifyDesktopUpdaterDependencies(appRoot) {
+  verifyPackagedModuleDependencies(appRoot, ["electron-updater"]);
+}
+
+export function verifyPackagedModuleDependencies(appRoot, packageNames) {
   const visited = new Set();
   const root = fs.realpathSync(appRoot);
   function visit(name, from) {
@@ -105,7 +109,31 @@ export function verifyDesktopUpdaterDependencies(appRoot) {
       visit(dependency, manifestPath);
     }
   }
-  visit("electron-updater", path.join(root, "desktop", "main.mjs"));
+  const entry = path.join(root, "desktop", "main.mjs");
+  for (const name of packageNames) visit(name, entry);
+}
+
+export async function verifyPackagedWindowsAsar({ resourcesDir }) {
+  const asarArchive = path.join(resourcesDir, "app.asar");
+  if (!fs.existsSync(asarArchive)) throw new Error("Packaged Windows desktop app.asar is missing");
+  const { default: asar } = await import("@electron/asar");
+  const isolatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), "opl-packaged-win-asar-"));
+  try {
+    asar.extractAll(asarArchive, isolatedRoot);
+    verifyPackagedModuleDependencies(isolatedRoot, ["electron-updater", "semver", "@gaofeng21cn/opl-framework-bridge"]);
+    for (const relative of [
+      path.join("desktop", "main.mjs"),
+      path.join("desktop", "windows-guest-proxy.mjs"),
+      path.join("dist", "desktop", "index.html"),
+    ]) {
+      if (!fs.existsSync(path.join(isolatedRoot, relative))) {
+        throw new Error(`Packaged Windows app.asar missing required file: ${relative}`);
+      }
+    }
+    return "OPL_WINDOWS_ASAR_VERIFIED";
+  } finally {
+    fs.rmSync(isolatedRoot, { recursive: true, force: true });
+  }
 }
 
 export default async function afterPack(context) {
@@ -121,6 +149,12 @@ export default async function afterPack(context) {
   // Cross-architecture packaging is validated on the matching native runner.
   const nativeArchitecture = context.arch === 3 ? "arm64" : context.arch === 1 ? "x64" : null;
   if (platform !== process.platform || (nativeArchitecture && nativeArchitecture !== process.arch)) return;
+  const unpackedDir = path.join(resources, "app.asar.unpacked");
+  if (platform === "win32" && !fs.existsSync(unpackedDir)) {
+    await verifyPackagedWindowsAsar({ resourcesDir: resources });
+    process.stdout.write("Packaged Windows ASAR startup verified\n");
+    return;
+  }
   const node = resolveHostNode({ nodeExecutable: process.execPath });
   verifyPackagedHostStartup({ resourcesDir: resources, nodeExecutable: node.command });
   process.stdout.write("Packaged Host startup verified\n");

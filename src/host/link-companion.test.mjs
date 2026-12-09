@@ -928,3 +928,35 @@ test("unified embedded opl-link-host supports Codex + AGY dual harnesses, androi
   assert.equal(toggled.harnesses.find(h => h.id === "antigravity-cli")?.enabled, true);
   assert.equal(service.readDevices().harnesses.find(h => h.id === "codex")?.enabled, false);
 });
+
+test("createLinkCompanion honors OPL_LINK_COMPANION_DATA_DIR when OPL_DATA_DIR is non-private", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-drvfs-sim-"));
+  const sharedDataRoot = path.join(root, "shared-data");
+  const companionDir = path.join(root, "ext4-state", "link-companion");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(sharedDataRoot, { recursive: true, mode: 0o755 });
+  await chmod(sharedDataRoot, 0o755);
+
+  const hostCore = Object.assign(new EventEmitter(), {
+    codex: { transport: { cwd: root, initialized: true }, threads: { listThreads: async () => ({ data: [] }), readThread: async () => null } },
+    agy: { transport: { cwd: root, isConfigured: () => false }, threads: { listThreads: async () => ({ data: [] }), readThread: async () => null } },
+    threadWorkspace: createThreadWorkspaceService({ threads: { readThread: async () => null } }),
+    invoke: async () => ({})
+  });
+
+  const service = await createLinkCompanion({
+    hostCore,
+    env: {
+      OPL_DATA_DIR: sharedDataRoot,
+      OPL_LINK_COMPANION_DATA_DIR: companionDir,
+      OPL_LINK_ALLOW_LOOPBACK_HTTP: "1"
+    },
+    heartbeatMs: 25
+  });
+  t.after(() => service.close());
+
+  const persisted = await service.setHarnesses({ harnesses: ["codex"] });
+  assert.equal(persisted.harnesses.find(h => h.id === "codex")?.enabled, true);
+  const saved = JSON.parse(await readFile(path.join(companionDir, "link-embedded-harnesses.json"), "utf8"));
+  assert.deepEqual(saved.enabledHarnesses, ["codex"]);
+});
