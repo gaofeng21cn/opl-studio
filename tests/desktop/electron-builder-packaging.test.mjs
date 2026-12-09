@@ -93,6 +93,31 @@ test('macOS signing skips binary resource data while retaining native signing ca
   }
 });
 
+async function createFlushedAsar(srcDir, archivePath, verifyRelPaths) {
+  await asar.createPackage(srcDir, archivePath);
+  const deadline = Date.now() + 2000;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      asar.uncache(archivePath);
+      let allMatch = true;
+      for (const relPath of verifyRelPaths) {
+        const expected = fs.readFileSync(path.join(srcDir, relPath));
+        const actual = asar.extractFile(archivePath, relPath);
+        if (Buffer.compare(actual, expected) !== 0) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw lastError ?? new Error(`Timed out waiting for flushed asar archive: ${archivePath}`);
+}
+
 test('verifyPackagedWindowsAsar verifies thin Windows app.asar dependency closure when app.asar.unpacked is absent', async context => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-win-asar-verify-'));
   context.after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -109,13 +134,20 @@ test('verifyPackagedWindowsAsar verifies thin Windows app.asar dependency closur
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pkg, version: '1.0.0', main: 'index.js' }));
   }
   fs.mkdirSync(resourcesDir, { recursive: true });
-  await asar.createPackage(src, path.join(resourcesDir, 'app.asar'));
+  const commonFiles = [
+    'desktop/main.mjs',
+    'desktop/windows-guest-proxy.mjs',
+    'dist/desktop/index.html',
+    'node_modules/electron-updater/package.json',
+    'node_modules/@gaofeng21cn/opl-framework-bridge/package.json',
+  ];
+  await createFlushedAsar(src, path.join(resourcesDir, 'app.asar'), [...commonFiles, 'node_modules/semver/package.json']);
   assert.equal(await verifyPackagedWindowsAsar({ resourcesDir }), 'OPL_WINDOWS_ASAR_VERIFIED');
 
   const brokenResourcesDir = path.join(temp, 'broken-resources');
   fs.mkdirSync(brokenResourcesDir, { recursive: true });
   fs.rmSync(path.join(src, 'node_modules', 'semver'), { recursive: true, force: true });
-  await asar.createPackage(src, path.join(brokenResourcesDir, 'app.asar'));
+  await createFlushedAsar(src, path.join(brokenResourcesDir, 'app.asar'), commonFiles);
   await assert.rejects(() => verifyPackagedWindowsAsar({ resourcesDir: brokenResourcesDir }), /Cannot find module 'semver\/package\.json'/);
 });
 
