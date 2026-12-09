@@ -4,8 +4,47 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createWebUiHost } from "../../src/host/http-host.mjs";
+import { createManagedUpdateMaintenance } from "../../src/host/managed-update-maintenance.mjs";
+import { unsupportedNativeAppUpdate } from "../../plugins/core/opl-host-core/src/native-app-updater.mjs";
 
 import { resolveAgyManagedHomeDir } from "../../packages/host-kit/host-mcp-topology.mjs";
+
+export const HEADLESS_CANDIDATE_ACTION_ALLOWLIST = Object.freeze([
+  "workspace_root_set",
+  "codex_install",
+  "agy_install",
+  "agy_import",
+  "engine_preferences_set",
+  "engines_check_updates",
+  "settings_apply_opl_packages",
+  "agent_package_update",
+  "agent_package_repair"
+]);
+
+export function createHeadlessSelfRestartUpdater({ onRequestRestart, delayMs = 200 } = {}) {
+  return {
+    async perform(operation) {
+      if (operation !== "restart") {
+        return unsupportedNativeAppUpdate(operation);
+      }
+      const timer = setTimeout(() => {
+        void onRequestRestart?.();
+      }, delayMs);
+      timer?.unref?.();
+      return {
+        schema: "opl_native_app_updater.v1",
+        owner: "one-person-lab-app_native_host",
+        host: "native",
+        carrierAdapter: "standalone_headless_webui",
+        operation: "restart",
+        supported: true,
+        state: "restart_scheduled",
+        restartRequired: true,
+        accepted: true
+      };
+    }
+  };
+}
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -65,7 +104,8 @@ export async function prewarmInstalledFlowAgy({ client, env, loadPack = async ro
 export async function startHeadlessHost({
   config = resolveHeadlessConfig(),
   createHost = createWebUiHost,
-  env = process.env
+  env = process.env,
+  onRequestRestart
 } = {}) {
   await access(path.join(config.webRoot, "index.html"));
   let official;
@@ -77,14 +117,43 @@ export async function startHeadlessHost({
     } });
     official = { ...profile, admission };
   }
+  const hasExternalNativeUpdater = Boolean(
+    env.OPL_NATIVE_APP_UPDATE_CARRIER?.trim() || env.OPL_NATIVE_APP_UPDATE_EXECUTABLE?.trim()
+  );
+  const selfRestartEnabled = !hasExternalNativeUpdater
+    && env.OPL_HEADLESS_ALLOW_SELF_RESTART === "1"
+    && typeof onRequestRestart === "function";
   const host = await createHost({
     env,
     webRoot: config.webRoot,
     webHost: config.address,
     webPort: config.port,
+    candidateActionAllowlist: HEADLESS_CANDIDATE_ACTION_ALLOWLIST,
+    ...(selfRestartEnabled ? { nativeUpdater: createHeadlessSelfRestartUpdater({ onRequestRestart }) } : {}),
     channelBindingFile: env.OPL_STUDIO_CHANNEL_BINDINGS_FILE
       ?? path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "channel-transport-bindings.json")
   });
+  const readOnly = env.OPL_STUDIO_READ_ONLY === "1" || env.OPL_NATIVE_WORKBENCH_READ_ONLY === "1";
+  const managedUpdatesEnabled = !readOnly
+    && env.OPL_STUDIO_MANAGED_UPDATES !== "0"
+    && (env.OPL_STUDIO_MANAGED_UPDATES === "1" || env.NODE_ENV === "production")
+    && typeof host.core?.opl?.runManagedUpdate === "function"
+    && Boolean(host.core?.codex?.transport);
+  if (managedUpdatesEnabled) {
+    host.core.updateMaintenance = createManagedUpdateMaintenance({
+      opl: host.core.opl,
+      codex: host.core.codex,
+      stateFile: path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "managed-update-maintenance.json"),
+      syncDshPlugins: () => host.core.invoke("syncAllDshPluginUpdates"),
+      onStateChange: (state) => host.core.emit("event", {
+        method: "host/managed-update",
+        params: state
+      })
+    });
+    void host.core.updateMaintenance.start().catch((error) => {
+      process.stderr.write(`[OPL:managed-update] ${error?.code ?? error?.message ?? String(error)}\n`);
+    });
+  }
   await prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch(error => {
     process.stderr.write(`[OPL:agy-prewarm] ${error.code ?? error.message}\n`);
   });
