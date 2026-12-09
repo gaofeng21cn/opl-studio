@@ -37,7 +37,33 @@ export async function readLinkGatewayAccount(gatewayClient) {
   // The cache tells us when to re-check. The Relay authorizes the stable Gateway ID.
   return crypto.createHash("sha256").update(email.toLowerCase()).digest("hex");
 }
-const logger = { debug: noop, info: noop, warn: noop, error: noop };
+const LINK_LOG_ALLOWED_FIELDS = new Set([
+  "code", "reason", "transport", "connectionId", "peerDeviceId",
+  "clientDeviceId", "silentMs", "serverVersion", "selected", "retryable"
+]);
+function formatSafeLogMeta(meta) {
+  if (!meta || typeof meta !== "object") return "";
+  const safe = {};
+  for (const key of Object.keys(meta)) {
+    if (LINK_LOG_ALLOWED_FIELDS.has(key) && meta[key] !== undefined) safe[key] = meta[key];
+  }
+  const keys = Object.keys(safe);
+  return keys.length ? ` ${JSON.stringify(safe)}` : "";
+}
+function writeLinkLog(level, message, meta) {
+  if (process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === "test") return;
+  process.stderr.write(`[OPL:link-internet] ${level}: ${message}${formatSafeLogMeta(meta)}\n`);
+}
+const logger = {
+  debug: noop,
+  info: (msg, meta) => {
+    if (typeof msg === "string" && (msg.includes("online") || msg.includes("authenticated peer"))) {
+      writeLinkLog("info", msg, meta);
+    }
+  },
+  warn: (msg, meta) => writeLinkLog("warn", msg, meta),
+  error: (msg, meta) => writeLinkLog("error", msg, meta)
+};
 const ACCOUNT_ERRORS = new Set(["link_account_required", "AUTH_REQUIRED", "AUTH_INVALID", "TOKEN_EXPIRED", "DEVICE_REVOKED", "MEMBERSHIP_REQUIRED"]);
 
 export async function authorizeLinkHost({ device, gatewayClient }) {
@@ -82,6 +108,8 @@ export async function authorizeLinkHost({ device, gatewayClient }) {
 export async function createLinkInternet({ env = process.env, handle, gatewayClient, authorize, readAccount, onAccountChanged = async () => {}, serviceOrigin = LINK_SERVICE_ORIGIN, fetchImplementation = fetch, webSocketFactory, httpAllowlist = [], rtcFactoryProvider = () => loadNodeRtcFactory({ routeTargets: [serviceOrigin] }) } = {}) {
   const directory = path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "link-remote");
   const deviceName = env.OPL_LINK_HOST_NAME || os.hostname();
+  const explicitPlatform = env.OPL_LINK_HOST_PLATFORM?.trim() || "";
+  const devicePlatform = explicitPlatform || process.platform;
   const metadataFile = path.join(directory, "link-host.json");
   const identities = new IdentityStore({ directory, role: "host" });
   const store = new ServerCredentialStore(directory);
@@ -190,8 +218,9 @@ export async function createLinkInternet({ env = process.env, handle, gatewayCli
   async function activate(force = false) {
     if (identityError) throw identityError;
     identity ??= await identities.loadOrCreate(deviceName);
-    if (force || !metadata?.enabled || ACCOUNT_ERRORS.has(connection?.lastError()) || !await store.load(serviceOrigin, identity.deviceId)) {
-      const credentials = await (authorize ?? authorizeLinkHost)({ device: { deviceId: identity.deviceId, name: identity.name, role: "host", platform: process.platform, identityKey: identity.publicKey, clientVersion: "0.6.5" }, env, gatewayClient });
+    const platformChanged = Boolean(explicitPlatform) && metadata?.platform !== devicePlatform;
+    if (force || !metadata?.enabled || platformChanged || ACCOUNT_ERRORS.has(connection?.lastError()) || !await store.load(serviceOrigin, identity.deviceId)) {
+      const credentials = await (authorize ?? authorizeLinkHost)({ device: { deviceId: identity.deviceId, name: identity.name, role: "host", platform: devicePlatform, identityKey: identity.publicKey, clientVersion: "0.6.5" }, env, gatewayClient });
       validateCredentials(credentials);
       if (closed) return;
       if (metadata?.accountScope && metadata.accountScope !== credentials.accountScope) {
@@ -201,7 +230,7 @@ export async function createLinkInternet({ env = process.env, handle, gatewayCli
         await stopCarrier();
       }
       await store.save({ serverUrl: serviceOrigin, deviceId: identity.deviceId, authorizationMethod: "account", accessToken: credentials.accessToken, accessTokenExpiresAt: credentials.accessTokenExpiresAt, refreshToken: credentials.refreshToken, refreshTokenExpiresAt: credentials.refreshTokenExpiresAt });
-      await saveMetadata({ schema: "opl_link_remote_host.v1", enabled: true, serverUrl: serviceOrigin, accountScope: credentials.accountScope, deviceId: identity.deviceId, identityKey: identity.publicKey });
+      await saveMetadata({ schema: "opl_link_remote_host.v1", enabled: true, serverUrl: serviceOrigin, accountScope: credentials.accountScope, deviceId: identity.deviceId, identityKey: identity.publicKey, platform: devicePlatform });
     }
     await startCarrier();
     suspended = false;
@@ -292,6 +321,7 @@ export async function createLinkInternet({ env = process.env, handle, gatewayCli
   }
   async function reconnect() {
     if (metadata?.enabled === false) return status();
+    if (errorCode && !ACCOUNT_ERRORS.has(errorCode)) errorCode = undefined;
     const wasReplaced = connection?.lastError() === "CONNECTION_REPLACED";
     if (readAccount) await synchronizeAccount();
     else await enable();

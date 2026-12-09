@@ -428,3 +428,103 @@ test("readLinkGatewayAccount and authorizeLinkHost distinguish active accounts a
     error => error.code === "link_account_required" && error.httpStatus === 401
   );
 });
+
+test("OPL_LINK_HOST_PLATFORM updates device platform metadata once and reconnect clears transient failures", { timeout: 10_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-android-platform-test-"));
+  const sockets = [];
+  class FakeSocket extends EventEmitter {
+    readyState = 0;
+    constructor() {
+      super();
+      queueMicrotask(() => {
+        if (this.readyState === 3) return;
+        this.readyState = 1;
+        this.onopen?.();
+      });
+    }
+    send(raw) {
+      const frame = JSON.parse(raw);
+      if (frame.type === "hello") {
+        const msg = JSON.stringify({
+          v: 1, id: crypto.randomUUID(), timestamp: Date.now(), type: "hello.ack",
+          payload: {
+            protocol: 1, serverVersion: "test", connectionSessionId: crypto.randomUUID(),
+            heartbeatIntervalMs: 25_000, maxControlFrameBytes: 64 * 1024,
+            maxRelayFrameBytes: 1024 * 1024, capabilities: ["transport.relay"]
+          }
+        });
+        queueMicrotask(() => {
+          if (this.readyState === 3) return;
+          this.emit("message", msg);
+          this.onmessage?.({ data: msg });
+        });
+      }
+    }
+    close(code = 1000, reason = "") {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.onclose?.({ code, reason });
+    }
+    terminate() { this.close(); }
+  }
+  const authorizedPlatforms = [];
+  let failDiscoveryOnce = true;
+  const options = {
+    env: { OPL_DATA_DIR: root, OPL_LINK_HOST_NAME: "Xiaomi M367FC", OPL_LINK_HOST_PLATFORM: "android" },
+    handle: () => {},
+    readAccount: async () => "owner-digest",
+    authorize: async ({ device }) => {
+      authorizedPlatforms.push(device.platform);
+      return {
+        schema: "opl_link_remote_credentials.v1", serverUrl: "https://link.medopl.com",
+        accountScope: "b".repeat(43), role: "host", deviceId: device.deviceId,
+        identityKey: device.identityKey, accessToken: "a".repeat(32),
+        accessTokenExpiresAt: Date.now() + 120_000, refreshToken: "r".repeat(32),
+        refreshTokenExpiresAt: Date.now() + 500_000
+      };
+    },
+    fetchImplementation: async () => {
+      if (failDiscoveryOnce) {
+        failDiscoveryOnce = false;
+        throw Object.assign(new Error("Transient outage"), { code: "link_connection_failed" });
+      }
+      return Response.json({ enabled: true });
+    },
+    webSocketFactory: () => { const s = new FakeSocket(); sockets.push(s); return s; },
+    rtcFactoryProvider: async () => undefined
+  };
+
+  let carrier;
+  t.after(async () => {
+    await carrier?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  carrier = await createLinkInternet(options);
+  assert.deepEqual(await carrier.synchronizeAccount(), { status: "error", enabled: true, reasonCode: "link_connection_failed" });
+  assert.equal(authorizedPlatforms[0], "android");
+  const recovered = await carrier.reconnect();
+  assert.equal(recovered.enabled, true);
+  assert.notEqual(recovered.status, "error");
+  assert.equal(recovered.reasonCode, undefined);
+  await carrier.close();
+
+  // Legacy metadata missing platform upgrades to "android" even via plain enable() (without readAccount).
+  const metaPath = path.join(root, ".opl-studio/link-remote/link-host.json");
+  const meta = JSON.parse(await readFile(metaPath, "utf8"));
+  delete meta.platform;
+  await writeFile(metaPath, JSON.stringify(meta));
+  const staticOptions = { ...options, readAccount: undefined };
+  carrier = await createLinkInternet(staticOptions);
+  await carrier.enable();
+  assert.deepEqual(authorizedPlatforms, ["android", "android", "android"]);
+  await carrier.close();
+
+  // Subsequent restart with matching platform reuses stored credentials without re-authorizing.
+  carrier = await createLinkInternet(staticOptions);
+  assert.equal(carrier.status().enabled, true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(authorizedPlatforms, ["android", "android", "android"]);
+  await carrier.close();
+  carrier = undefined;
+});
