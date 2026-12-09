@@ -32,7 +32,7 @@ const linkOperations = new Map([
   ["createLinkPairing", ["createPairing", "linkCompanion", "createPairing"]],
   ["revokeLinkDevice", ["revokeDevice", "linkCompanion", "revokeDevice"]],
   ["setLinkHarnesses", ["setHarnesses", "linkCompanion", "setHarnesses"]],
-  ["setLinkPreferences", ["setPreferences"]]
+  ["setLinkPreferences", ["setPreferences", "linkCompanion", "setPreferences"]]
 ]);
 const linkUnavailable = () => new ThreadAdapterError("link_host_unavailable", "OPL Link is unavailable in this host", {}, 503);
 

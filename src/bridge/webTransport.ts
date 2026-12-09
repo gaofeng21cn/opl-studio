@@ -192,7 +192,8 @@ export function installWebTransport(): void {
       reconnectInternet: () => postJson("/api/link-management/reconnect", {}),
       createPairing: request => postJson("/api/link-management/pair", request ?? {}),
       revokeDevice: request => postJson("/api/link-management/revoke", request),
-      setHarnesses: request => postJson("/api/link-management/harnesses", request)
+      setHarnesses: request => postJson("/api/link-management/harnesses", request),
+      setPreferences: request => postJson("/api/link-management/preferences", request)
     },
     eventSourceUrl,
     readClientModuleGraph: () => requestJson("/api/client-modules/graph"),

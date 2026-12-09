@@ -99,6 +99,7 @@ export class StudioCodexHarnessAdapter extends AdapterEvents {
   constructor(hostCore) {
     super();
     this.hostCore = hostCore;
+    this.approvalMode = "auto";
     this._onHostEvent = (event) => {
       if (!event || typeof event !== "object") return;
       const threadId = extractEventThreadId(event);
@@ -120,6 +121,10 @@ export class StudioCodexHarnessAdapter extends AdapterEvents {
       capabilities: [...CODEX_BASE_CAPABILITIES, ...wsCaps]
     };
   };
+
+  setApprovalMode(mode) {
+    this.approvalMode = mode === "manual" ? "manual" : "auto";
+  }
 
   async start() {
     this.hostCore?.off?.("event", this._onHostEvent);
@@ -210,7 +215,8 @@ export class StudioCodexHarnessAdapter extends AdapterEvents {
         }
         const overrides = {
           ...(input.model ? { model: input.model } : {}),
-          ...(input.reasoningEffort ? { effort: input.reasoningEffort } : {})
+          ...(input.reasoningEffort ? { effort: input.reasoningEffort } : {}),
+          ...(this.approvalMode === "manual" ? { approvalPolicy: "on-request", sandbox: "workspace-write" } : {})
         };
         const response = await transport.startTurn(threadId, input.prompt ?? "", input.inputs ?? [], overrides);
         const turnId = response?.turn?.id ?? response?.turnId;
@@ -227,7 +233,8 @@ export class StudioCodexHarnessAdapter extends AdapterEvents {
           ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
           ...(input.model ? { model: input.model } : {}),
           ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-          ...(input.inputs ? { inputs: input.inputs } : {})
+          ...(input.inputs ? { inputs: input.inputs } : {}),
+          ...(this.approvalMode === "manual" ? { approvalPolicy: "on-request" } : {})
         });
       }
       throw new LinkError("link_harness_offline", "Codex host is unavailable", 503);
@@ -322,6 +329,7 @@ export class StudioAgyHarnessAdapter extends AdapterEvents {
   constructor(hostCore) {
     super();
     this.hostCore = hostCore;
+    this.approvalMode = "auto";
     this._onHostEvent = (event) => {
       if (!event || typeof event !== "object") return;
       const threadId = extractEventThreadId(event);
@@ -348,6 +356,10 @@ export class StudioAgyHarnessAdapter extends AdapterEvents {
       ...(online ? {} : { statusDetail: "Gemini / Antigravity access is not configured" })
     };
   };
+
+  setApprovalMode(mode) {
+    this.approvalMode = mode === "manual" ? "manual" : "auto";
+  }
 
   async start() {
     this.hostCore?.off?.("event", this._onHostEvent);

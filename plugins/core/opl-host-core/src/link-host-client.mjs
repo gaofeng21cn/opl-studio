@@ -306,7 +306,8 @@ export function createLinkHostClient({
         singleIconCooperation: Boolean(status.config?.singleIconCooperation ?? true),
         hidden: Boolean(status.menuBar?.hidden)
       },
-      account: status.account
+      account: status.account,
+      approvalMode: status.config?.approvalMode === "manual" ? "manual" : "auto"
     };
   }
 
@@ -429,7 +430,10 @@ export function createLinkHostClient({
       return { id, revoked: true };
     },
     setHarnesses: ({ harnesses }) => call("setHarnesses", { harnesses }),
-    setPreferences: ({ singleIconCooperation }) => call("setPreferences", { singleIconCooperation }),
+    setPreferences: ({ singleIconCooperation, approvalMode }) => call("setPreferences", {
+      ...(singleIconCooperation !== undefined ? { singleIconCooperation } : {}),
+      ...(approvalMode !== undefined ? { approvalMode } : {})
+    }),
     authorizeAccount: ({ mode }) => call("authorizeAccount", { mode }, mode === "reuse_opl" ? 75_000 : 15_000),
     serviceAction,
     oplAppHeartbeat: payload => call("oplAppHeartbeat", payload),

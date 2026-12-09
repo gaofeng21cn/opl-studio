@@ -157,7 +157,7 @@ export function AccountSettingsPage({ gatewayAction, actionViewModel, onGatewayL
           {showAccountDetails && gateway ? (
             <>
               <SettingsGroup title={settings.locale === "zh" ? "账户用量" : "Account usage"}>
-                <p className="settings-inline-note">{zh ? "以下为 Gateway 账户汇总，不限于此设备。" : "Gateway account totals across devices."}</p>
+                <p className="settings-inline-note">{zh ? "OPL Cloud 与 OPL Gateway 共用同一账号；以下为跨设备 OPL Link 与模型网关的账户汇总。" : "OPL Cloud and OPL Gateway share one account across OPL Link and model gateway quota totals."}</p>
                 <SettingRow label={settings.locale === "zh" ? "账户状态" : "Account status"}><StatusValue status={gateway.accountStatus ?? gateway.status} locale={settings.locale} /></SettingRow>
                 <SettingRow label={settings.locale === "zh" ? "余额" : "Balance"}><strong>{formatAmount(gateway.balance?.amount, gateway.balance?.currency, locale)}</strong></SettingRow>
                 <SettingRow label={settings.locale === "zh" ? "今日用量" : "Usage today"}><span>{formatNumber(gateway.usage?.todayTokens, locale, true)} {settings.locale === "zh" ? "令牌" : "tokens"} · {formatAmount(gateway.usage?.todayCost, gateway.usage?.currency, locale)}</span></SettingRow>

@@ -259,3 +259,67 @@ test("displays and toggles remote AI harnesses in embedded mode for Cloud and An
   expect(enabledHarnesses.has("antigravity-cli")).toBe(false);
   expect(enabledHarnesses.has("codex")).toBe(true);
 });
+
+test("supports pairing refresh/collapse, device online badges, approvalMode selection, and Android host suppression", async () => {
+  let approvalMode: "auto" | "manual" = "auto";
+  let pairCount = 0;
+  const readback = (): LinkDeviceReadback => ({
+    schema: "opl_link_studio_wire.v2",
+    host: { id: "android-2", name: "Android Pad" },
+    internet: { status: "ready", enabled: true },
+    devices: [
+      { id: "dev-1", name: "iPhone 16 Pro", createdAt: "2026-12-01T00:00:00Z", lastSeenAt: "2026-12-09T01:00:00Z", expiresAt: "2027-01-01T00:00:00Z", connected: true },
+      { id: "dev-2", name: "OPL Web", createdAt: "2026-12-01T00:00:00Z", lastSeenAt: "2026-12-08T12:00:00Z", expiresAt: "2027-01-01T00:00:00Z", connected: false }
+    ],
+    hostMode: "embedded",
+    approvalMode,
+    harnesses: [
+      { id: "codex", kind: "codex", name: "Codex", mode: "readwrite", online: true, enabled: true }
+    ]
+  });
+  const bridge = {
+    readDevices: async () => readback(),
+    enableInternet: async () => ({ status: "ready" as const, enabled: true }),
+    disableInternet: async () => ({ status: "disabled" as const, enabled: false }),
+    reconnectInternet: async () => ({ status: "ready" as const, enabled: true }),
+    createPairing: async () => {
+      pairCount += 1;
+      return { schema: "opl_link_studio_wire.v2" as const, code: `c${pairCount}`, expiresAt: new Date(Date.now() + 60_000).toISOString(), pairingURL: `opllink://pair?code=c${pairCount}` };
+    },
+    revokeDevice: async () => ({ id: "", revoked: true }),
+    setPreferences: async ({ approvalMode: nextMode }: { approvalMode?: "auto" | "manual" }) => {
+      if (nextMode) approvalMode = nextMode;
+      return { config: { approvalMode } };
+    }
+  };
+  (browser as any).oplStudio = { linkCompanion: bridge };
+  await act(async () => root.render(<LinkCompanionSection locale="zh" />));
+  expect(document.body.textContent).toContain("已授权远程设备");
+  expect(document.body.textContent).toContain("在线");
+  expect(document.body.textContent).toContain("离线");
+
+  await act(async () => button("生成连接码").click());
+  expect(pairCount).toBe(1);
+  await act(async () => button("刷新二维码").click());
+  expect(pairCount).toBe(2);
+  await act(async () => button("收起").click());
+  expect(document.querySelector(".opl-link-pairing")).toBeNull();
+
+  const select = document.querySelector<HTMLSelectElement>('select[aria-label="远程执行审批策略"]')!;
+  expect(select.value).toBe("auto");
+  select.value = "manual";
+  await act(async () => {
+    select.dispatchEvent(new (browser as any).Event("change", { bubbles: true }));
+  });
+  expect(approvalMode).toBe("manual");
+
+  (browser as any).__OPL_ANDROID_HOST__ = true;
+  try {
+    await act(async () => root.render(<LinkCompanionSection locale="zh" />));
+    expect(document.body.textContent).toContain("Android 宿主顶部");
+    expect(Array.from(document.querySelectorAll("button")).some(btn => btn.textContent?.includes("生成连接码"))).toBe(false);
+    expect(document.querySelector('select[aria-label="远程执行审批策略"]')).not.toBeNull();
+  } finally {
+    delete (browser as any).__OPL_ANDROID_HOST__;
+  }
+});

@@ -205,7 +205,11 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     }
   }
   const standaloneActive = state?.hostMode === "standalone";
-  const showBackgroundControls = Boolean(state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
+  const isAndroidHost = typeof window !== "undefined" && (
+    Boolean((window as Window & { __OPL_ANDROID_HOST__?: boolean }).__OPL_ANDROID_HOST__) ||
+    (typeof navigator !== "undefined" && /OPLAndroidHost\//i.test(navigator.userAgent))
+  );
+  const showBackgroundControls = Boolean(!isAndroidHost && state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
   const statusText = connectionReplaced
     ? (zh ? "当前设备连接已被替换" : "This device’s connection was replaced")
     : connection
@@ -215,7 +219,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     ? (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。当前由独立后台托管，退出 OPL App 后仍可保持在线。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Managed by the standalone background host so remote access stays online after OPL App closes.")
     : (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。设备需保持联网并运行 OPL App。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Keep this device online with OPL App running.");
   const fleetBridge = state?.fleetBridge;
-  const showFleetBridge = Boolean(fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
+  const showFleetBridge = Boolean(!isAndroidHost && fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
   const fleetBridgeStatus = !fleetBridge?.installed
     ? (zh ? "舰桥未安装" : "Fleet Bridge is missing")
     : !fleetBridge.fleetLinkEnabled
@@ -224,6 +228,13 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         ? (zh ? "舰桥已退出" : "Fleet Bridge is stopped")
         : (zh ? "舰桥运行中" : "Fleet Bridge is running");
   return <><SettingsGroup title="OPL Link">
+    {isAndroidHost ? (
+      <p className="settings-inline-note">
+        {zh
+          ? "当前由 Android 宿主顶部「跨设备远控」面板统一管理配对二维码、设备上线与连接开关；以下保留可远程访问的工具与审批策略。"
+          : "Pairing QR, online status, and remote access toggles are managed in the Android host control sheet above; remote AI harnesses and approval policy remain available below."}
+      </p>
+    ) : <>
     <SettingRow label={zh ? "在手机、平板或网页上继续（OPL Link）" : "Continue on phone, tablet, or Web (OPL Link)"} detail={showFleetBridge && !standaloneActive ? (zh ? "通过 OPL Fleet Bridge 开启此设备的跨设备远控。" : "Start remote access for this device with OPL Fleet Bridge.") : primaryDetail}>
       {remoteEnabled ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => {
         setPairing(null);
@@ -280,20 +291,30 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
       <div style={{ background: "white", padding: 16, borderRadius: 12 }}><QRCodeSVG value={pairing.pairingURL} size={184} title={zh ? "用 OPL Link 扫描连接码" : "Scan in OPL Link"} /></div>
       <p className="settings-inline-note">{zh ? `在 OPL Link 中扫描，一次有效，${expiresIn} 秒后过期。` : `Scan in OPL Link. Single use; expires in ${expiresIn} seconds.`}</p>
       {pairing.hostFingerprint ? <p className="settings-inline-note">{zh ? "核对此设备的指纹：" : "Verify this device’s fingerprint: "}<code>{pairing.hostFingerprint}</code></p> : null}
-      <button className="settings-inline-command" type="button" onClick={() => { void navigator.clipboard.writeText(pairing.pairingURL).catch(() => setError(zh ? "复制失败，请直接扫码。" : "Could not copy. Scan the code instead.")); }}>{zh ? "复制连接链接" : "Copy pairing link"}</button>
+      <div className="settings-row-actions">
+        <button className="settings-inline-command" type="button" onClick={() => { void navigator.clipboard.writeText(pairing.pairingURL).catch(() => setError(zh ? "复制失败，请直接扫码。" : "Could not copy. Scan the code instead.")); }}>{zh ? "复制连接链接" : "Copy pairing link"}</button>
+        <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { const value = await bridge.createPairing(); setClock(Date.now()); setPairing(value); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "刷新二维码" : "Refresh QR"}</button>
+        <button className="settings-action-button" type="button" onClick={() => setPairing(null)}>{zh ? "收起" : "Close"}</button>
+      </div>
     </div> : null}
-    <SettingRow label={zh ? "已连接设备" : "Connected devices"}>
+    </>}
+    <SettingRow label={zh ? "已授权远程设备" : "Authorized remote devices"}>
       <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(refresh)}><RefreshCw size={13} aria-hidden="true" />{zh ? "刷新" : "Refresh"}</button>
     </SettingRow>
     {state?.devices.map(device => <SettingRow key={device.id} label={device.name} detail={`${zh ? "上次连接：" : "Last connected: "}${new Date(device.lastSeenAt).toLocaleString(zh ? "zh-CN" : "en-US")}`}>
+      {typeof device.connected === "boolean" ? (
+        <span className="settings-status" data-tone={device.connected ? "ready" : "neutral"} role="status">
+          <span aria-hidden="true" />{device.connected ? (zh ? "在线" : "Online") : (zh ? "离线" : "Offline")}
+        </span>
+      ) : null}
       <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { await bridge!.revokeDevice({ id: device.id }); await refresh(); })}><X size={13} aria-hidden="true" />{zh ? "断开设备" : "Disconnect"}</button>
     </SettingRow>)}
     {state && !state.devices.length ? <p className="settings-inline-note">{zh ? "尚未连接远程客户端。" : "No companion clients connected."}</p> : null}
     {error ? <p className="settings-inline-note" role="alert">{error}</p> : null}
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
   </SettingsGroup>
-  {(standaloneActive || state?.hostMode === "embedded") && state?.harnesses?.length ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
-    {displayLinkHarnesses(state.harnesses, zh).map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
+  {(standaloneActive || state?.hostMode === "embedded") && (state?.harnesses?.length || bridge.setPreferences) ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
+    {state?.harnesses?.length ? displayLinkHarnesses(state.harnesses, zh).map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
       <Switch label={row.title} checked={row.enabled} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
         if (!bridge.setHarnesses) return;
         const toggleIds = new Set(row.harnessIDs);
@@ -306,7 +327,28 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
           await refresh();
         });
       }} />
-    </SettingRow>)}
+    </SettingRow>) : null}
+    {bridge.setPreferences ? <SettingRow
+      label={zh ? "远程执行审批策略" : "Remote approval policy"}
+      detail={zh ? "控制来自手机、平板或网页端 OPL Link 的命令和文件修改是否需要人工逐条审批。" : "Control whether commands and file changes from remote OPL Link clients run automatically or require manual approval."}
+    >
+      <select
+        className="setting-select"
+        aria-label={zh ? "远程执行审批策略" : "Remote approval policy"}
+        value={state?.approvalMode === "manual" ? "manual" : "auto"}
+        disabled={busy}
+        onChange={event => {
+          const nextMode = event.currentTarget.value === "manual" ? "manual" : "auto";
+          void run(async () => {
+            await bridge.setPreferences!({ approvalMode: nextMode });
+            await refresh();
+          });
+        }}
+      >
+        <option value="auto">{zh ? "自动执行（默认）" : "Auto-approve (Default)"}</option>
+        <option value="manual">{zh ? "OPL Link 确认" : "Require OPL Link confirmation"}</option>
+      </select>
+    </SettingRow> : null}
   </SettingsGroup> : null}
   </>;
 }

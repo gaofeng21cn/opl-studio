@@ -1,9 +1,9 @@
 # OPL Link connection
 
-OPL Link is the native iPhone and iPad companion for One Person Lab App. It
+OPL Link is the native mobile, tablet, and Web companion (`https://link.medopl.com`) for One Person Lab App. It
 continues the same conversations and pending requests on Studio’s existing
-DSH Host and persistent Codex App Server. It does not start another runtime or
-copy conversation history into a mobile backend.
+DSH Host and persistent Codex / Antigravity harnesses. It does not start another runtime or
+copy conversation history into a separate backend.
 
 The primary product behavior is remote operation of the existing desktop App:
 conversation reading and continuation, approvals, questions, and workspace
@@ -31,9 +31,10 @@ public service deployment are separate acceptance surfaces.
 ## Connect within OPL App
 
 1. Open **Settings → Libraries & Connections → Remote & web access → OPL Link**.
-2. Sign in from **OPL Account**. Phone access starts automatically unless you turned it off on this computer.
-3. In OPL Link on your iPhone or iPad, sign in to the same OPL Gateway account. The multi-computer version of Link connects to eligible online computers automatically. Open **All Computers** to see conversations grouped by computer and project, or filter to one computer.
-4. To pause remote access on this computer, choose **Turn off phone access**. Existing remote sessions close and the setting persists across restarts. Choose **Enable phone access** to resume.
+2. Sign in with your unified **OPL Cloud / OPL Gateway** account. Cross-device access starts automatically unless you turned it off on this device.
+3. In OPL Link on iPhone, Android, Tablet, or Web (`https://link.medopl.com`), sign in to the same OPL Cloud account (OIDC PKCE / Passkey or email sign-in). Link connects to eligible online Cloud Workspaces and local computers/tablets automatically.
+4. To pause remote access on this device, choose **Turn off remote access** (or manage it from the Android Host top control sheet when embedded inside One Person Lab Android). Existing remote sessions close and the setting persists across restarts.
+5. Configure **Remote approval policy** (`approvalMode`: `auto` default or `manual` OPL Link confirmation) from Fleet Bridge, Studio settings, or the Android Host control sheet.
 
 The default connection uses `https://link.medopl.com`. Keep the computer online
 and OPL App running.
