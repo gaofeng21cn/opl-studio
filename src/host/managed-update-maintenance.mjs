@@ -17,6 +17,7 @@ export function eligibleBackgroundComponents(plan) {
 
 export function createManagedUpdateMaintenance({
   opl, codex, stateFile, onStateChange = () => {}, checkAppUpdate = async () => {},
+  checkFleetBridgeUpdate = null,
   syncDshPlugins = null,
   now = Date.now, schedule = setTimeout, unschedule = clearTimeout
 }) {
@@ -95,6 +96,9 @@ export function createManagedUpdateMaintenance({
     try { await checkAppUpdate(); } catch {
       appUpdateFailed = true;
       emit({ appUpdateStatus: "failed" });
+    }
+    if (checkFleetBridgeUpdate) {
+      try { await checkFleetBridgeUpdate(); } catch { /* Independent Fleet Bridge OTA fails open. */ }
     }
     try {
       const plan = await opl.runManagedUpdate("plan");

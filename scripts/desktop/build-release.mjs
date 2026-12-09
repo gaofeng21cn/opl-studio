@@ -87,15 +87,42 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
 export function finalizeStableMetadata({ outputRoot, plan }) {
   if (plan.directoryOnly) return;
   if (plan.platform === 'linux') {
-    const name = `One-Person-Lab-${plan.display}-linux-${plan.arch}.deb`;
-    const file = path.join(outputRoot, name);
+    const appImageName = `One-Person-Lab-${plan.display}-linux-${plan.arch}.AppImage`;
+    const debName = `One-Person-Lab-${plan.display}-linux-${plan.arch}.deb`;
+    const metadata = plan.arch === 'x64' ? 'latest-linux.yml' : `latest-linux-${plan.arch}.yml`;
+    const metadataPath = path.join(outputRoot, metadata);
+    if (fs.existsSync(path.join(outputRoot, appImageName))) {
+      const appImageFile = path.join(outputRoot, appImageName);
+      const bytes = fs.readFileSync(appImageFile);
+      if (!bytes.length) throw new Error('Stable Linux updater requires a nonempty AppImage');
+      const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
+      const blockmapPath = `${appImageFile}.blockmap`;
+      const blockMapSize = fs.existsSync(blockmapPath) ? fs.statSync(blockmapPath).size : undefined;
+      let feed = fs.existsSync(metadataPath) ? parse(fs.readFileSync(metadataPath, 'utf8')) : null;
+      if (!feed || typeof feed !== 'object') {
+        feed = {
+          version: plan.machine,
+          files: [{ url: appImageName, sha512, size: bytes.length, ...(blockMapSize ? { blockMapSize } : {}) }],
+          path: appImageName,
+          sha512,
+        };
+      }
+      if (feed.version !== plan.machine) throw new Error('Stable Linux updater machine version mismatch');
+      if (blockMapSize && Array.isArray(feed.files)) {
+        const entry = feed.files.find((item) => item?.url === appImageName);
+        if (entry && !entry.blockMapSize) entry.blockMapSize = blockMapSize;
+      }
+      if (plan.shellFingerprint) feed.oplShellFingerprint = plan.shellFingerprint;
+      fs.writeFileSync(metadataPath, stringify(feed));
+      return;
+    }
+    const file = path.join(outputRoot, debName);
     const bytes = fs.readFileSync(file);
     if (!bytes.length) throw new Error('Stable Linux updater requires a nonempty DEB');
     const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
-    const metadata = plan.arch === 'x64' ? 'latest-linux.yml' : `latest-linux-${plan.arch}.yml`;
-    fs.writeFileSync(path.join(outputRoot, metadata), stringify({ version: plan.machine,
+    fs.writeFileSync(metadataPath, stringify({ version: plan.machine,
       ...(plan.shellFingerprint ? { oplShellFingerprint: plan.shellFingerprint } : {}),
-      files: [{ url: name, sha512, size: bytes.length }], path: name, sha512 }));
+      files: [{ url: debName, sha512, size: bytes.length }], path: debName, sha512 }));
     return;
   }
   const metadata = plan.platform === 'darwin' ? 'latest-mac.yml' : plan.arch === 'arm64' ? 'latest-arm64.yml' : 'latest.yml';

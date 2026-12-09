@@ -188,3 +188,93 @@ test("guest launch waits for asynchronous payload admission", async context => {
   assert.equal(fx.spawned(), true);
   await proxy.close();
 });
+
+test("guest stdio proxy prewarms Windows AGY CLI once on first readInitialize", async context => {
+  const actions = [];
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  let prepareCalls = 0;
+  const worker = startWindowsGuestHost({
+    input: child.stdin,
+    output: child.stdout,
+    platform: "linux",
+    arch: "x64",
+    fullRuntimeRoot: path.join(os.tmpdir(), "nonexistent-opl-full-runtime"),
+    prepareAgy: async () => {
+      prepareCalls++;
+      return { activationStatus: "deferred_background_or_l2", backgroundPrewarmNeeded: true };
+    },
+    createCore: async () => Object.assign(new EventEmitter(), {
+      capabilities: () => ({ appServerAvailable: true }),
+      codex: { capabilities: () => ({ available: true }) },
+      transport: { runWhenIdle: async op => ({ status: "completed", result: await op() }) },
+      opl: {
+        executeAction: async action => { actions.push(action); return { status: "executed" }; },
+        runManagedUpdate: async op => ({ op }),
+        runStartupMaintenance: async () => ({ system_action: { status: "completed" } })
+      },
+      async invoke(method) { return { method }; },
+      async close() {}
+    })
+  });
+  context.after(async () => { await (await worker).close(); child.stdin.end(); });
+  const responses = [];
+  let onFrame;
+  const waitFrame = id => new Promise((resolve, reject) => {
+    const existing = responses.find(f => f.id === id);
+    if (existing) return existing.error ? reject(new Error(existing.error.message)) : resolve(existing);
+    const prev = onFrame;
+    onFrame = frame => {
+      prev?.(frame);
+      if (frame.id === id) {
+        if (frame.error) reject(new Error(frame.error.message));
+        else resolve(frame);
+      }
+    };
+  });
+  let buf = "";
+  child.stdout.on("data", chunk => {
+    buf += String(chunk);
+    for (;;) {
+      const idx = buf.indexOf("\n");
+      if (idx === -1) break;
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line) continue;
+      const frame = JSON.parse(line);
+      responses.push(frame);
+      onFrame?.(frame);
+    }
+  });
+  child.stdin.write(JSON.stringify({
+    type: "request",
+    id: 1,
+    method: "initialize",
+    payload: {
+      version: "1.0.5",
+      instanceId: "win-agy-test",
+      canonicalThreadHost: "WIN-HOST",
+      guestDataRoot: "/mnt/c/UserData",
+      channelBindingFile: "/mnt/c/UserData/bindings.json",
+      identity: {
+        schema: "opl_studio_linux_runtime_inspection.v1", protocol_version: 1, logical_distribution: "OPL-Linux",
+        physical_distribution: "OPL-Linux", guest_user: "opl", architecture: "x86_64", wsl2: true,
+        codex_home: "/home/opl/.codex", workspace_root: "/home/opl/code", native_windows_executor_fallback_allowed: false,
+        guest_install_id: "owned", distribution_generation: 1, active_operation_count: 0,
+        codex_path: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex",
+        codex_realpath: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex",
+        codex_command_path: "/usr/local/bin/codex",
+        framework_path: "/home/opl/.opl/one-person-lab/bin/opl",
+        framework_ref: "a".repeat(40),
+        ...Object.fromEntries(["carrier_activation_digest", "bootstrap_digest", "codex_digest", "codex_command_digest", "framework_digest"].map(k => [k, `sha256:${"b".repeat(64)}`]))
+      }
+    }
+  }) + "\n");
+  await waitFrame(1);
+  child.stdin.write(JSON.stringify({ type: "request", id: 2, method: "invoke", payload: { method: "readInitialize", payload: {} } }) + "\n");
+  child.stdin.write(JSON.stringify({ type: "request", id: 3, method: "invoke", payload: { method: "readInitialize", payload: {} } }) + "\n");
+  await waitFrame(2);
+  await waitFrame(3);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(prepareCalls, 1);
+  assert.deepEqual(actions, [{ actionId: "agy_install", dryRun: false, payload: { confirmed: true } }]);
+});

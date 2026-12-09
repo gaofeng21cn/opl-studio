@@ -223,11 +223,59 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     fs.copyFileSync(path.join(temporary, 'resources/opl-framework-bootstrap/opl-install.sh'), path.join(staging, 'runtime/opl-install.sh'));
     fs.mkdirSync(path.join(staging, 'resources'), { recursive: true });
     fs.cpSync(path.join(temporary, 'resources/opl-official-profile'), path.join(staging, 'resources/opl-official-profile'), { recursive: true });
+
+    let wslBaseMeta;
+    const baseArchiveSrc = process.env.OPL_WINDOWS_WSL_BASE_ARCHIVE?.trim();
+    const baseManifestSrc = process.env.OPL_WINDOWS_WSL_BASE_MANIFEST?.trim();
+    const embedBase = process.env.OPL_WINDOWS_WSL_BASE_EMBED === '1';
+    if (baseManifestSrc && fs.existsSync(baseManifestSrc)) {
+      const baseManifest = JSON.parse(fs.readFileSync(baseManifestSrc, 'utf8'));
+      const baseUrls = (process.env.OPL_WINDOWS_WSL_BASE_URLS ?? '')
+        .split(',')
+        .map(v => v.trim())
+        .filter(Boolean);
+      if (embedBase && baseArchiveSrc && fs.existsSync(baseArchiveSrc)) {
+        const dstBase = path.join(staging, 'runtime/opl-wsl-base-x64.tar.zst');
+        fs.copyFileSync(baseArchiveSrc, dstBase);
+        wslBaseMeta = {
+          schema: 'opl_windows_wsl_base.v1',
+          path: 'runtime/opl-wsl-base-x64.tar.zst',
+          sha256: baseManifest.sha256,
+          size_bytes: baseManifest.size_bytes,
+        };
+      } else if ((baseUrls.length > 0 || Array.isArray(baseManifest.urls)) && /^[0-9a-f]{64}$/i.test(baseManifest.sha256 ?? '') && Number.isSafeInteger(baseManifest.size_bytes) && baseManifest.size_bytes > 0) {
+        wslBaseMeta = {
+          schema: 'opl_windows_wsl_base.v1',
+          urls: baseUrls.length > 0 ? baseUrls : baseManifest.urls,
+          sha256: baseManifest.sha256.toLowerCase(),
+          size_bytes: baseManifest.size_bytes,
+        };
+      }
+    }
+
+    let fullSeedMeta;
+    const fullSeedArchive = process.env.OPL_WINDOWS_FULL_SEED_ARCHIVE?.trim();
+    const fullSeedManifest = process.env.OPL_WINDOWS_FULL_SEED_MANIFEST?.trim();
+    if (fullSeedArchive && fullSeedManifest && fs.existsSync(fullSeedArchive) && fs.existsSync(fullSeedManifest)) {
+      fs.mkdirSync(path.join(staging, 'full-runtime/manifest'), { recursive: true });
+      fs.copyFileSync(fullSeedArchive, path.join(staging, 'full-runtime/opl-offline-seed.tar.zst'));
+      fs.copyFileSync(fullSeedManifest, path.join(staging, 'full-runtime/manifest/full-package-manifest.json'));
+      const parsedFull = JSON.parse(fs.readFileSync(fullSeedManifest, 'utf8'));
+      fullSeedMeta = {
+        schema: 'opl_full_offline_seed.v1',
+        version: parsedFull.version ?? null,
+        archive: 'full-runtime/opl-offline-seed.tar.zst',
+        manifest: 'full-runtime/manifest/full-package-manifest.json',
+      };
+    }
+
     return {
       node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: pins.node.version },
       codex: { path: codexPath, archive: 'runtime/codex.tar.gz', version: pins.codex.version },
       framework_ref: frameworkRef,
-      framework_installer: 'runtime/opl-install.sh'
+      framework_installer: 'runtime/opl-install.sh',
+      ...(wslBaseMeta ? { wsl_base: wslBaseMeta } : {}),
+      ...(fullSeedMeta ? { full_seed: fullSeedMeta } : {}),
     };
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }
@@ -420,6 +468,10 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
         'runtime/node.tar.gz',
         'runtime/codex.tar.gz',
         'runtime/opl-install.sh',
+        ...(fs.existsSync(path.join(materialized, 'runtime/opl-wsl-base-x64.tar.zst')) ? ['runtime/opl-wsl-base-x64.tar.zst'] : []),
+        ...(fs.existsSync(path.join(materialized, 'full-runtime/opl-offline-seed.tar.zst'))
+          ? ['full-runtime/opl-offline-seed.tar.zst', 'full-runtime/manifest/full-package-manifest.json']
+          : []),
         'desktop/windows-bootstrap.sh',
         'desktop/windows-guest-stage.mjs',
         'desktop/windows-guest-inspect.mjs',

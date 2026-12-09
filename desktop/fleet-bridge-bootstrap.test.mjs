@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { constants, zstdCompressSync } from "node:zlib";
 import {
+  checkAndUpgradeWindowsFleetBridge,
   ensureBundledFleetBridge,
   openWindowsFleetBridge,
   readWindowsFleetBridgeStatus,
@@ -97,7 +98,7 @@ test("missing resources, development and non-macOS are quiet and invalid payload
   assert.ok(unsigned.calls.every(([command]) => command !== "/bin/bash"));
 });
 
-async function windowsFixture(t, { build = 1001400, current, slotAlive = false, corrupted = false, incomplete = false } = {}) {
+async function windowsFixture(t, { build = 1001400, current, slotAlive = false, corrupted = false, incomplete = false, extractedVersion = "1.0.14" } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "studio-win-bridge-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const resourcesPath = path.join(root, "resources");
@@ -148,7 +149,7 @@ async function windowsFixture(t, { build = 1001400, current, slotAlive = false, 
       if (!incomplete) {
         await writeFile(path.join(dest, "scripts", "supervise-modules.mjs"), "// supervisor");
       }
-      await writeFile(path.join(dest, "product-version.json"), JSON.stringify({ version: "1.0.14" }));
+      await writeFile(path.join(dest, "product-version.json"), JSON.stringify({ version: extractedVersion }));
     }
     return { stdout: "" };
   };
@@ -233,4 +234,58 @@ test("win32 Fleet Bridge stores receipt under LOCALAPPDATA\\OPL\\state when OPL_
   assert.equal(JSON.parse(await readFile(expectedReceipt, "utf8")).build, "1001400");
   const macFallbackReceipt = path.join(options.homeDir, "Library", "Application Support", "OPL", "state", "fleet-bridge-bootstrap-receipt.json");
   await assert.rejects(() => readFile(macFallbackReceipt, "utf8"), { code: "ENOENT" });
+});
+
+test("win32 Fleet Bridge independent OTA respects opt-out, verifies digest, and upgrades installed bridge", async t => {
+  const notInstalled = await windowsFixture(t);
+  let fetches = 0;
+  assert.deepEqual(await checkAndUpgradeWindowsFleetBridge({
+    ...notInstalled.options,
+    fetchImpl: async () => { fetches++; return { ok: false, status: 404 }; }
+  }), { status: "skipped", reason: "not_installed" });
+  assert.equal(fetches, 0);
+
+  const live = await windowsFixture(t, { current: 1001400, slotAlive: true, extractedVersion: "1.0.16" });
+  const upgradedBytes = Buffer.from("upgraded-windows-zip-bytes");
+  const upgradedSha = createHash("sha256").update(upgradedBytes).digest("hex");
+  const remoteManifest = {
+    schema: "opl_fleet_bridge_embedded_bundle.v1",
+    platform: "win32",
+    arch: "x64",
+    version: "1.0.16",
+    build: "1001600",
+    archive_name: "OPL-Fleet-Bridge-Windows-Embedded.zip",
+    size_bytes: upgradedBytes.length,
+    sha256: upgradedSha
+  };
+  const ota = await checkAndUpgradeWindowsFleetBridge({
+    ...live.options,
+    fetchImpl: async url => {
+      if (url.endsWith(".manifest.json")) {
+        return { ok: true, json: async () => remoteManifest };
+      }
+      if (url.endsWith(".zip")) {
+        return { ok: true, arrayBuffer: async () => upgradedBytes };
+      }
+      return { ok: false, status: 404 };
+    }
+  });
+  assert.deepEqual(ota, { status: "upgraded", build: "1001600" });
+  assert.equal(live.launches.length, 1);
+  assert.deepEqual(live.launches[0].args, ["--background"]);
+  assert.deepEqual(await checkAndUpgradeWindowsFleetBridge({
+    ...live.options,
+    fetchImpl: async () => ({ ok: true, json: async () => remoteManifest })
+  }), { status: "current" });
+
+  // Corrupted remote zip must fail closed and leave installed build 1001600 untouched.
+  const badShaManifest = { ...remoteManifest, build: "1001700", version: "1.0.17" };
+  const bad = await checkAndUpgradeWindowsFleetBridge({
+    ...live.options,
+    fetchImpl: async url => {
+      if (url.endsWith(".manifest.json")) return { ok: true, json: async () => badShaManifest };
+      return { ok: true, arrayBuffer: async () => Buffer.from("tampered") };
+    }
+  });
+  assert.deepEqual(bad, { status: "failed", reason: "download_or_digest_mismatch" });
 });

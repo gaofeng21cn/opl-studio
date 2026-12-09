@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { spawn } from "node:child_process";
+import { pipeline } from "node:stream/promises";
 import { verifyGuestPayloadFiles } from "./windows-guest-proxy.mjs";
 import { validateWindowsRuntimeIdentity } from "./windows-runtime.mjs";
 
@@ -23,7 +25,7 @@ const bootstrapFailure = result => {
 };
 
 export function createWindowsProvisioner({ userDataPath, resourcesPath, env = process.env, spawnImpl = spawn,
-  onProgress = () => {}, resumeExecutable, platform = process.platform, verifyPayload = verifyGuestPayloadFiles } = {}) {
+  fetchImpl = fetch, onProgress = () => {}, resumeExecutable, platform = process.platform, verifyPayload = verifyGuestPayloadFiles } = {}) {
   if (platform !== "win32") throw fail("wsl_wrong_host");
   const system = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
   const wsl = path.win32.join(system, "System32/wsl.exe");
@@ -60,8 +62,8 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
       const manifest = JSON.parse(fs.readFileSync(path.join(payload, "manifest.json"), "utf8"));
       if (!manifest.bootstrap || !/^[0-9a-f]{40}$/.test(manifest.bootstrap.framework_ref)) throw fail("wsl_bootstrap_payload_unavailable");
       await verifyPayload(payload, manifest, { paths: manifest.files.filter(entry =>
-        entry.path.startsWith("runtime/") || entry.path.startsWith("resources/") || entry.path.startsWith("desktop/")
-        || entry.path === "packages/host-kit/official-profile.mjs"
+        entry.path.startsWith("runtime/") || entry.path.startsWith("resources/") || entry.path.startsWith("full-runtime/")
+        || entry.path.startsWith("desktop/") || entry.path === "packages/host-kit/official-profile.mjs"
         || entry.path === "guest-host.tar.gz" || entry.path === "package-lock.json").map(entry => entry.path) });
       let status = await run(wsl, ["--status"], { timeoutMs: 30000 });
       if (status.exitCode !== 0 || status.timedOut) {
@@ -73,8 +75,64 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
       }
       if (!await registry()) {
         fs.mkdirSync(path.dirname(installRoot), { recursive: true });
-        successful(await run(wsl, ["--install", "Ubuntu-24.04", "--name", "OPL-Linux", "--location", installRoot,
-          "--no-launch", "--version", "2", "--web-download"], { stage: "installing_owned_distribution" }), "wsl_distribution_install_failed");
+        fs.mkdirSync(installRoot, { recursive: true });
+        let importedBase = false;
+        const wslBase = manifest.bootstrap?.wsl_base;
+        const importVerifiedBase = async (archivePath) => {
+          const tempTar = archivePath.endsWith(".zst") ? path.join(userDataPath, "installer", `wsl-base-${process.pid}.tar`) : archivePath;
+          try {
+            if (archivePath.endsWith(".zst")) {
+              fs.mkdirSync(path.dirname(tempTar), { recursive: true });
+              await pipeline(fs.createReadStream(archivePath), zlib.createZstdDecompress(), fs.createWriteStream(tempTar));
+            }
+            successful(await run(wsl, ["--import", "OPL-Linux", installRoot, tempTar, "--version", "2"], { stage: "installing_owned_distribution" }), "wsl_distribution_install_failed");
+          } finally {
+            if (tempTar !== archivePath) fs.rmSync(tempTar, { force: true });
+          }
+        };
+        if (typeof wslBase?.path === "string" && wslBase.path.trim()) {
+          const bundledBase = path.resolve(payload, wslBase.path.trim());
+          if (!bundledBase.startsWith(`${path.resolve(payload)}${path.sep}`)) throw fail("wsl_bootstrap_payload_unavailable");
+          await importVerifiedBase(bundledBase);
+          importedBase = true;
+        } else if (Array.isArray(wslBase?.urls) && wslBase.urls.length > 0 && /^[0-9a-f]{64}$/i.test(wslBase.sha256 ?? "") && Number.isSafeInteger(wslBase.size_bytes) && wslBase.size_bytes > 0) {
+          onProgress({ stage: "installing_owned_distribution", source: "network" });
+          const cacheDir = path.join(userDataPath, "installer", "cache");
+          const cachedBase = path.join(cacheDir, `opl-wsl-base-${wslBase.sha256.slice(0, 12)}.tar.zst`);
+          const matchesDigest = (filePath) => {
+            try {
+              const stat = fs.statSync(filePath);
+              return stat.isFile() && stat.size === wslBase.size_bytes
+                && crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex") === wslBase.sha256.toLowerCase();
+            } catch { return false; }
+          };
+          if (!matchesDigest(cachedBase)) {
+            fs.mkdirSync(cacheDir, { recursive: true });
+            const tempDownload = `${cachedBase}.${process.pid}.tmp`;
+            for (const url of wslBase.urls) {
+              try {
+                const res = await fetchImpl(url, { signal: AbortSignal.timeout(180_000) });
+                if (!res.ok) continue;
+                const bytes = Buffer.from(await res.arrayBuffer());
+                if (bytes.length !== wslBase.size_bytes) continue;
+                if (crypto.createHash("sha256").update(bytes).digest("hex") !== wslBase.sha256.toLowerCase()) continue;
+                fs.writeFileSync(tempDownload, bytes);
+                fs.renameSync(tempDownload, cachedBase);
+                break;
+              } catch {
+                fs.rmSync(tempDownload, { force: true });
+              }
+            }
+          }
+          if (matchesDigest(cachedBase)) {
+            await importVerifiedBase(cachedBase);
+            importedBase = true;
+          }
+        }
+        if (!importedBase) {
+          successful(await run(wsl, ["--install", "Ubuntu-24.04", "--name", "OPL-Linux", "--location", installRoot,
+            "--no-launch", "--version", "2", "--web-download"], { stage: "installing_owned_distribution" }), "wsl_distribution_install_failed");
+        }
         if (!await registry()) throw fail("wsl_distribution_registration_missing");
       }
       const translated = successful(await run(wsl, guest(["/usr/bin/wslpath", "-a", "-u", payload], "root")), "wsl_bootstrap_path_projection_failed").stdout.trim();

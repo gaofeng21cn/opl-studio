@@ -26,7 +26,7 @@ function requiredDistributionArtifacts({ platform, version, arch, stable = false
   const base = `${stable ? "One-Person-Lab" : "one-person-lab-preview"}-${version}-${platformName}-${arch}`;
   if (platform === "win32") return stable ? [`${base}.exe`] : [`${base}.exe`, `${base}.zip`];
   if (platform === "linux") {
-    if (stable) return [`${base}.deb`];
+    if (stable) return [`${base}.AppImage`, `${base}.deb`];
     const debArch = arch === "x64" ? "amd64" : arch;
     return [`one-person-lab-preview-${version}-${platformName}-${debArch}.deb`];
   }

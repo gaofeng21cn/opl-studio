@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { walkAsync } from '@electron/osx-sign';
 import asar from '@electron/asar';
-import { verifyPackagedWindowsAsar } from '../../scripts/desktop/write-app-update-config.mjs';
+import {
+  embedLinuxFullRuntimeResources,
+  verifyPackagedWindowsAsar,
+} from '../../scripts/desktop/write-app-update-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -114,4 +117,42 @@ test('verifyPackagedWindowsAsar verifies thin Windows app.asar dependency closur
   fs.rmSync(path.join(src, 'node_modules', 'semver'), { recursive: true, force: true });
   await asar.createPackage(src, path.join(brokenResourcesDir, 'app.asar'));
   await assert.rejects(() => verifyPackagedWindowsAsar({ resourcesDir: brokenResourcesDir }), /Cannot find module 'semver\/package\.json'/);
+});
+
+test('embedLinuxFullRuntimeResources embeds Full offline seed only when OPL_EMBED_FULL_RUNTIME=1 on linux', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-linux-full-embed-'));
+  try {
+    const projectDir = path.join(temp, 'studio');
+    const resourcesDir = path.join(temp, 'out-resources');
+    fs.mkdirSync(resourcesDir, { recursive: true });
+    assert.deepEqual(
+      embedLinuxFullRuntimeResources({ projectDir, resourcesDir, platform: 'linux', env: {} }),
+      { embedded: false },
+    );
+    assert.deepEqual(
+      embedLinuxFullRuntimeResources({ projectDir, resourcesDir, platform: 'darwin', env: { OPL_EMBED_FULL_RUNTIME: '1' } }),
+      { embedded: false },
+    );
+    assert.throws(
+      () => embedLinuxFullRuntimeResources({ projectDir, resourcesDir, platform: 'linux', env: { OPL_EMBED_FULL_RUNTIME: '1' } }),
+      /requires full-package-manifest\.json/,
+    );
+    const seedSrc = path.join(projectDir, 'resources', 'opl-studio-full-runtime');
+    fs.mkdirSync(seedSrc, { recursive: true });
+    fs.writeFileSync(path.join(seedSrc, 'full-package-manifest.json'), '{"schema":"opl_full_seed"}\n');
+    fs.writeFileSync(path.join(seedSrc, 'opl-offline-seed.tar.zst'), 'seed-bytes');
+    const result = embedLinuxFullRuntimeResources({
+      projectDir,
+      resourcesDir,
+      platform: 'linux',
+      env: { OPL_EMBED_FULL_RUNTIME: '1' },
+    });
+    assert.equal(result.embedded, true);
+    assert.equal(
+      fs.readFileSync(path.join(resourcesDir, 'opl-studio-full-runtime', 'opl-offline-seed.tar.zst'), 'utf8'),
+      'seed-bytes',
+    );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });

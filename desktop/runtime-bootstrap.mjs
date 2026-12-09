@@ -10,6 +10,7 @@ import { codexOfflineSeedEnvironment } from "./codex-offline-seed.mjs";
 import { officialProfileStateDirectory, safeDesktopErrorMessage } from "../packages/host-kit/official-profile.mjs";
 
 export {
+  checkAndUpgradeWindowsFleetBridge,
   ensureBundledFleetBridge,
   openWindowsFleetBridge,
   readWindowsFleetBridgeStatus,
@@ -89,17 +90,33 @@ function resolvePythonBin(runtimeHome) {
   }
 }
 
-function runtimeRoot(homeDir, identity = "preview") {
+function macosRuntimeRoot(homeDir, identity = "preview") {
   if (identity === "stable") return path.join(homeDir, "Library", "Application Support", "OPL", "runtime");
   return path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime");
 }
 
-function runtimeHome(homeDir, identity) {
-  return path.join(runtimeRoot(homeDir, identity), ACTIVE_RUNTIME_DIR);
+function linuxRuntimeRoot(homeDir, identity = "preview", env = process.env) {
+  const xdgData = env?.XDG_DATA_HOME?.trim() || path.join(homeDir, ".local", "share");
+  return path.join(xdgData, identity === "stable" ? "opl" : "opl-studio", "runtime");
 }
 
-function pointerPath(homeDir, identity) {
-  return path.join(runtimeRoot(homeDir, identity), ACTIVE_RUNTIME_POINTER);
+function runtimeRoot(homeDir, identity = "preview", { platform = process.platform, env = process.env, template = null } = {}) {
+  if (typeof template === "string" && template.startsWith("~/.local/share/")) {
+    return linuxRuntimeRoot(homeDir, identity, env);
+  }
+  if (typeof template === "string" && template.startsWith("~/Library/Application Support/")) {
+    return macosRuntimeRoot(homeDir, identity);
+  }
+  if (platform === "linux") return linuxRuntimeRoot(homeDir, identity, env);
+  return macosRuntimeRoot(homeDir, identity);
+}
+
+function runtimeHome(homeDir, identity, options = {}) {
+  return path.join(runtimeRoot(homeDir, identity, options), ACTIVE_RUNTIME_DIR);
+}
+
+function pointerPath(homeDir, identity, options = {}) {
+  return path.join(runtimeRoot(homeDir, identity, options), ACTIVE_RUNTIME_POINTER);
 }
 
 function assertRuntimePackageRoot(packageRoot) {
@@ -119,16 +136,23 @@ function isUsableRuntime(candidate) {
   }
 }
 
-async function resolvePayload(resourcesPath, identity) {
+async function resolvePayload(resourcesPath, identity, platform = process.platform) {
   const resourceRoot = path.join(resourcesPath, FULL_RUNTIME_RESOURCE_DIR);
   const manifestPath = path.join(resourceRoot, "manifest", FULL_RUNTIME_MANIFEST);
   const manifest = readJsonRecord(manifestPath);
   if (!manifest) return null;
+  const allowedTemplates = new Set([
+    identity === "stable" ? "~/Library/Application Support/OPL/runtime/current" : "~/Library/Application Support/opl-studio/runtime/current",
+    ...(platform === "linux"
+      ? [identity === "stable" ? "~/.local/share/opl/runtime/current" : "~/.local/share/opl-studio/runtime/current"]
+      : [])
+  ]);
+  const installRootTemplate = manifest.carrier?.runtime_install_root_template;
   if (
     manifest.carrier?.schema !== "opl_app_full_payload_carrier_profile.v1"
     || manifest.carrier?.carrier_id !== "opl-studio"
     || manifest.carrier?.runtime_resource_dir !== FULL_RUNTIME_RESOURCE_DIR
-    || manifest.carrier?.runtime_install_root_template !== (identity === "stable" ? "~/Library/Application Support/OPL/runtime/current" : "~/Library/Application Support/opl-studio/runtime/current")
+    || !allowedTemplates.has(installRootTemplate)
     || manifest.carrier?.codex_carrier !== "opl_codex_native"
     || manifest.carrier?.full_runtime_codex_payload_allowed !== false
   ) {
@@ -182,7 +206,8 @@ async function resolvePayload(resourcesPath, identity) {
       archivePath,
       manifestPath,
       manifestSha256,
-      markerName
+      markerName,
+      installRootTemplate
     };
   }
 
@@ -191,7 +216,7 @@ async function resolvePayload(resourcesPath, identity) {
     throw new Error("Studio Full runtime payload is incomplete");
   }
   assertRuntimePackageRoot(path.join(payloadRoot, "opl"));
-  return { kind: "directory", version, payloadRoot, manifestPath, manifestSha256, markerName };
+  return { kind: "directory", version, payloadRoot, manifestPath, manifestSha256, markerName, installRootTemplate };
 }
 
 function resolveStandardBootstrap(resourcesPath) {
@@ -339,8 +364,8 @@ async function installPayload({ payload, target, platform }) {
   }
 }
 
-function writePointer(homeDir, runtime, version, manifestSha256, source, identity) {
-  const target = pointerPath(homeDir, identity);
+function writePointer(homeDir, runtime, version, manifestSha256, source, identity, options = {}) {
+  const target = pointerPath(homeDir, identity, options);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, `${JSON.stringify({
     runtime_version: version,
@@ -420,18 +445,21 @@ function installedFrameworkIdentity(homeDir) {
  * user installation on the first Stable launch.
  */
 export function captureStableOfficialProfileIntent({ homeDir = os.homedir(), env = process.env, platform = process.platform } = {}) {
-  if (platform !== "darwin") return { status: "skipped", reason: "non_macos" };
-  const stateDir = officialProfileStateDirectory({ homeDir, env });
+  if (platform !== "darwin" && platform !== "linux") return { status: "skipped", reason: "unsupported_platform" };
+  const stateDir = officialProfileStateDirectory({ homeDir, env, platform });
   const completePath = path.join(stateDir, OFFICIAL_PROFILE_COMPLETE);
   const attemptPath = path.join(stateDir, OFFICIAL_PROFILE_ATTEMPT);
   const intentPath = path.join(stateDir, OFFICIAL_PROFILE_INTENT);
   if ([completePath, attemptPath, intentPath].some((file) => fs.existsSync(file))) {
     return { status: "skipped", reason: "existing_official_profile_marker", stateDir };
   }
+  const xdgData = env?.XDG_DATA_HOME?.trim() || path.join(homeDir, ".local", "share");
   const existingRuntime = [
     path.join(homeDir, ".opl", "one-person-lab"),
     path.join(homeDir, "Library", "Application Support", "OPL", "runtime", "current"),
-    path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime", "current")
+    path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime", "current"),
+    path.join(xdgData, "opl", "runtime", "current"),
+    path.join(xdgData, "opl-studio", "runtime", "current")
   ].some((file) => fs.existsSync(file));
   if (existingRuntime || fs.existsSync(stateDir)) {
     return { status: "skipped", reason: "existing_owner_runtime_or_preferences", stateDir };
@@ -604,15 +632,18 @@ function resolveManagedNodeExecutable({ runtimeHome, homeDir, platform = process
   }
 }
 
-export function activateInstalledStudioRuntime({ homeDir = os.homedir(), env = process.env, identity = "preview" } = {}) {
-  const target = runtimeHome(homeDir, identity);
-  if (!isUsableRuntime(target)) return null;
+export function activateInstalledStudioRuntime({ homeDir = os.homedir(), env = process.env, identity = "preview", platform = process.platform } = {}) {
+  const candidates = platform === "linux"
+    ? [runtimeHome(homeDir, identity, { platform: "linux", env }), runtimeHome(homeDir, identity, { platform: "darwin", env })]
+    : [runtimeHome(homeDir, identity, { platform, env })];
+  const target = candidates.find((candidate) => isUsableRuntime(candidate));
+  if (!target) return null;
   assertRuntimePackageRoot(path.join(target, "opl"));
   const marker = readJsonRecord(path.join(target, identity === "stable" ? ".opl-full-runtime-installed.json" : INSTALL_MARKER));
   return {
     version: marker?.version ?? installedRuntimeVersion(target),
     runtimeHome: target,
-    nodeExecutable: resolveManagedNodeExecutable({ runtimeHome: target, homeDir, platform: process.platform }),
+    nodeExecutable: resolveManagedNodeExecutable({ runtimeHome: target, homeDir, platform }),
     manifestSha256: typeof marker?.manifest_sha256 === "string" ? marker.manifest_sha256 : null,
     source: "installed_runtime",
     env: buildRuntimeEnvironment(target, env)
@@ -629,19 +660,20 @@ export async function ensureStudioDesktopRuntime({
   onProgress = () => {}
 } = {}) {
   if (env.OPL_APP_OPL_BIN || env.OPL_COMMAND || env.OPL_FRAMEWORK_PACKAGE_ROOT) return null;
-  if (!isPackaged) return activateInstalledStudioRuntime({ homeDir, env, identity });
-  const payload = await resolvePayload(resourcesPath, identity);
+  if (!isPackaged) return activateInstalledStudioRuntime({ homeDir, env, identity, platform });
+  const payload = await resolvePayload(resourcesPath, identity, platform);
   if (payload) {
     // A different verified Full generation must be adopted at this cold-start
     // boundary. An older CLI supporting activation says nothing about whether
     // its wrappers, Node or runtime files contain the current App's fixes.
-    const target = runtimeHome(homeDir, identity);
+    const runtimeOptions = { platform, env, template: payload.installRootTemplate };
+    const target = runtimeHome(homeDir, identity, runtimeOptions);
     if (isUsableRuntime(target) && markerMatches(target, payload.manifestSha256, payload.markerName)) {
-      return activateInstalledStudioRuntime({ homeDir, env, identity });
+      return activateInstalledStudioRuntime({ homeDir, env, identity, platform });
     }
     onProgress({ stage: 'installing_offline_runtime', source: 'bundled' });
     await installPayload({ payload, target, platform });
-    writePointer(homeDir, target, payload.version, payload.manifestSha256, "packaged_payload", identity);
+    writePointer(homeDir, target, payload.version, payload.manifestSha256, "packaged_payload", identity, runtimeOptions);
     return {
       version: payload.version,
       runtimeHome: target,
@@ -652,10 +684,10 @@ export async function ensureStudioDesktopRuntime({
     };
   }
 
-  const installed = activateInstalledStudioRuntime({ homeDir, env, identity });
+  const installed = activateInstalledStudioRuntime({ homeDir, env, identity, platform });
   if (installed && await supportsRuntimeActivation(installed.env)) return installed;
   if (identity === "stable") {
-    const previewInstalled = activateInstalledStudioRuntime({ homeDir, env, identity:"preview" });
+    const previewInstalled = activateInstalledStudioRuntime({ homeDir, env, identity: "preview", platform });
     if (previewInstalled && await supportsRuntimeActivation(previewInstalled.env)) return previewInstalled;
   }
   const standard = resolveStandardBootstrap(resourcesPath);

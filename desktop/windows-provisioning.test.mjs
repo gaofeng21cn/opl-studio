@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -138,4 +139,103 @@ test("bootstrap installs libatomic1 before payload_validation when packaged Node
     bootstrapSource,
     /chown opl:opl \/home\/opl\/\.local \/home\/opl\/\.local\/state \/home\/opl\/\.local\/state\/opl/
   );
+});
+
+test("Windows provisioning prefers pre-baked wsl --import base over Ubuntu web-download and falls back safely", async context => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-wsl-base-test-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const userDataPath = path.join(root, "data");
+  const resourcesPath = path.join(root, "resources");
+  fs.mkdirSync(path.join(resourcesPath, "opl-wsl-host/runtime"), { recursive: true });
+  const rawTar = Buffer.from("fake-rootfs-tar-payload-bytes");
+  const expectedSha = crypto.createHash("sha256").update(rawTar).digest("hex");
+  const wslBaseArchive = path.join(resourcesPath, "opl-wsl-host/runtime/opl-wsl-base-x64.tar");
+  fs.writeFileSync(wslBaseArchive, rawTar);
+  fs.writeFileSync(path.join(resourcesPath, "opl-wsl-host/manifest.json"), JSON.stringify({
+    files: [{ path: "runtime/opl-wsl-base-x64.tar", sha256: expectedSha }],
+    bootstrap: {
+      framework_ref: "a".repeat(40),
+      wsl_base: { schema: "opl_windows_wsl_base.v1", path: "runtime/opl-wsl-base-x64.tar", sha256: expectedSha, size_bytes: rawTar.length }
+    }
+  }));
+
+  let registered = false;
+  const calls = [];
+  const identity = { schema: "opl_studio_linux_runtime_inspection.v1", protocol_version: 1,
+    logical_distribution: "OPL-Linux", physical_distribution: "OPL-Linux", distribution_generation: 1, guest_install_id: "base-import",
+    architecture: "x86_64", guest_user: "opl", wsl2: true, codex_home: "/home/opl/.codex", workspace_root: "/home/opl/code",
+    native_windows_executor_fallback_allowed: false, active_operation_count: 0,
+    codex_path: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex",
+    codex_realpath: "/opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex", codex_command_path: "/usr/local/bin/codex",
+    framework_path: "/home/opl/.opl/one-person-lab/bin/opl", framework_ref: "a".repeat(40),
+    ...Object.fromEntries(["carrier_activation_digest", "bootstrap_digest", "codex_digest", "codex_command_digest", "framework_digest"].map(key => [key, `sha256:${"b".repeat(64)}`])) };
+
+  const spawnImpl = (_cmd, args) => {
+    calls.push(args);
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {} });
+    queueMicrotask(() => {
+      let code = 0, out = "";
+      const last = args.at(-1);
+      if (last.includes("CurrentVersion\\Lxss")) {
+        if (!registered) code = 3;
+        else out = JSON.stringify({ name: "OPL-Linux", basePath: path.win32.join(userDataPath, "wsl/OPL-Linux"), version: 2 });
+      } else if (args.includes("--import")) {
+        registered = true;
+      } else if (args.includes("/usr/bin/wslpath")) {
+        out = "/mnt/c/opl-wsl-host";
+      } else if (args.includes("/opt/opl/studio-bootstrap/inspect.mjs")) {
+        out = JSON.stringify(identity);
+      }
+      child.stdout.end(out);
+      child.emit("close", code);
+    });
+    return child;
+  };
+  const prov = createWindowsProvisioner({ userDataPath, resourcesPath, platform: "win32", spawnImpl, verifyPayload: () => {} });
+  const res = await prov.ensureReady();
+  assert.equal(res.guest_install_id, "base-import");
+  assert.equal(calls.some(a => a[0] === "--import" && a[1] === "OPL-Linux" && a.includes("--version")), true);
+  assert.equal(calls.some(a => a.includes("--install")), false);
+
+  // Also check CDN mirror fallback to default Ubuntu-24.04 when mirror fails.
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), "opl-wsl-base-fallback-"));
+  context.after(() => fs.rmSync(root2, { recursive: true, force: true }));
+  const data2 = path.join(root2, "data"), res2 = path.join(root2, "resources");
+  fs.mkdirSync(path.join(res2, "opl-wsl-host"), { recursive: true });
+  fs.writeFileSync(path.join(res2, "opl-wsl-host/manifest.json"), JSON.stringify({
+    files: [],
+    bootstrap: {
+      framework_ref: "a".repeat(40),
+      wsl_base: { schema: "opl_windows_wsl_base.v1", urls: ["https://mirror.invalid/base.tar.zst"], sha256: "f".repeat(64), size_bytes: 128 }
+    }
+  }));
+  let reg2 = false;
+  const calls2 = [];
+  const spawn2 = (_cmd, args) => {
+    calls2.push(args);
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {} });
+    queueMicrotask(() => {
+      let code = 0, out = "";
+      const last = args.at(-1);
+      if (last.includes("CurrentVersion\\Lxss")) {
+        if (!reg2) code = 3;
+        else out = JSON.stringify({ name: "OPL-Linux", basePath: path.win32.join(data2, "wsl/OPL-Linux"), version: 2 });
+      } else if (args.includes("--install")) {
+        reg2 = true;
+      } else if (args.includes("/usr/bin/wslpath")) {
+        out = "/mnt/c/opl-wsl-host";
+      } else if (args.includes("/opt/opl/studio-bootstrap/inspect.mjs")) {
+        out = JSON.stringify(identity);
+      }
+      child.stdout.end(out);
+      child.emit("close", code);
+    });
+    return child;
+  };
+  const prov2 = createWindowsProvisioner({
+    userDataPath: data2, resourcesPath: res2, platform: "win32", spawnImpl: spawn2,
+    fetchImpl: async () => ({ ok: false, status: 503 }), verifyPayload: () => {}
+  });
+  await prov2.ensureReady();
+  assert.equal(calls2.some(a => a.includes("--install") && a.includes("Ubuntu-24.04")), true);
 });

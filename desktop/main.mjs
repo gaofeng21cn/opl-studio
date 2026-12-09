@@ -15,7 +15,7 @@ import { resolveDesktopRuntimeEnvironment } from "./process-environment.mjs";
 import { prepareDesktopCodexRuntime } from "./codex-offline-seed.mjs";
 import { prepareDesktopAgyRuntime } from "./agy-offline-seed.mjs";
 import {
-  activateInstalledStudioRuntime, ensureBundledFleetBridge, ensureStudioDesktopRuntime, ensureDesktopHostNode,
+  activateInstalledStudioRuntime, checkAndUpgradeWindowsFleetBridge, ensureBundledFleetBridge, ensureStudioDesktopRuntime, ensureDesktopHostNode,
   desktopBootstrapFailure, openWindowsFleetBridge, readWindowsFleetBridgeStatus, setWindowsFleetBridgeLinkEnabled
 } from "./runtime-bootstrap.mjs";
 import { captureOfficialProfileAdmission, officialProfileStateDirectory, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
@@ -666,6 +666,9 @@ async function createDesktopHost(appLogDirectory) {
       codex: core.codex,
       stateFile: path.join(app.getPath("userData"), "managed-update-maintenance.json"),
       checkAppUpdate: () => updater.perform("check"),
+      checkFleetBridgeUpdate: process.platform === "win32"
+        ? () => checkAndUpgradeWindowsFleetBridge(fleetBridgeBootstrap)
+        : null,
       syncDshPlugins: () => core.invoke("syncAllDshPluginUpdates"),
       onStateChange: (state) => core.emit("event", {
         method: "host/managed-update", params: { ...state, activationStatus }

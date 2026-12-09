@@ -344,6 +344,154 @@ async function ensureWindowsBundledFleetBridge({
   }
 }
 
+const DEFAULT_FLEET_BRIDGE_MIRROR_ORIGIN = "https://dl.medopl.com";
+const DEFAULT_WINDOWS_BRIDGE_MANIFEST_URLS = (mirrorOrigin = DEFAULT_FLEET_BRIDGE_MIRROR_ORIGIN) => {
+  const cleanMirror = typeof mirrorOrigin === "string" ? mirrorOrigin.trim().replace(/\/+$/, "") : "";
+  return [
+    ...(cleanMirror && /^https:\/\//i.test(cleanMirror)
+      ? [`${cleanMirror}/fleet-bridge/latest/OPL-Fleet-Bridge-Windows-Embedded.manifest.json`]
+      : []),
+    "https://github.com/gaofeng21cn/opl-fleet-bridge/releases/latest/download/OPL-Fleet-Bridge-Windows-Embedded.manifest.json"
+  ];
+};
+
+function resolveFleetBridgeAssetUrls(manifestUrl, archiveName) {
+  const safeName = encodeURIComponent(archiveName);
+  const resolved = [new URL(safeName, manifestUrl).href];
+  const ghFallback = `https://github.com/gaofeng21cn/opl-fleet-bridge/releases/latest/download/${safeName}`;
+  if (!resolved.includes(ghFallback)) resolved.push(ghFallback);
+  return resolved;
+}
+
+export async function checkAndUpgradeWindowsFleetBridge({
+  homeDir = os.homedir(),
+  env = process.env,
+  mirrorOrigin = env?.OPL_MIRROR_BASE_URL || DEFAULT_FLEET_BRIDGE_MIRROR_ORIGIN,
+  fetchImpl = fetch,
+  runCommand = exec,
+  spawnDetached = spawnDetachedCommand,
+  checkPid = isProcessAlive
+} = {}) {
+  const paths = resolveWindowsFleetBridgePaths({ homeDir, env });
+  const target = paths.installDir;
+  const targetExe = paths.executable;
+  const installedInfo = await fileInfo(targetExe);
+  if (!installedInfo?.isFile()) {
+    return { status: "skipped", reason: "not_installed" };
+  }
+
+  const cleanEnv = normalizedWindowsEnv(env);
+  const powershellExe = resolveWindowsPowershell(cleanEnv);
+  const stateDir = officialProfileStateDirectory({ homeDir, env: cleanEnv, platform: "win32" });
+  const receipt = path.join(stateDir, "fleet-bridge-bootstrap-receipt.json");
+  const psRun = (command, args) => runCommand(command, args, { env: cleanEnv, timeout: 90_000, windowsHide: true });
+
+  let stage;
+  let downloadDir;
+  let pendingReceipt;
+  try {
+    let manifest;
+    let winningManifestUrl;
+    for (const url of DEFAULT_WINDOWS_BRIDGE_MANIFEST_URLS(mirrorOrigin)) {
+      try {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(20_000) });
+        if (!res.ok) continue;
+        const candidate = await res.json();
+        if (candidate?.schema === "opl_fleet_bridge_embedded_bundle.v1" && candidate?.platform === "win32") {
+          manifest = candidate;
+          winningManifestUrl = url;
+          break;
+        }
+      } catch {
+        // Fail open cleanly across mirrors/fallbacks.
+      }
+    }
+    if (!manifest || !winningManifestUrl) {
+      return { status: "skipped", reason: "manifest_unavailable" };
+    }
+
+    const incoming = buildNumber(manifest.build);
+    if (await readWindowsInstalledBuild(target) >= incoming) {
+      return { status: "current" };
+    }
+    const declaredArchive = typeof manifest.archive_name === "string" && manifest.archive_name.trim()
+      ? manifest.archive_name.trim()
+      : windowsArchiveName;
+    if (declaredArchive.includes("/") || declaredArchive.includes("\\")) {
+      throw new Error("Invalid remote Fleet Bridge archive name");
+    }
+    const size = manifest.archive?.size_bytes ?? manifest.archive_size_bytes ?? manifest.size_bytes;
+    const rawSha = manifest.archive?.sha256 ?? manifest.archive_sha256 ?? manifest.sha256;
+    if (!Number.isSafeInteger(size) || size <= 0 || !/^(?:sha256:)?[a-f0-9]{64}$/i.test(rawSha ?? "")) {
+      throw new Error("Invalid remote Fleet Bridge archive metadata");
+    }
+    const expectedSha = rawSha.replace(/^sha256:/i, "").toLowerCase();
+
+    downloadDir = await mkdtemp(path.join(os.tmpdir(), "opl-fleet-bridge-ota-"));
+    const archivePath = path.join(downloadDir, declaredArchive);
+    let downloaded = false;
+    for (const assetUrl of resolveFleetBridgeAssetUrls(winningManifestUrl, declaredArchive)) {
+      try {
+        const res = await fetchImpl(assetUrl, { signal: AbortSignal.timeout(120_000) });
+        if (!res.ok) continue;
+        const bytes = Buffer.from(await res.arrayBuffer());
+        if (bytes.length !== size) continue;
+        const actualSha = createHash("sha256").update(bytes).digest("hex");
+        if (actualSha !== expectedSha) continue;
+        await writeFile(archivePath, bytes);
+        downloaded = true;
+        break;
+      } catch {
+        await rm(archivePath, { force: true }).catch(() => {});
+      }
+    }
+    if (!downloaded) {
+      return { status: "failed", reason: "download_or_digest_mismatch" };
+    }
+
+    const wasRunning = await isWindowsBridgeSlotAlive(paths.bridgeSlotFile, checkPid);
+    await mkdir(path.dirname(target), { recursive: true });
+    stage = await mkdtemp(path.join(path.dirname(target), ".opl-fleet-bridge-ota-stage-"));
+    await extractWindowsZip(archivePath, stage, psRun, powershellExe);
+    if (!(await fileInfo(path.join(stage, windowsExeName)))?.isFile()
+      || !(await fileInfo(path.join(stage, "scripts", "supervise-modules.mjs")))?.isFile()) {
+      throw new Error("Downloaded Windows Fleet Bridge payload is incomplete");
+    }
+    await writeFile(path.join(stage, ".opl-embedded-manifest.json"), JSON.stringify({
+      build: String(incoming),
+      version: manifest.version ?? null,
+      sha256: expectedSha
+    }) + "\n");
+
+    if (!(await fileInfo(targetExe))?.isFile()) return { status: "opted_out" };
+    if (await readWindowsInstalledBuild(target) >= incoming) return { status: "current" };
+
+    await replaceWindowsBridgeDir({
+      staged: stage,
+      target,
+      stopProcesses: () => stopWindowsBridgeProcesses(psRun, powershellExe)
+    });
+    const installedBuild = await readWindowsInstalledBuild(target);
+    if (installedBuild < incoming) throw new Error("Fleet Bridge OTA installation did not reach remote build");
+    await mkdir(stateDir, { recursive: true });
+    pendingReceipt = `${receipt}.${randomUUID()}`;
+    await writeFile(pendingReceipt, JSON.stringify({ build: String(installedBuild), installedAt: new Date().toISOString() }) + "\n", {
+      flag: "wx"
+    });
+    await rename(pendingReceipt, receipt);
+    if (wasRunning) {
+      await spawnDetached(targetExe, ["--background"], { env: bridgeProcessEnv({ env, installDir: target }) });
+    }
+    return { status: "upgraded", build: String(installedBuild) };
+  } catch (error) {
+    return { status: "failed", reason: error.code === undefined ? error.message : String(error.code) };
+  } finally {
+    if (pendingReceipt) await rm(pendingReceipt, { force: true }).catch(() => {});
+    if (stage) await rm(stage, { recursive: true, force: true }).catch(() => {});
+    if (downloadDir) await rm(downloadDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 export async function ensureBundledFleetBridge({
   isPackaged, resourcesPath, homeDir = os.homedir(), env = process.env, platform = process.platform,
   applicationsDir = "/Applications", runCommand = exec, spawnDetached = spawnDetachedCommand,
