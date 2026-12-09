@@ -91,11 +91,24 @@ export async function startHeadlessHost({
   if (official) {
     const options = { admission: official.admission, resourcesPath, env,
       logEvent: (event) => process.stderr.write(`[OPL:official-profile] ${JSON.stringify(event)}\n`) };
-    host.core.applyOfficialProfileWhenReady = (initialize) => official.startOfficialProfileFirstInstall({
-      ...options, readInitialize: async () => initialize, readinessTimeoutMs: 0
-    });
+    const prewarmAfterInstall = (receipt) => {
+      const flowReady = receipt?.status === "completed"
+        || receipt?.package_results?.some(item => item.package_id === "opl-flow" && ["installed", "reconciled", "already_present"].includes(item.status));
+      if (!flowReady) return;
+      return prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch(error => {
+        process.stderr.write(`[OPL:agy-prewarm] ${error.code ?? error.message}\n`);
+      });
+    };
+    host.core.applyOfficialProfileWhenReady = async (initialize) => {
+      const receipt = await official.startOfficialProfileFirstInstall({
+        ...options, readInitialize: async () => initialize, readinessTimeoutMs: 0
+      });
+      await prewarmAfterInstall(receipt);
+      return receipt;
+    };
     void official.startOfficialProfileFirstInstall({ ...options,
-      readInitialize: () => host.core.invoke('readState', { profile: 'fast' }) });
+      readInitialize: () => host.core.invoke('readState', { profile: 'fast' }) })
+      .then(prewarmAfterInstall, () => {});
   }
   return {
     host,

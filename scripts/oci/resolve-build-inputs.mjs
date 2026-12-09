@@ -153,10 +153,12 @@ export function buildLocalDockerImage(image, inputs) {
   const frozenAgyArchive = path.join(frozenDirectory, "agy-cli.tar.gz");
   const frozenNpmCache = path.join(frozenDirectory, "npm-lock-cache.tar.gz");
   const frozenBunArchive = path.join(frozenDirectory, "bun-linux-aarch64.tgz");
+  const frozenFullSeed = path.join(frozenDirectory, "android-full-seed");
   let stagedArchive = false;
   let stagedAgyArchive = false;
   let stagedNpmCache = false;
   let stagedBunArchive = false;
+  let stagedFullSeed = false;
   try {
     if (inputs.platform === "linux/arm64" && inputs.codexPlatformArchive && inputs.codexPlatform) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
@@ -168,6 +170,12 @@ export function buildLocalDockerImage(image, inputs) {
       fs.mkdirSync(frozenDirectory, { recursive: true });
       fs.copyFileSync(inputs.agyPlatformArchive, frozenAgyArchive, fs.constants.COPYFILE_EXCL);
       stagedAgyArchive = true;
+    }
+    if (inputs.fullSeedDir && fs.existsSync(inputs.fullSeedDir)) {
+      fs.mkdirSync(frozenDirectory, { recursive: true });
+      fs.rmSync(frozenFullSeed, { recursive: true, force: true });
+      fs.cpSync(inputs.fullSeedDir, frozenFullSeed, { recursive: true });
+      stagedFullSeed = true;
     }
     const npmCacheSource = process.env.OPL_NPM_LOCK_CACHE_ARCHIVE;
     let npmCacheArgs = [];
@@ -217,6 +225,7 @@ export function buildLocalDockerImage(image, inputs) {
     if (stagedAgyArchive) fs.rmSync(frozenAgyArchive, { force: true });
     if (stagedNpmCache) fs.rmSync(frozenNpmCache, { force: true });
     if (stagedBunArchive) fs.rmSync(frozenBunArchive, { force: true });
+    if (stagedFullSeed) fs.rmSync(frozenFullSeed, { recursive: true, force: true });
     try { fs.rmdirSync(frozenDirectory); } catch { /* Preserve any unrelated file in the ignored staging directory. */ }
   }
 }

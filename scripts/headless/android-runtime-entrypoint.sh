@@ -27,7 +27,11 @@ export OPL_IMAGE_MANIFEST_PATH=/opt/opl/image-manifest.json
 export OPL_IMAGE_SEED_DIR=/opt/opl/seed
 export OPL_OFFICIAL_PROFILE_RESOURCES=/opt/opl/resources
 export OPL_PROJECTS_DIR=/projects OPL_WORKSPACE_ROOT=/projects OPL_STUDIO_CODEX_CWD=/projects
-export OPL_CODEX_BIN=/opt/codex/bin/codex OPL_AGY_BIN=/opt/agy/bin/agy
+export OPL_CODEX_BIN=/opt/codex/bin/codex OPL_AGY_BIN="${OPL_AGY_BIN:-/opt/agy/bin/agy}"
+export OPL_MIRROR_BASE_URL="${OPL_MIRROR_BASE_URL:-https://dl.medopl.com}"
+if [ -f /opt/opl/full-seed/opl/catalog-seed/catalog-index.json ]; then
+  export OPL_FULL_RUNTIME_HOME="${OPL_FULL_RUNTIME_HOME:-/opt/opl/full-seed}"
+fi
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 export OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl OPL_FRAMEWORK_PACKAGE_ROOT=/opt/opl-framework/runtime
 export OPL_NATIVE_WORKBENCH_READ_ONLY=0 NARB_DISABLE_NATIVE_CACHE=1
