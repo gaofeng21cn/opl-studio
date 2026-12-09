@@ -283,6 +283,9 @@ export class StudioCodexHarnessAdapter extends AdapterEvents {
 
   async readModels() {
     try {
+      if (this.hostCore?.router?.listCodexModels) {
+        return await this.hostCore.router.listCodexModels();
+      }
       if (this.hostCore?.codex?.transport?.listModels) {
         return await this.hostCore.codex.transport.listModels();
       }

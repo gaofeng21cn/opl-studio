@@ -308,6 +308,48 @@ export class OplExecutionRouter {
     });
   }
 
+  async listCodexModels() {
+    const codexAccess = resolveCodexModelAccess({ env: this.env, stateDir: this.stateDir });
+    const codexValue = await this.codex.transport.listModels();
+    const rawCodexRows = Array.isArray(codexValue?.data) ? codexValue.data : [];
+    let codexRows = rawCodexRows;
+    if (!this.isolatedCodexFixture) {
+      const agyReady = Boolean(this.agy?.transport?.isConfigured?.());
+      if (!codexAccess.ready && (agyReady || codexAccess.source === "opl_gateway_unconfigured" || codexAccess.source === "opl_gateway_no_codex_group")) {
+        codexRows = [];
+      } else if (rawCodexRows.length > 0 && codexAccess.discoveryBaseUrl && codexAccess.apiKey) {
+        codexRows = await filterCodexCatalogWithUpstream({
+          rows: rawCodexRows,
+          access: codexAccess,
+          fetchImpl: this.fetchImpl,
+          cache: this.codexUpstreamCache
+        });
+      }
+    }
+    const base = codexValue && typeof codexValue === "object" ? codexValue : {};
+    const configuredDefault = typeof base.defaultModel === "string" ? base.defaultModel.trim() : "";
+    const defaultStillPresent = Boolean(
+      configuredDefault && codexRows.some((row) => row?.id === configuredDefault || row?.model === configuredDefault)
+    );
+    let nextRows = codexRows;
+    let resolvedDefault = defaultStillPresent ? configuredDefault : "";
+    if (!defaultStillPresent && codexRows.length > 0) {
+      const existingDefault = codexRows.find((row) => row?.isDefault === true);
+      if (existingDefault) {
+        resolvedDefault = String(existingDefault.model ?? existingDefault.id ?? "").trim();
+      } else {
+        nextRows = codexRows.map((row, index) => (index === 0 ? { ...row, isDefault: true } : row));
+        resolvedDefault = String(nextRows[0]?.model ?? nextRows[0]?.id ?? "").trim();
+      }
+    }
+    const out = { ...base, data: nextRows, nextCursor: base.nextCursor ?? null };
+    if (configuredDefault) {
+      if (resolvedDefault) out.defaultModel = resolvedDefault;
+      else delete out.defaultModel;
+    }
+    return out;
+  }
+
   async listModels() {
     const codexAccess = resolveCodexModelAccess({ env: this.env, stateDir: this.stateDir });
     const [codexResult, agyResult] = await Promise.allSettled([
