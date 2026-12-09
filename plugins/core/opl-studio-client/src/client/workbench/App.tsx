@@ -791,6 +791,7 @@ export function App({
     let disposed = false;
     let frame1: number | undefined;
     let frame2: number | undefined;
+    let imeFrame: number | undefined;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let resizeObserver: ResizeObserver | undefined;
     const scroller = findConversationScrollContainer(conversationRef.current);
@@ -814,6 +815,31 @@ export function App({
         frame2 = globalThis.requestAnimationFrame(syncScroll);
       });
     };
+    const viewport = typeof window !== "undefined" ? window.visualViewport : null;
+    let lastViewportHeight = viewport?.height ?? 0;
+    const handleViewportResize = () => {
+      if (disposed || !viewport || !targetBottom) return;
+      const nextHeight = viewport.height;
+      const shrunk = lastViewportHeight > 0 && nextHeight < lastViewportHeight - 40;
+      lastViewportHeight = nextHeight;
+      if (!shrunk) return;
+      const activeTag = document.activeElement?.tagName;
+      const composerFocused = activeTag === "TEXTAREA" || activeTag === "INPUT";
+      const nearBottom = scroller
+        ? (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 180)
+        : false;
+      if (!composerFocused && !nearBottom) return;
+      userScrolled = false;
+      if (typeof globalThis.requestAnimationFrame === "function") {
+        if (imeFrame !== undefined) globalThis.cancelAnimationFrame?.(imeFrame);
+        imeFrame = globalThis.requestAnimationFrame(() => {
+          applyConversationScrollPosition(conversationRef.current, { toBottom: true });
+        });
+      } else {
+        applyConversationScrollPosition(conversationRef.current, { toBottom: true });
+      }
+    };
+    viewport?.addEventListener("resize", handleViewportResize);
     schedule();
     if (targetBottom && typeof globalThis.ResizeObserver === "function" && conversationRef.current) {
       resizeObserver = new globalThis.ResizeObserver(syncScroll);
@@ -822,8 +848,10 @@ export function App({
     }
     return () => {
       disposed = true;
+      viewport?.removeEventListener("resize", handleViewportResize);
       if (frame1 !== undefined) globalThis.cancelAnimationFrame?.(frame1);
       if (frame2 !== undefined) globalThis.cancelAnimationFrame?.(frame2);
+      if (imeFrame !== undefined) globalThis.cancelAnimationFrame?.(imeFrame);
       if (settleTimer !== undefined) clearTimeout(settleTimer);
       resizeObserver?.disconnect();
       if (scroller) {

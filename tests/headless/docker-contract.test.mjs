@@ -26,7 +26,9 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   const frameworkPins = [...dockerfile.matchAll(/^ARG OPL_FRAMEWORK_REF=([a-f0-9]{40})$/gm)].map(match => match[1]);
   assert.ok(frameworkPins.length > 0, "Dockerfile must declare a Framework revision");
   assert.equal(new Set(frameworkPins).size, 1, "Framework builder and runtime metadata must use the same default");
-  assert.match(dockerfile, /ARG OPL_APP_REF=310b3921439c35844379bba50e4fe6bd14ae6000/);
+  const appPins = [...dockerfile.matchAll(/^ARG OPL_APP_REF=([a-f0-9]{40})$/gm)].map(match => match[1]);
+  assert.ok(appPins.length > 0, "Dockerfile must declare an App revision");
+  assert.equal(new Set(appPins).size, 1, "App profile builder and runtime metadata must use the same default");
   const frameworkBuilder = dockerfile.slice(dockerfile.indexOf("AS framework-builder"), dockerfile.indexOf("AS codex-builder"));
   assert.match(frameworkBuilder, /npm run framework:archive -- \/tmp\/opl-framework-artifact/);
   assert.match(frameworkBuilder, /WORKDIR \/opt\/opl-framework\/runtime\s+RUN tar -xzf [^\n]+--strip-components=1/);
@@ -49,7 +51,7 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.match(productionDependencies, /COPY plugins \.\/plugins/);
   assert.match(productionDependencies, /npm ci --offline --cache=\/tmp\/opl-npm-cache --logs-max=0 --omit=dev --ignore-scripts/);
   assert.equal(compose.match(/OPL_FRAMEWORK_REF:-([a-f0-9]{40})/)?.[1], frameworkPins[0]);
-  assert.match(compose, /OPL_APP_REF:-310b3921439c35844379bba50e4fe6bd14ae6000/);
+  assert.equal(compose.match(/OPL_APP_REF:-([a-f0-9]{40})/)?.[1], appPins[0]);
   const runtime = dockerfile.slice(dockerfile.indexOf("FROM ${NODE_IMAGE} AS runtime"));
   assert.match(runtime, /org\.opencontainers\.image\.revision="\$\{OPL_SOURCE_REVISION\}"/);
   assert.match(runtime, /COPY --from=production-dependencies --chown=node:node \/app\/package\.json \.\/package\.json/);

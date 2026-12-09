@@ -7,7 +7,7 @@ import path from "node:path";
 import readline from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { closeWithin, prewarmInstalledFlowAgy, resolveHeadlessConfig, startHeadlessHost } from "../../scripts/headless/server.mjs";
+import { closeWithin, createHeadlessSelfRestartUpdater, HEADLESS_CANDIDATE_ACTION_ALLOWLIST, prewarmInstalledFlowAgy, resolveHeadlessConfig, startHeadlessHost } from "../../scripts/headless/server.mjs";
 import { createWebUiHost } from "../../src/host/http-host.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -272,4 +272,78 @@ test("startHeadlessHost prewarms AGY immediately after official profile complete
   assert.equal(prewarmCalls, 1);
   const repeat = await started.host.core.applyOfficialProfileWhenReady({ readback: { exitCode: 0 } });
   assert.equal(repeat.status, "skipped");
+});
+
+test("createHeadlessSelfRestartUpdater schedules graceful restart on restart and leaves other ops unsupported", async () => {
+  let triggered = 0;
+  const updater = createHeadlessSelfRestartUpdater({
+    onRequestRestart: () => { triggered += 1; },
+    delayMs: 10
+  });
+  const checkOutcome = await updater.perform("check");
+  assert.equal(checkOutcome.supported, false);
+  assert.equal(checkOutcome.state, "unsupported");
+  const restartOutcome = await updater.perform("restart");
+  assert.equal(restartOutcome.supported, true);
+  assert.equal(restartOutcome.state, "restart_scheduled");
+  assert.equal(restartOutcome.restartRequired, true);
+  assert.equal(restartOutcome.accepted, true);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(triggered, 1);
+});
+
+test("startHeadlessHost wires candidateActionAllowlist, nativeUpdater, and updateMaintenance consistently", async (t) => {
+  const directory = await webRoot();
+  const data = await mkdtemp(path.join(os.tmpdir(), "opl-headless-maintenance-"));
+  t.after(async () => {
+    await rm(directory, { recursive: true, force: true });
+    await rm(data, { recursive: true, force: true });
+  });
+  let receivedOptions;
+  let restartCalls = 0;
+  const emitted = [];
+  const fakeHost = {
+    host: "127.0.0.1",
+    port: 0,
+    async close() {
+      await this.core.updateMaintenance?.close();
+    },
+    core: {
+      opl: {
+        runManagedUpdate: async () => ({ managed_update: { components: [], execution: { status: "completed" } } })
+      },
+      codex: {
+        transport: {
+          runWhenIdle: async (fn) => ({ status: "completed", result: await fn() })
+        }
+      },
+      invoke: async () => ({}),
+      emit: (eventName, payload) => { emitted.push({ eventName, payload }); }
+    }
+  };
+  const started = await startHeadlessHost({
+    config: { address: "127.0.0.1", port: 0, shutdownTimeoutMs: 500, webRoot: directory },
+    createHost: async (options) => {
+      receivedOptions = options;
+      return fakeHost;
+    },
+    env: {
+      ...process.env,
+      OPL_DATA_DIR: data,
+      OPL_STUDIO_MANAGED_UPDATES: "1",
+      OPL_HEADLESS_ALLOW_SELF_RESTART: "1"
+    },
+    onRequestRestart: () => { restartCalls += 1; }
+  });
+  t.after(() => started.host.close());
+  assert.deepEqual(receivedOptions.candidateActionAllowlist, HEADLESS_CANDIDATE_ACTION_ALLOWLIST);
+  assert.ok(receivedOptions.nativeUpdater, "headless host should expose self-restart nativeUpdater");
+  assert.ok(started.host.core.updateMaintenance, "headless host should mount updateMaintenance");
+  const snap = started.host.core.updateMaintenance.snapshot();
+  assert.equal(snap.schema, "opl_studio_update_maintenance.v1");
+  const res = await receivedOptions.nativeUpdater.perform("restart");
+  assert.equal(res.accepted, true);
+  assert.equal(res.state, "restart_scheduled");
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(restartCalls, 1);
 });
