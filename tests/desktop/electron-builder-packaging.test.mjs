@@ -152,6 +152,32 @@ test('embedLinuxFullRuntimeResources embeds Full offline seed only when OPL_EMBE
       fs.readFileSync(path.join(resourcesDir, 'opl-studio-full-runtime', 'opl-offline-seed.tar.zst'), 'utf8'),
       'seed-bytes',
     );
+    assert.equal(
+      fs.readFileSync(
+        path.join(resourcesDir, 'opl-studio-full-runtime', 'manifest', 'full-package-manifest.json'),
+        'utf8',
+      ),
+      '{"schema":"opl_full_seed"}\n',
+    );
+
+    // Also supports canonical nested manifest/full-package-manifest.json input directly.
+    fs.rmSync(path.join(seedSrc, 'full-package-manifest.json'));
+    fs.mkdirSync(path.join(seedSrc, 'manifest'), { recursive: true });
+    fs.writeFileSync(path.join(seedSrc, 'manifest', 'full-package-manifest.json'), '{"schema":"opl_full_seed_nested"}\n');
+    const nestedResult = embedLinuxFullRuntimeResources({
+      projectDir,
+      resourcesDir,
+      platform: 'linux',
+      env: { OPL_EMBED_FULL_RUNTIME: '1' },
+    });
+    assert.equal(nestedResult.embedded, true);
+    assert.equal(
+      fs.readFileSync(
+        path.join(resourcesDir, 'opl-studio-full-runtime', 'manifest', 'full-package-manifest.json'),
+        'utf8',
+      ),
+      '{"schema":"opl_full_seed_nested"}\n',
+    );
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

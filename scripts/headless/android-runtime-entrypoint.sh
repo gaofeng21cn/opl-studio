@@ -6,9 +6,13 @@ set -eu
 : "${OPL_HEADLESS_HOST:=127.0.0.1}"
 : "${OPL_HEADLESS_PORT:=0}"
 
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/data/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-/data/.local/share}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-/data/.local/state}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/data/.cache}"
+export DSH_HOME="${DSH_HOME:-/data/.dsh}"
 export OPL_RUNTIME_ROOT="${OPL_RUNTIME_ROOT:-${XDG_STATE_HOME}/opl/runtime}"
-mkdir -p /data/codex /data/inputs /data/.opl-studio "${OPL_RUNTIME_ROOT}" /projects
+mkdir -p /data/codex /data/inputs /data/.opl-studio "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}" "${DSH_HOME}" "${OPL_RUNTIME_ROOT}" /projects
 for secret_file in "$OPL_WEBUI_PASSWORD_FILE" "$OPL_WEBUI_SESSION_SECRET_FILE"; do
   if [ ! -s "$secret_file" ]; then
     printf '%s\n' "OPL Link Studio requires Android-generated WebUI secrets under /data/.opl-studio." >&2

@@ -349,7 +349,7 @@ const DEFAULT_WINDOWS_BRIDGE_MANIFEST_URLS = (mirrorOrigin = DEFAULT_FLEET_BRIDG
   const cleanMirror = typeof mirrorOrigin === "string" ? mirrorOrigin.trim().replace(/\/+$/, "") : "";
   return [
     ...(cleanMirror && /^https:\/\//i.test(cleanMirror)
-      ? [`${cleanMirror}/fleet-bridge/latest/OPL-Fleet-Bridge-Windows-Embedded.manifest.json`]
+      ? [`${cleanMirror}/fleet-bridge-releases/latest/OPL-Fleet-Bridge-Windows-Embedded.manifest.json`]
       : []),
     "https://github.com/gaofeng21cn/opl-fleet-bridge/releases/latest/download/OPL-Fleet-Bridge-Windows-Embedded.manifest.json"
   ];

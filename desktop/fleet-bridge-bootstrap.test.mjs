@@ -258,9 +258,11 @@ test("win32 Fleet Bridge independent OTA respects opt-out, verifies digest, and 
     size_bytes: upgradedBytes.length,
     sha256: upgradedSha
   };
+  const seenUrls = [];
   const ota = await checkAndUpgradeWindowsFleetBridge({
     ...live.options,
     fetchImpl: async url => {
+      seenUrls.push(url);
       if (url.endsWith(".manifest.json")) {
         return { ok: true, json: async () => remoteManifest };
       }
@@ -271,6 +273,8 @@ test("win32 Fleet Bridge independent OTA respects opt-out, verifies digest, and 
     }
   });
   assert.deepEqual(ota, { status: "upgraded", build: "1001600" });
+  assert.ok(seenUrls[0].includes("/fleet-bridge-releases/latest/OPL-Fleet-Bridge-Windows-Embedded.manifest.json"));
+  assert.ok(seenUrls[1].includes("/fleet-bridge-releases/latest/OPL-Fleet-Bridge-Windows-Embedded.zip"));
   assert.equal(live.launches.length, 1);
   assert.deepEqual(live.launches[0].args, ["--background"]);
   assert.deepEqual(await checkAndUpgradeWindowsFleetBridge({

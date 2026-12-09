@@ -125,6 +125,29 @@ export function isPreV1CalendarEpochVersion(version) {
   return PRE_V1_CALENDAR_MACHINE_RE.test(version.trim());
 }
 
+function compareSemverPrerelease(leftPre, rightPre) {
+  const leftParts = leftPre.split(".");
+  const rightParts = rightPre.split(".");
+  const count = Math.max(leftParts.length, rightParts.length);
+  for (let i = 0; i < count; i += 1) {
+    if (i >= leftParts.length) return -1;
+    if (i >= rightParts.length) return 1;
+    const leftId = leftParts[i];
+    const rightId = rightParts[i];
+    if (leftId === rightId) continue;
+    const leftNum = /^\d+$/.test(leftId);
+    const rightNum = /^\d+$/.test(rightId);
+    if (leftNum && rightNum) {
+      const diff = Number(leftId) - Number(rightId);
+      if (diff !== 0) return diff;
+      continue;
+    }
+    if (leftNum !== rightNum) return leftNum ? -1 : 1;
+    return leftId < rightId ? -1 : 1;
+  }
+  return 0;
+}
+
 export function compareOplUpdaterVersions(candidateVersion, installedVersion) {
   const leftRaw = typeof candidateVersion === "string" ? candidateVersion.trim() : "";
   const rightRaw = typeof installedVersion === "string" ? installedVersion.trim() : "";
@@ -148,7 +171,7 @@ export function compareOplUpdaterVersions(candidateVersion, installedVersion) {
   if (!leftPre && !rightPre) return 0;
   if (!leftPre) return 1;
   if (!rightPre) return -1;
-  return leftPre.localeCompare(rightPre);
+  return compareSemverPrerelease(leftPre, rightPre);
 }
 
 export function decodeDisplayVersionFromMachineVersion(machineVersion) {
