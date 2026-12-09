@@ -10,7 +10,9 @@ type StorageLike = {
 };
 
 export type RuntimeOverviewCacheEntry = {
-  model: Pick<WorkbenchModel, "runtimeOverview" | "serviceRecovery" | "workItemRuntime" | "stateGeneratedAt">;
+  model: Pick<WorkbenchModel, "runtimeOverview" | "serviceRecovery" | "workItemRuntime" | "stateGeneratedAt"> & {
+    packageLifecycle?: WorkbenchModel["packageLifecycle"];
+  };
   cachedAt: string;
 };
 
@@ -27,7 +29,13 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function isCacheModel(value: unknown): value is RuntimeOverviewCacheEntry["model"] {
   const model = record(value);
-  return Boolean(model && (model.runtimeOverview || model.workItemRuntime || model.serviceRecovery));
+  return Boolean(
+    model
+    && (model.runtimeOverview
+      || model.workItemRuntime
+      || model.serviceRecovery
+      || (Array.isArray(model.packageLifecycle) && model.packageLifecycle.length > 0))
+  );
 }
 
 export function readRuntimeOverviewCache(storage = browserStorage()): RuntimeOverviewCacheEntry | undefined {
@@ -52,6 +60,14 @@ function readOnlySnapshot(model: RuntimeOverviewCacheEntry["model"]): RuntimeOve
         maintenanceActions: [],
         recommendedActionId: undefined
       }
+    } : {}),
+    ...(Array.isArray(model.packageLifecycle) ? {
+      packageLifecycle: model.packageLifecycle.map((item) => ({
+        ...item,
+        ...(item.iconUrl?.startsWith("data:") ? { iconUrl: undefined } : {}),
+        recommendedActionId: undefined,
+        actions: []
+      }))
     } : {})
   };
 }

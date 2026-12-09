@@ -483,7 +483,7 @@ export function App({
       return [{
         id: item.packageId,
         name: displayName,
-        description: (settings.locale === "zh" ? item.descriptionI18n.zh : item.descriptionI18n.en) ?? item.description,
+        description: localizedPackageDescription(item, settings.locale),
         skill
       }];
     }), [capabilityCatalog.skills, model.packageLifecycle, settings.locale]);
@@ -493,7 +493,7 @@ export function App({
       .map((item) => ({
         id: `package:${item.packageId}`,
         name: settings.locale === "zh" ? item.displayNameI18n.zh ?? item.label : item.displayNameI18n.en ?? item.label,
-        detail: (settings.locale === "zh" ? item.descriptionI18n.zh : item.descriptionI18n.en) ?? item.description,
+        detail: localizedPackageDescription(item, settings.locale),
         active: item.readiness.callable !== false && item.activated !== false
       }));
     const dependencyItems = model.packageLifecycle.filter((owner) => owner.appEnabled).flatMap((owner) => owner.dependencies.map((dependency) => ({
@@ -1054,6 +1054,7 @@ export function App({
           runtimeOverview: nextModel.runtimeOverview,
           serviceRecovery: nextModel.serviceRecovery,
           workItemRuntime: nextModel.workItemRuntime,
+          packageLifecycle: nextModel.packageLifecycle,
           stateGeneratedAt: nextModel.stateGeneratedAt
         });
         setRuntimeSnapshotSource("live");
@@ -3100,7 +3101,7 @@ export function App({
         - (standardAgentSeatPresentationZh[right.packageId]?.order ?? Number.MAX_SAFE_INTEGER)
         || left.label.localeCompare(right.label)
       )).map((agent) => {
-        const description = (settings.locale === "zh" ? agent.descriptionI18n.zh : agent.descriptionI18n.en) ?? agent.description;
+        const description = localizedPackageDescription(agent, settings.locale);
         const formalName = agent.displayNameI18n.en ?? agent.label;
         return {
           id: agent.packageId,
@@ -3117,6 +3118,8 @@ export function App({
       }),
       { id: "opl-manage-agents", name: settings.locale === "zh" ? "管理智能体…" : "Manage agents…",
         description: stateStatus === "error" ? (settings.locale === "zh" ? "目录读取失败，打开设置检查与恢复" : "Directory unavailable. Open settings to inspect and recover.")
+          : stateStatus === "loading" && !model.packageLifecycle.some(item => item.appEnabled && item.packageRole === "standard_agent" && (item.official || item.managementScope === "opl_packages"))
+          ? (settings.locale === "zh" ? "正在加载已安装智能体…" : "Loading installed agents…")
           : (settings.locale === "zh" ? "安装、修复或恢复官方组合" : "Install, repair, or restore the official combination"), selection: null }
     ],
     selectedAgentPresetId: selectedAgent?.packageId ?? "opl-daily-work",
