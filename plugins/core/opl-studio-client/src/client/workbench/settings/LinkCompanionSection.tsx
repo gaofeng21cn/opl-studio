@@ -49,15 +49,15 @@ function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean): Unif
           : first.name;
     let detail: string;
     if (!enabled) {
-      detail = zh ? "已关闭，不对手机暴露" : "Turned off for phone access";
+      detail = zh ? "已关闭，未向 OPL Link 开放" : "Turned off for OPL Link access";
     } else if (online) {
       detail = readOnly
         ? (zh ? "实时只读监控中" : "Live read-only monitoring")
         : (zh ? "在线，可远程继续对话" : "Online for remote actions");
     } else if (key === "antigravity") {
-      detail = zh ? "未检测到 Antigravity 环境" : "Antigravity not detected on this computer";
+      detail = zh ? "未检测到 Antigravity 环境" : "Antigravity not detected on this device";
     } else {
-      detail = first.statusDetail ?? (zh ? "未检测到本机运行环境" : "Not detected on this computer");
+      detail = first.statusDetail ?? (zh ? "未检测到本机运行环境" : "Not detected on this device");
     }
     return [{
       key,
@@ -207,24 +207,24 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
   const standaloneActive = state?.hostMode === "standalone";
   const showBackgroundControls = Boolean(state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
   const statusText = connectionReplaced
-    ? (zh ? "电脑连接已被替换" : "This computer’s connection was replaced")
+    ? (zh ? "当前设备连接已被替换" : "This device’s connection was replaced")
     : connection
-    ? ({ disabled: zh ? "手机访问已关闭" : "Phone access is off", account_required: zh ? "请先登录 OPL 账号" : "Sign in to your OPL account", connecting: zh ? "正在连接" : "Connecting", reconnecting: zh ? "正在自动恢复" : "Automatically recovering", ready: zh ? "手机访问已就绪" : "Phone access is ready", error: zh ? "正在自动恢复" : "Automatically recovering" })[connection]
+    ? ({ disabled: zh ? "跨设备访问已关闭" : "Remote access is off", account_required: zh ? "请先登录 OPL Cloud 账号" : "Sign in to your OPL Cloud account", connecting: zh ? "正在连接" : "Connecting", reconnecting: zh ? "正在自动恢复" : "Automatically recovering", ready: zh ? "跨设备访问已就绪" : "Remote access is ready", error: zh ? "正在自动恢复" : "Automatically recovering" })[connection]
     : (zh ? "正在读取连接状态" : "Reading connection status");
   const primaryDetail = standaloneActive
-    ? (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。当前由独立后台托管，退出 OPL App 后手机仍可保持在线。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Managed by the standalone background host so phone access stays online after OPL App closes.")
-    : (zh ? "登录同一个 OPL 账号，即可在 OPL Link 中连接这台电脑。电脑需保持联网并运行 OPL App。" : "Sign in to the same OPL account to connect to this computer in OPL Link. Keep this computer online with OPL App running.");
+    ? (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。当前由独立后台托管，退出 OPL App 后仍可保持在线。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Managed by the standalone background host so remote access stays online after OPL App closes.")
+    : (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。设备需保持联网并运行 OPL App。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Keep this device online with OPL App running.");
   const fleetBridge = state?.fleetBridge;
   const showFleetBridge = Boolean(fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
   const fleetBridgeStatus = !fleetBridge?.installed
     ? (zh ? "舰桥未安装" : "Fleet Bridge is missing")
     : !fleetBridge.fleetLinkEnabled
-      ? (zh ? "手机远控插件已关闭" : "Phone access plugin is off")
+      ? (zh ? "跨设备远控插件已关闭" : "Remote access plugin is off")
       : !fleetBridge.running
         ? (zh ? "舰桥已退出" : "Fleet Bridge is stopped")
         : (zh ? "舰桥运行中" : "Fleet Bridge is running");
   return <><SettingsGroup title="OPL Link">
-    <SettingRow label={zh ? "在 iPhone 或 iPad 上继续" : "Continue on iPhone or iPad"} detail={showFleetBridge && !standaloneActive ? (zh ? "通过 OPL Fleet Bridge 开启此电脑的手机远控。" : "Start phone access for this computer with OPL Fleet Bridge.") : primaryDetail}>
+    <SettingRow label={zh ? "在手机、平板或网页上继续（OPL Link）" : "Continue on phone, tablet, or Web (OPL Link)"} detail={showFleetBridge && !standaloneActive ? (zh ? "通过 OPL Fleet Bridge 开启此设备的跨设备远控。" : "Start remote access for this device with OPL Fleet Bridge.") : primaryDetail}>
       {remoteEnabled ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => {
         setPairing(null);
         if (bridge.disableInternet) {
@@ -234,11 +234,11 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         const receipt = await studio?.executeAction?.({ actionId: "link_disable_internet", mode: "execute", dryRun: false, payload: { confirmed: true } });
         const next = await bridge.readDevices();
         updateState(next);
-        if (receipt?.status !== "executed" || next.internet?.status !== "disabled") throw new Error("Phone access could not be turned off");
-      })}>{zh ? "关闭手机访问" : "Turn off phone access"}</button> :
+        if (receipt?.status !== "executed" || next.internet?.status !== "disabled") throw new Error("Remote access could not be turned off");
+      })}>{zh ? "关闭跨设备访问" : "Turn off remote access"}</button> :
         <button className="settings-action-button" type="button" disabled={busy || !connection || (showFleetBridge && !standaloneActive)} onClick={() => void run(async () => {
           updateStatus(await bridge.enableInternet());
-        })}><Smartphone size={14} aria-hidden="true" />{zh ? "开启手机访问" : "Enable phone access"}</button>}
+        })}><Smartphone size={14} aria-hidden="true" />{zh ? "开启跨设备访问" : "Enable remote access"}</button>}
     </SettingRow>
     <SettingRow label={zh ? "连接状态" : "Connection status"} detail={standaloneActive && state?.account?.signedIn && state.account.email ? (zh ? `已绑定账号：${state.account.email}` : `Account: ${state.account.email}`) : undefined}>
       <span
@@ -247,17 +247,17 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         role="status"
         aria-live="polite"
       ><span aria-hidden="true" />{statusText}</span>
-      {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL 账号" : "Open OPL account"}</button> : null}
+      {connection === "account_required" && onOpenAccount ? <button className="settings-inline-command" type="button" onClick={onOpenAccount}>{zh ? "打开 OPL Cloud 账号" : "Open OPL Cloud account"}</button> : null}
       {(connectionReplaced || needsRecovery(state?.internet)) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { recoveryAttempt.current = 0; updateStatus(await bridge.reconnectInternet()); })}><RefreshCw size={13} aria-hidden="true" />{zh ? "立即重连" : "Reconnect now"}</button> : null}
     </SettingRow>
     {showFleetBridge ? <SettingRow label="OPL Fleet Bridge">
       <span className="settings-status" role="status">{fleetBridgeStatus}</span>
       {fleetBridge?.installed && bridge.openMenuBar ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { await bridge.openMenuBar!(); await refresh(); })}>{zh ? "打开舰桥面板" : "Open Fleet Bridge"}</button> : null}
-      {bridge.setBackgroundService && (!standaloneActive || !fleetBridge?.fleetLinkEnabled) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: true })); })}>{fleetBridge?.installed ? (zh ? "启用手机远控" : "Start phone access") : (zh ? "安装舰桥" : "Install Fleet Bridge")}</button> : null}
-      {standaloneActive && fleetBridge?.fleetLinkEnabled && bridge.setBackgroundService ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: false })); })}>{zh ? "停用远控插件" : "Disable phone access plugin"}</button> : null}
+      {bridge.setBackgroundService && (!standaloneActive || !fleetBridge?.fleetLinkEnabled) ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: true })); })}>{fleetBridge?.installed ? (zh ? "启用跨设备远控" : "Start remote access") : (zh ? "安装舰桥" : "Install Fleet Bridge")}</button> : null}
+      {standaloneActive && fleetBridge?.fleetLinkEnabled && bridge.setBackgroundService ? <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: false })); })}>{zh ? "停用远控插件" : "Disable remote access plugin"}</button> : null}
     </SettingRow> : null}
-    {showBackgroundControls && !showFleetBridge ? <SettingRow label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用本机对话与智能体工具。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
-      <Switch label={zh ? "退出 OPL App 后保持手机在线" : "Keep phone online after closing OPL App"} checked={standaloneActive} disabled={busy || !bridge.setBackgroundService} onChange={next => {
+    {showBackgroundControls && !showFleetBridge ? <SettingRow label={zh ? "退出 OPL App 后保持跨设备远控在线" : "Keep remote access online after closing OPL App"} detail={zh ? "开启后由右上角 OPL Link 统一承接状态栏入口（不会出现两个图标），关闭 OPL App 后仍可远程使用本机对话与可用工具。" : "Let the background host and OPL Link menu bar manage remote access with one shared status bar icon even after closing OPL App."}>
+      <Switch label={zh ? "退出 OPL App 后保持跨设备远控在线" : "Keep remote access online after closing OPL App"} checked={standaloneActive} disabled={busy || !bridge.setBackgroundService} onChange={next => {
         if (!bridge.setBackgroundService) return;
         void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: next })); });
       }} />
@@ -279,7 +279,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     {remoteEnabled && pairing && expiresIn > 0 ? <div className="opl-link-pairing" style={{ display: "grid", justifyItems: "start", gap: 12, padding: "12px 0 20px" }}>
       <div style={{ background: "white", padding: 16, borderRadius: 12 }}><QRCodeSVG value={pairing.pairingURL} size={184} title={zh ? "用 OPL Link 扫描连接码" : "Scan in OPL Link"} /></div>
       <p className="settings-inline-note">{zh ? `在 OPL Link 中扫描，一次有效，${expiresIn} 秒后过期。` : `Scan in OPL Link. Single use; expires in ${expiresIn} seconds.`}</p>
-      {pairing.hostFingerprint ? <p className="settings-inline-note">{zh ? "核对此电脑的指纹：" : "Verify this computer’s fingerprint: "}<code>{pairing.hostFingerprint}</code></p> : null}
+      {pairing.hostFingerprint ? <p className="settings-inline-note">{zh ? "核对此设备的指纹：" : "Verify this device’s fingerprint: "}<code>{pairing.hostFingerprint}</code></p> : null}
       <button className="settings-inline-command" type="button" onClick={() => { void navigator.clipboard.writeText(pairing.pairingURL).catch(() => setError(zh ? "复制失败，请直接扫码。" : "Could not copy. Scan the code instead.")); }}>{zh ? "复制连接链接" : "Copy pairing link"}</button>
     </div> : null}
     <SettingRow label={zh ? "已连接设备" : "Connected devices"}>
@@ -288,7 +288,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     {state?.devices.map(device => <SettingRow key={device.id} label={device.name} detail={`${zh ? "上次连接：" : "Last connected: "}${new Date(device.lastSeenAt).toLocaleString(zh ? "zh-CN" : "en-US")}`}>
       <button className="settings-action-button" type="button" disabled={busy} onClick={() => void run(async () => { await bridge!.revokeDevice({ id: device.id }); await refresh(); })}><X size={13} aria-hidden="true" />{zh ? "断开设备" : "Disconnect"}</button>
     </SettingRow>)}
-    {state && !state.devices.length ? <p className="settings-inline-note">{zh ? "尚未连接手机或平板。" : "No phones or tablets connected."}</p> : null}
+    {state && !state.devices.length ? <p className="settings-inline-note">{zh ? "尚未连接远程客户端。" : "No companion clients connected."}</p> : null}
     {error ? <p className="settings-inline-note" role="alert">{error}</p> : null}
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
   </SettingsGroup>

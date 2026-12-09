@@ -56,7 +56,7 @@ test("automatically recovers an interrupted Link connection without requiring Re
   await act(async () => root.render(<LinkCompanionSection locale="zh" />));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
   expect(reconnects).toBe(1);
-  expect(document.body.textContent).toContain("手机访问已就绪");
+  expect(document.body.textContent).toContain("跨设备访问已就绪");
   expect(document.body.textContent).not.toContain("连接需要处理");
 });
 
@@ -75,11 +75,11 @@ test("shows replacement and allows manual reconnect without competing for the Ho
   } };
   await act(async () => root.render(<LinkCompanionSection locale="zh" />));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
-  expect(document.body.textContent).toContain("电脑连接已被替换");
+  expect(document.body.textContent).toContain("当前设备连接已被替换");
   expect(reconnects).toBe(0);
   await act(async () => button("立即重连").click());
   expect(reconnects).toBe(1);
-  expect(document.body.textContent).toContain("手机访问已就绪");
+  expect(document.body.textContent).toContain("跨设备访问已就绪");
 });
 
 test("allows explicit opt-out and clears the backup QR code", async () => {
@@ -98,16 +98,16 @@ test("allows explicit opt-out and clears the backup QR code", async () => {
   };
   (browser as any).oplStudio = { linkCompanion: bridge };
   await act(async () => root.render(<LinkCompanionSection locale="zh" />));
-  expect(document.body.textContent).toContain("登录同一个 OPL 账号");
+  expect(document.body.textContent).toContain("登录同一个 OPL Cloud 账号");
   await act(async () => button("生成连接码").click());
   expect(document.querySelector(".opl-link-pairing")).not.toBeNull();
-  await act(async () => button("关闭手机访问").click());
+  await act(async () => button("关闭跨设备访问").click());
   expect(internet.enabled).toBe(false);
-  expect(document.body.textContent).toContain("手机访问已关闭");
+  expect(document.body.textContent).toContain("跨设备访问已关闭");
   expect(document.querySelector(".opl-link-pairing")).toBeNull();
-  await act(async () => button("开启手机访问").click());
+  await act(async () => button("开启跨设备访问").click());
   expect(internet.enabled).toBe(true);
-  expect(document.body.textContent).toContain("手机访问已就绪");
+  expect(document.body.textContent).toContain("跨设备访问已就绪");
 });
 
 test("turns off phone access through the action channel on an older desktop preload", async () => {
@@ -122,9 +122,9 @@ test("turns off phone access through the action channel on an older desktop prel
     }
   };
   await act(async () => root.render(<LinkCompanionSection locale="zh" />));
-  await act(async () => button("关闭手机访问").click());
+  await act(async () => button("关闭跨设备访问").click());
   expect(requests).toEqual([{ actionId: "link_disable_internet", mode: "execute", dryRun: false, payload: { confirmed: true } }]);
-  expect(document.body.textContent).toContain("手机访问已关闭");
+  expect(document.body.textContent).toContain("跨设备访问已关闭");
   expect(document.querySelector('[role="alert"]')).toBeNull();
 });
 
@@ -153,14 +153,14 @@ test("keeps explicit opt-out after an earlier recovery and status read complete"
   await act(async () => reconnectStarted.promise);
   await act(async () => { browser.document.dispatchEvent(new browser.Event("visibilitychange")); });
   expect(reads).toBe(2);
-  await act(async () => button("关闭手机访问").click());
+  await act(async () => button("关闭跨设备访问").click());
   await act(async () => {
     staleRead.resolve(active);
     recovery.resolve({ status: "ready", enabled: true });
   });
   expect(reconnects).toBe(1);
-  expect(document.body.textContent).toContain("手机访问已关闭");
-  expect(button("开启手机访问").disabled).toBe(false);
+  expect(document.body.textContent).toContain("跨设备访问已关闭");
+  expect(button("开启跨设备访问").disabled).toBe(false);
 });
 
 test("supports standalone background daemon controls, menu bar cooperation, and per-harness toggles", async () => {
@@ -203,7 +203,7 @@ test("supports standalone background daemon controls, menu bar cooperation, and 
   };
   (browser as any).oplStudio = { linkCompanion: bridge };
   await act(async () => root.render(<LinkCompanionSection locale="zh" />));
-  const bgSwitch = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="退出 OPL App 后保持手机在线"]')!;
+  const bgSwitch = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="退出 OPL App 后保持跨设备远控在线"]')!;
   expect(bgSwitch()).not.toBeNull();
   expect(bgSwitch().getAttribute("aria-checked")).toBe("false");
   await act(async () => bgSwitch().click());
