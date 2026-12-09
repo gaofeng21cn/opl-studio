@@ -295,7 +295,7 @@ export function createDesktopUpdater({
   fallbackFeedConfig,
   releaseChannel,
   qualificationEnabled = false,
-  platform = process.platform,
+  platform = null,
   mirrorOrigin,
   env = process.env,
   currentVersion,
