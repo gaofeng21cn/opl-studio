@@ -16,7 +16,7 @@ on DSH/Cordis. Source completion does not change the selected Stable carrier,
 GUI ABI freeze, release composition, or installed product.
 
 ```text
-DeepSeek Harness v0.2.3-alpha.3 boot/profile/patch loader
+DeepSeek Harness v0.2.3-alpha.4 boot/profile/patch loader
   -> Studio Cordis Application Host
        -> DSH native tool registry -> authenticated MCP -> opl-codex-native
        -> opl-framework-bridge -> public OPL App contracts

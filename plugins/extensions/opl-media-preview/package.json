@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-media-preview",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Audio and video playback in the DSH document preview.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -15,7 +15,7 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.16.0",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1,

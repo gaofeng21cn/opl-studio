@@ -87,8 +87,8 @@ ref, package cohort, GUI roots, and file inventory consumed by
    without regenerating vendor sources). When upgrading the pinned DSH cohort (`engines.dsh` changes across plugins), run `npm run dsh:plugins:bump -- --all --force` before opening the PR so Track 1 & Track 2 stay live for the new cohort. Verification checks exact installed
    cohort alignment, reverses and verifies the reviewed compatibility patch
    digests, validates Desktop/Web schemas via official DSH APIs, and runs Host,
-   Client Cordis, headless, and candidate gates. For `0.2.3-alpha.3`, the keyed
-   `main` slot uses `conversation` fallback (`activePanelId: null`), and `ui-slots`,
+   Client Cordis, headless, and candidate gates. For `0.2.3-alpha.4`, the keyed
+   `main` slot uses `conversation` fallback (`activePanelId: null`), and `ui-react`, `ui-slots`,
    `ui-primitives`, and `ui-dockkit` load as `immediately: true` dynamic client rows.
 
 ## Three-Carrier And Rendered Acceptance

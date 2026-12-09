@@ -1,6 +1,8 @@
+diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+index d1a99e1..ac92634 100644
 --- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
 +++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
-@@ -96,11 +96,13 @@
+@@ -96,11 +96,13 @@ function PanelRow({
        </Tooltip>
        {wide && canUnpin && <Tooltip label={unpinTooltip} side="bottom" align="end" delayMs={500} portal>
          <button type="button" className={css.panelUnpin} aria-label={unpinLabel} onClick={(event) => {
@@ -17,9 +19,9 @@
          }}>
            <IconPinFillRegular size={14} />
          </button>
-@@ -121,10 +123,10 @@
+@@ -121,10 +123,10 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
    const [open, setOpen] = useState(false)
-   const onDismiss = (): void => { setOpen(false) }
+   const onDismiss = useCallback((): void => { setOpen(false) }, [])
    return (
 -    <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
 +    <Menu open={open} onClose={onDismiss} portal autoFocus className={clsx(css.moreAnchor, entries.some(entry => !entry.pinned && entry.active) && css.panelEntryActive)} listClassName={css.moreMenu}
@@ -30,7 +32,7 @@
              onClick={() => {
                trackEntryClick({ menu_name: 'more', position: 'sidebar' })
                setOpen(value => !value)
-@@ -402,7 +404,7 @@
+@@ -409,7 +411,7 @@ export function SidebarRoot({
                    renderFactorySlot={renderFactorySlot}
                  />
                ))}
@@ -40,7 +42,7 @@
                    wide={wide}
                    label={t('panels.more')}
 diff --git a/packages/client/ui-workspace/src/client/rows/Rows.tsx b/packages/client/ui-workspace/src/client/rows/Rows.tsx
-index 00d8862..09a08a7 100644
+index a040d1b..8b777e5 100644
 --- a/packages/client/ui-workspace/src/client/rows/Rows.tsx
 +++ b/packages/client/ui-workspace/src/client/rows/Rows.tsx
 @@ -93,7 +93,7 @@ function WorkspaceHoverContent({ label, cwd, createdAt, t }: {

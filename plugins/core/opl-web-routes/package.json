@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-web-routes",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "Authenticated HTTP and SSE routes for OPL Studio.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -14,18 +14,18 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=20",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.2"
+    "@deepseek-ai/cordis": "4.2.0-alpha.3"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-client-connection": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-host-frontend-static": "0.2.3-alpha.3",
-    "@deepseek-ai/dsh-host-webserver": "0.2.3-alpha.3"
+    "@deepseek-ai/dsh-client-connection": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-host-frontend-static": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-host-webserver": "0.2.3-alpha.4"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",

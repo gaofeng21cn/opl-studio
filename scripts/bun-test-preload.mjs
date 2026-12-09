@@ -37,3 +37,14 @@ plugin({
     });
   },
 });
+
+if (typeof globalThis.requestAnimationFrame !== "function") {
+  globalThis.requestAnimationFrame = (callback) => {
+    const handle = setTimeout(() => callback(Date.now()), 16);
+    handle.unref?.();
+    return handle;
+  };
+}
+if (typeof globalThis.cancelAnimationFrame !== "function") {
+  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+}

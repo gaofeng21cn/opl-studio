@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-codex-native",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Persistent Codex App Server integration for the OPL DSH application host.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -14,13 +14,13 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.16.0",
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "manifestVersion": 1
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.2"
+    "@deepseek-ai/cordis": "4.2.0-alpha.3"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",

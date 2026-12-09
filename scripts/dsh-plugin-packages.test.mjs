@@ -161,11 +161,34 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
         load: registration => {
           const key = registration.chunk ? `${registration.id}/${registration.chunk}` : registration.id;
           registrations.set(key, registration);
+          if (registration.provides) {
+            for (const [providedId, factory] of Object.entries(registration.provides)) {
+              registrations.set(providedId, { id: registration.id, factory });
+            }
+          }
         }
       };
-      for (const officialId of ["@deepseek-ai/dsh-client-ui-slots", "@deepseek-ai/dsh-client-ui-primitives", "@deepseek-ai/dsh-client-ui-dockkit"]) {
+      const executedBundles = new Set();
+      const loadBundleTree = async (bundlePath, ownerId) => {
+        const resolvedPath = path.resolve(bundlePath);
+        if (executedBundles.has(resolvedPath)) return;
+        executedBundles.add(resolvedPath);
+        runInNewContext(await fs.readFile(resolvedPath, "utf8"), sandbox, { filename: resolvedPath });
+        const ownerDir = path.dirname(resolvedPath);
+        for (const registration of [...registrations.values()]) {
+          if (registration.id !== ownerId || !Array.isArray(registration.deps)) continue;
+          for (const dep of registration.deps) {
+            if (!dep.startsWith("./")) continue;
+            const depKey = `${ownerId}/${dep.slice(2)}`;
+            if (!registrations.has(depKey)) {
+              await loadBundleTree(path.join(ownerDir, dep), ownerId);
+            }
+          }
+        }
+      };
+      for (const officialId of ["@deepseek-ai/dsh-client-ui-react", "@deepseek-ai/dsh-client-ui-slots", "@deepseek-ai/dsh-client-ui-primitives", "@deepseek-ai/dsh-client-ui-dockkit"]) {
         const officialPath = require.resolve(`${officialId}/client`);
-        runInNewContext(await fs.readFile(officialPath, "utf8"), sandbox, { filename: officialPath });
+        await loadBundleTree(officialPath, officialId);
         assert.ok(registrations.has(officialId), `missing immediate DSH client bundle ${officialId}`);
       }
       for (const id of ["opl-studio-client", "opl-mcp-apps", "opl-flow-workbench", "opl-runtime-status", "opl-materials-space", "opl-superagent", "opl-team-bots"]) {
@@ -231,7 +254,10 @@ test("packed DSH packages boot outside the checkout and retain native inventory 
     assert.ok(superagentHtml.includes("__OPL_CODEX_WORKBENCH_INITIAL_PANEL__"));
     assert.ok(!superagentHtml.includes('"id":"ui-settings-models"'), "Codex profile must not mount a second model sign-in flow");
     await host.context.oplSuperagent.stop();
-    const inventory = await readPluginInventory(host.context);
+    const inventory = await readPluginInventory(
+      host.context,
+      (specifier, parentURL) => host.context.get("pluginPackages")?.metaOf(specifier, parentURL)
+    );
     const own = inventory.entries.filter((entry) => entry.moduleName.startsWith("@gaofeng21cn/"));
     assert.ok(own.some(entry => entry.moduleName === "@gaofeng21cn/opl-media-preview" && entry.enabled));
     assert.equal(typeof host.context.get("oplWeixinChannel")?.connect, "function");
