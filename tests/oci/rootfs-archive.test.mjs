@@ -109,7 +109,7 @@ with tarfile.open(sys.argv[1], "w:gz") as archive:
   assert.throws(() => execFileSync("python3", [verifier, missing]), /Rootfs archive is missing/);
 });
 
-test("rootfs normalizer prunes non-runtime docs, foreign locales, and node_modules sourcemaps while keeping zh/en", t => {
+test("rootfs normalizer preserves AGY, pnpm-exe, wrtc, and LibreOffice wrapper while pruning heavy platform blobs and docs", t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rootfs-prune-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = path.join(directory, "source.tar");
@@ -123,11 +123,22 @@ files = [
     ("usr/share/locale/fr/LC_MESSAGES/a.mo", b"fr"),
     ("usr/share/locale/zh_CN/LC_MESSAGES/a.mo", b"zh"),
     ("app/node_modules/pkg/index.js", b"js"),
+    ("app/node_modules/pkg/README.md", b"readme"),
+    ("app/node_modules/pkg/docs/guide.md", b"docs"),
+    ("app/node_modules/yaml/dist/doc/anchors.js", b"yaml-doc"),
     ("app/node_modules/pkg/index.js.map", b"map"),
     ("app/node_modules/pkg/index.d.ts", b"dts"),
     ("app/node_modules/pkg/test/spec.js", b"test"),
     ("app/node_modules/pkg/prebuilds/darwin-arm64/addon.node", b"mac"),
     ("app/node_modules/pkg/prebuilds/linux-arm64/addon.node", b"arm64"),
+    ("app/node_modules/@deepseek-ai/libreoffice-kit/dist/index.js", b"wrapper"),
+    ("app/node_modules/@deepseek-ai/libreoffice-kit-linux-arm64-glibc/bin/dsoffice", b"heavy"),
+    ("app/node_modules/sherpa-onnx-linux-arm64/libonnxruntime.so", b"onnx"),
+    ("app/node_modules/@napi-rs/canvas-linux-arm64-gnu/skia.node", b"skia"),
+    ("app/node_modules/@typescript/typescript-linux-arm64/lib/tsc", b"tsgo"),
+    ("app/node_modules/@pnpm/exe.linux-arm64/pnpm", b"pnpm"),
+    ("app/node_modules/@roamhq/wrtc-linux-arm64/wrtc.node", b"wrtc"),
+    ("opt/codex/lib/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/voice/codex-voice-host", b"voice"),
     ("opt/agy/bin/agy", b"binary"),
 ]
 with tarfile.open(sys.argv[1], "w") as archive:
@@ -148,15 +159,54 @@ with tarfile.open(sys.argv[1], "r:") as archive:
     assert "usr/local/bin/node" in names
     assert "usr/share/locale/zh_CN/LC_MESSAGES/a.mo" in names
     assert "app/node_modules/pkg/index.js" in names
+    assert "app/node_modules/yaml/dist/doc/anchors.js" in names
     assert "app/node_modules/pkg/prebuilds" in names
     assert "app/node_modules/pkg/prebuilds/linux-arm64/addon.node" in names
     assert "app/node_modules/pkg/prebuilds/darwin-arm64/addon.node" not in names
+    assert "app/node_modules/@deepseek-ai/libreoffice-kit/dist/index.js" in names
+    assert "app/node_modules/@pnpm/exe.linux-arm64/pnpm" in names
+    assert "app/node_modules/@roamhq/wrtc-linux-arm64/wrtc.node" in names
+    assert "opt/agy/bin/agy" in names
     assert "usr/share/doc/pkg/README" not in names
     assert "usr/share/man/man1/ls.1" not in names
     assert "usr/share/locale/fr/LC_MESSAGES/a.mo" not in names
+    assert "app/node_modules/pkg/README.md" not in names
+    assert "app/node_modules/pkg/docs/guide.md" not in names
     assert "app/node_modules/pkg/index.js.map" not in names
     assert "app/node_modules/pkg/index.d.ts" not in names
     assert "app/node_modules/pkg/test/spec.js" not in names
-    assert "opt/agy/bin/agy" not in names
+    assert "app/node_modules/@deepseek-ai/libreoffice-kit-linux-arm64-glibc/bin/dsoffice" not in names
+    assert "app/node_modules/sherpa-onnx-linux-arm64/libonnxruntime.so" not in names
+    assert "app/node_modules/@napi-rs/canvas-linux-arm64-gnu/skia.node" not in names
+    assert "app/node_modules/@typescript/typescript-linux-arm64/lib/tsc" not in names
+    assert "opt/codex/lib/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/voice/codex-voice-host" not in names
 `, normalized]);
+});
+
+test("rootfs verifier validates .tar.zst archives and manifest reports zstd compression", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rootfs-zst-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const tarFile = path.join(directory, "valid.tar");
+  const zstFile = path.join(directory, "valid.tar.zst");
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+required = [
+    "usr/local/bin/opl-android-studio", "usr/local/bin/node",
+    "app/scripts/headless/run.mjs", "opt/codex/bin/codex",
+    "etc/debian_version"
+]
+with tarfile.open(sys.argv[1], "w") as archive:
+    for name in required:
+        entry = tarfile.TarInfo(name)
+        entry.size = 1
+        archive.addfile(entry, io.BytesIO(b"x"))
+`, tarFile]);
+  execFileSync("sh", ["-c", "zstd -1 -q -c -- \"$1\" > \"$2\"", "sh", tarFile, zstFile]);
+  const expandedBytes = Number(execFileSync("python3", [verifier, zstFile, "--print-expanded-bytes"], { encoding: "utf8" }));
+  assert.equal(expandedBytes, fs.statSync(tarFile).size);
+  const manifest = createAndroidRuntimeManifest(zstFile, expandedBytes, {
+    sourceRevision: "1".repeat(40), appRef: "2".repeat(40), frameworkRef: "3".repeat(40), codexVersion: "1.2.3"
+  });
+  assert.equal(manifest.compression, "zstd");
+  assert.equal(manifest.artifact.name, "valid.tar.zst");
 });

@@ -3,7 +3,42 @@
 ARG NODE_IMAGE=node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
 ARG OPL_CODEX_NPM_SPEC=@openai/codex@0.174.0
 
-FROM ghcr.io/astral-sh/uv:0.6.14 AS uv-builder
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv-builder
+
+FROM ${NODE_IMAGE} AS l0-tools-builder
+ARG TARGETARCH
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+  case "${TARGETARCH}" in \
+    amd64) \
+      oc_url="https://dl.medopl.com/runtime-deps/tools/officecli/linux-x64/5454cafbe0b923c20f2869e72ec8a01783f523e697e73726bf9f61b1a039fdcd/officecli-linux-x64"; \
+      oc_fallback="https://github.com/iOfficeAI/OfficeCLI/releases/download/v1.0.164/officecli-linux-x64"; \
+      oc_sha="5454cafbe0b923c20f2869e72ec8a01783f523e697e73726bf9f61b1a039fdcd"; \
+      rtk_url="https://dl.medopl.com/runtime-deps/tools/rtk/linux-x64/cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163/rtk-x86_64-unknown-linux-musl.tar.gz"; \
+      rtk_fallback="https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-x86_64-unknown-linux-musl.tar.gz"; \
+      rtk_sha="cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163"; \
+      ;; \
+    arm64) \
+      oc_url="https://dl.medopl.com/runtime-deps/tools/officecli/linux-arm64/842e35581e9e5936e23e4f0bb5f458c4a92afe84d2a37462d536d5f75ea06c2a/officecli-linux-arm64"; \
+      oc_fallback="https://github.com/iOfficeAI/OfficeCLI/releases/download/v1.0.164/officecli-linux-arm64"; \
+      oc_sha="842e35581e9e5936e23e4f0bb5f458c4a92afe84d2a37462d536d5f75ea06c2a"; \
+      rtk_url="https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-aarch64-unknown-linux-musl.tar.gz"; \
+      rtk_fallback="https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-aarch64-unknown-linux-musl.tar.gz"; \
+      rtk_sha="82c3f2e3e60dc11f7e2c55656ca262fd52108ebe521f5cd3cae90c6a17691dc9"; \
+      ;; \
+    *) exit 1 ;; \
+  esac; \
+  mkdir -p /opt/l0-bin /tmp/l0; \
+  (curl -fsSL --proto '=https' --retry 2 --max-time 180 "${oc_url}" -o /opt/l0-bin/officecli || curl -fsSL --proto '=https' --retry 2 --max-time 180 "${oc_fallback}" -o /opt/l0-bin/officecli); \
+  printf '%s  %s\n' "${oc_sha}" /opt/l0-bin/officecli | sha256sum --check --status; \
+  chmod 0755 /opt/l0-bin/officecli; \
+  (curl -fsSL --proto '=https' --retry 2 --max-time 180 "${rtk_url}" -o /tmp/l0/rtk.tar.gz || curl -fsSL --proto '=https' --retry 2 --max-time 180 "${rtk_fallback}" -o /tmp/l0/rtk.tar.gz); \
+  printf '%s  %s\n' "${rtk_sha}" /tmp/l0/rtk.tar.gz | sha256sum --check --status; \
+  tar -xzf /tmp/l0/rtk.tar.gz -C /tmp/l0; \
+  install -m 0755 /tmp/l0/rtk /opt/l0-bin/rtk; \
+  rm -rf /tmp/l0
 
 FROM ${NODE_IMAGE} AS source-builder-base
 RUN apt-get update \
@@ -176,6 +211,12 @@ COPY --from=framework-builder /opt/opl-framework /opt/opl-framework
 COPY --from=codex-builder /opt/codex /opt/codex
 COPY --from=agy-builder /opt/agy /opt/agy
 COPY --from=uv-builder /uv /uvx /usr/local/bin/
+COPY --from=l0-tools-builder /opt/l0-bin/ /usr/local/bin/
+RUN --mount=type=bind,target=/mnt/build-context \
+  if [ -f /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed/catalog-index.json ]; then \
+    mkdir -p /opt/opl/full-seed/opl \
+    && cp -a /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed /opt/opl/full-seed/opl/; \
+  fi
 COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
 ARG OPL_FRAMEWORK_REF=e29b70942d5278af6c1d52f36e92acb843a3b263
@@ -207,6 +248,7 @@ ENV NODE_ENV=production \
   OPL_CODEX_BIN=/opt/codex/bin/codex \
   OPL_AGY_BIN=/opt/agy/bin/agy \
   DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
+  OPL_MIRROR_BASE_URL=https://dl.medopl.com \
   OPL_APP_OPL_BIN=/opt/opl-framework/bin/opl \
   OPL_FRAMEWORK_PACKAGE_ROOT=/opt/opl-framework/runtime \
   OPL_HEADLESS_HOST=0.0.0.0 \

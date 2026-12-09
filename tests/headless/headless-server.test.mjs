@@ -184,3 +184,92 @@ test("standalone Node command starts the shared renderer and exits cleanly on SI
   });
   assert.deepEqual(exit, { code: 0, signal: null });
 });
+
+test("startHeadlessHost prewarms AGY immediately after official profile completes", async (t) => {
+  const directory = await webRoot();
+  const sandboxHome = await mkdtemp(path.join(os.tmpdir(), "opl-headless-home-"));
+  const resources = await mkdtemp(path.join(os.tmpdir(), "opl-headless-official-"));
+  const data = await mkdtemp(path.join(os.tmpdir(), "opl-headless-official-data-"));
+  const previousHome = process.env.HOME;
+  process.env.HOME = sandboxHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(sandboxHome, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
+    await rm(resources, { recursive: true, force: true });
+    await rm(data, { recursive: true, force: true });
+  });
+  const officialRoot = path.join(resources, "opl-official-profile");
+  const flowInstall = path.join(data, "installed-flow");
+  await mkdir(officialRoot, { recursive: true });
+  await mkdir(path.join(flowInstall, "templates", "antigravity"), { recursive: true });
+  await writeFile(path.join(flowInstall, "templates", "antigravity", "baseline-manifest.json"), "{}");
+  const helper = "import fs from 'node:fs'; const args=process.argv; const idx=args.indexOf('--intent'); const intent=args[idx+1]; const roots=[]; for(let i=0;i<args.length;i++) if(args[i]==='--root-package-id') roots.push(args[i+1]); process.stdout.write(JSON.stringify({official_profile_package_apply:{surface_kind:'opl_app_official_profile_package_apply.v1',intent,dry_run:false,status:'completed',root_package_ids:roots,items:roots.map(id=>({package_id:id,status:'installed',changed:true}))}}));\n";
+  const profile = JSON.stringify({
+    official_profile: {
+      authority: "one-person-lab-app",
+      apply_on: ["first_install", "explicit_restore"],
+      never_apply_on: ["app_update"],
+      desired_root_package_ids: ["opl-flow"]
+    }
+  });
+  await writeFile(path.join(officialRoot, "official-profile-package-apply.ts"), helper);
+  await writeFile(path.join(officialRoot, "app-product-profile.json"), profile);
+  await writeFile(path.join(officialRoot, "manifest.json"), JSON.stringify({
+    schema: "opl_app_official_profile_resources.v1",
+    authority: "one-person-lab-app",
+    helper_sha256: createHash("sha256").update(helper).digest("hex"),
+    profile_sha256: createHash("sha256").update(profile).digest("hex")
+  }));
+
+  const applyEnv = path.join(data, "fake-fw");
+  await mkdir(applyEnv, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: sandboxHome,
+    OPL_OFFICIAL_PROFILE_RESOURCES: resources,
+    OPL_DATA_DIR: data,
+    OPL_FRAMEWORK_PACKAGE_ROOT: undefined,
+    OPL_APP_OPL_BIN: undefined,
+    OPL_COMMAND: undefined
+  };
+  let prewarmResolve;
+  const prewarmCalled = new Promise((resolve) => {
+    prewarmResolve = resolve;
+  });
+  let prewarmCalls = 0;
+  const fakeHost = {
+    host: "127.0.0.1",
+    port: 0,
+    close: async () => {},
+    core: {
+      framework: {
+        client: {
+          async call(method, payload) {
+            if (method === "pack.inspect" && payload?.package_id === "opl-flow") {
+              prewarmCalls += 1;
+              prewarmResolve();
+              return { enabled: true, install_path: flowInstall, manifest: { identity: { id: "opl-flow" } } };
+            }
+            return {};
+          }
+        }
+      },
+      invoke: async () => {
+        env.OPL_FRAMEWORK_PACKAGE_ROOT = applyEnv;
+        return { readback: { exitCode: 0 } };
+      }
+    }
+  };
+  const started = await startHeadlessHost({
+    config: { address: "127.0.0.1", port: 0, shutdownTimeoutMs: 500, webRoot: directory },
+    createHost: async () => fakeHost,
+    env
+  });
+  t.after(() => started.host.close());
+  await prewarmCalled;
+  assert.equal(prewarmCalls, 1);
+  const repeat = await started.host.core.applyOfficialProfileWhenReady({ readback: { exitCode: 0 } });
+  assert.equal(repeat.status, "skipped");
+});
