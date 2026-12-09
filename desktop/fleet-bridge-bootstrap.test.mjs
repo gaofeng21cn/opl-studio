@@ -293,3 +293,66 @@ test("win32 Fleet Bridge independent OTA respects opt-out, verifies digest, and 
   });
   assert.deepEqual(bad, { status: "failed", reason: "download_or_digest_mismatch" });
 });
+
+test("linux systemd --user opl-link-host bootstrap installs, stays current, upgrades when CLI path changes, and honors opt-out", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "studio-linux-link-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const resourcesPath = path.join(root, "resources");
+  const localBin = path.join(root, ".local", "bin");
+  const cliV1 = path.join(localBin, "opl-link-host");
+  const cliV2 = path.join(root, "custom-bin", "opl-link-host");
+  const stateDir = path.join(root, ".local", "state", "opl");
+  const unitFile = path.join(root, ".config", "systemd", "user", "opl-link-host.service");
+  const calls = [];
+  await mkdir(resourcesPath, { recursive: true });
+  await mkdir(localBin, { recursive: true });
+  await mkdir(path.dirname(cliV2), { recursive: true });
+  await writeFile(cliV1, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await writeFile(cliV2, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+  const baseOptions = {
+    isPackaged: true,
+    platform: "linux",
+    resourcesPath,
+    homeDir: root,
+    env: {
+      OPL_STATE_DIR: stateDir,
+      OPL_APP_OPL_BIN: path.join(root, ".local", "share", "opl", "runtime", "current", "bin", "opl")
+    },
+    runCommand: async (command, args) => {
+      calls.push([command, ...args]);
+      return { stdout: "" };
+    }
+  };
+
+  // 1. Cold start installs and enables opl-link-host.service
+  assert.deepEqual(await ensureBundledFleetBridge(baseOptions), { status: "installed" });
+  const unitText = await readFile(unitFile, "utf8");
+  assert.match(unitText, /ExecStart=.*opl-link-host" "start" "--data-dir"/);
+  assert.match(unitText, /OPL_LINK_OPL_BIN=/);
+  assert.deepEqual(calls, [
+    ["systemctl", "--user", "daemon-reload"],
+    ["systemctl", "--user", "enable", "--now", "opl-link-host.service"]
+  ]);
+
+  // 2. Identical configuration returns current without reloading systemd
+  calls.length = 0;
+  assert.deepEqual(await ensureBundledFleetBridge(baseOptions), { status: "current" });
+  assert.deepEqual(calls, []);
+
+  // 3. Updated OPL_LINK_HOST_BIN upgrades unit and reloads systemd
+  assert.deepEqual(await ensureBundledFleetBridge({
+    ...baseOptions,
+    env: { ...baseOptions.env, OPL_LINK_HOST_BIN: cliV2 }
+  }), { status: "upgraded" });
+  assert.match(await readFile(unitFile, "utf8"), /custom-bin\/opl-link-host/);
+  assert.equal(calls.length, 2);
+
+  // 4. User removing opl-link-host.service is respected as opt-out unless userRequested: true
+  await rm(unitFile, { force: true });
+  calls.length = 0;
+  assert.deepEqual(await ensureBundledFleetBridge(baseOptions), { status: "opted_out" });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await ensureBundledFleetBridge({ ...baseOptions, userRequested: true }), { status: "installed" });
+  assert.equal(calls.length, 2);
+});

@@ -42,9 +42,13 @@ if [ -f /opt/opl/full-seed/opl/catalog-seed/catalog-index.json ]; then
   export OPL_FULL_RUNTIME_HOME="${OPL_FULL_RUNTIME_HOME:-/opt/opl/full-seed}"
 fi
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+if [ -f /app/scripts/headless/reconcile-opl-base-slot.mjs ]; then
+  node /app/scripts/headless/reconcile-opl-base-slot.mjs --runtime-root "${OPL_RUNTIME_ROOT}" --seed-dir /opt/opl-framework/runtime --quiet || true
+fi
 if [ -x "${OPL_RUNTIME_ROOT}/current/bin/opl" ] && [ -d "${OPL_RUNTIME_ROOT}/current/opl" ]; then
   export OPL_APP_OPL_BIN="${OPL_RUNTIME_ROOT}/current/bin/opl"
   export OPL_FRAMEWORK_PACKAGE_ROOT="${OPL_RUNTIME_ROOT}/current/opl"
+  export OPL_FRAMEWORK_UPDATE_TARGET_ROOT="${OPL_RUNTIME_ROOT}/current/opl"
 else
   export OPL_APP_OPL_BIN="${OPL_APP_OPL_BIN:-/opt/opl-framework/bin/opl}"
   export OPL_FRAMEWORK_PACKAGE_ROOT="${OPL_FRAMEWORK_PACKAGE_ROOT:-/opt/opl-framework/runtime}"
