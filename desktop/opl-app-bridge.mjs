@@ -17,34 +17,58 @@ const bridgeActions = new Set([
 const MAX_FRAME = 16 * 1024;
 
 async function control(controlPath, request, signal) {
+  if (signal?.aborted) {
+    throw signal.reason ?? new Error("OPL Link control request aborted");
+  }
   const info = await lstat(controlPath);
   if (!info.isSocket() || info.uid !== process.getuid() || (info.mode & 0o777) !== 0o600) {
     throw new Error("Private OPL Link control socket is unavailable");
   }
+  if (signal?.aborted) {
+    throw signal.reason ?? new Error("OPL Link control request aborted");
+  }
   return new Promise((resolve, reject) => {
     const socket = createConnection({ path: controlPath, signal });
     let buffer = "";
+    let settled = false;
+    let onAbort;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (onAbort) signal?.removeEventListener?.("abort", onAbort);
+      fn(value);
+    };
+    onAbort = () => {
+      socket.destroy();
+      finish(reject, signal?.reason ?? new Error("OPL Link control request aborted"));
+    };
+    signal?.addEventListener?.("abort", onAbort, { once: true });
     const read = line => {
       try {
         const reply = JSON.parse(line);
         if (reply.ok !== true) throw new Error(reply.code ?? "link_control_failed");
-        resolve(reply.value);
-      } catch (error) { reject(error); }
+        finish(resolve, reply.value);
+      } catch (error) { finish(reject, error); }
       socket.destroy();
     };
     socket.setEncoding("utf8");
-    socket.once("connect", () => socket.write(JSON.stringify(request) + "\n"));
+    socket.once("connect", () => {
+      if (!settled) socket.write(JSON.stringify(request) + "\n");
+    });
     socket.on("data", chunk => {
       buffer += chunk;
       if (buffer.length > 1024 * 1024) {
-        socket.destroy(new Error("OPL Link response exceeds the control limit"));
+        const err = new Error("OPL Link response exceeds the control limit");
+        socket.destroy(err);
+        finish(reject, err);
         return;
       }
       const newline = buffer.indexOf("\n");
       if (newline >= 0) read(buffer.slice(0, newline));
     });
     socket.once("end", () => read(buffer));
-    socket.once("error", reject);
+    socket.once("error", error => finish(reject, error));
+    socket.once("close", () => finish(reject, new Error("OPL Link control socket closed")));
   });
 }
 
@@ -77,8 +101,10 @@ async function removeStaleSocket(socketPath) {
   if (!info.isSocket() || info.uid !== process.getuid()) return false;
   const error = await new Promise(resolve => {
     const socket = createConnection({ path: socketPath, signal: AbortSignal.timeout(500) });
-    socket.once("connect", () => { socket.destroy(); resolve(null); });
-    socket.once("error", resolve);
+    const done = value => { socket.destroy(); resolve(value); };
+    socket.once("connect", () => done(null));
+    socket.once("error", err => done(err));
+    socket.once("close", () => done(null));
   });
   if (error?.code !== "ECONNREFUSED") return false;
   const current = await lstat(socketPath);
