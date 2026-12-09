@@ -149,16 +149,27 @@ export function embedLinuxFullRuntimeResources({
     throw new Error("Linux Full runtime embedding requires projectDir and resourcesDir");
   }
   const sourceDir = path.join(projectDir, "resources", "opl-studio-full-runtime");
-  for (const required of ["full-package-manifest.json", "opl-offline-seed.tar.zst"]) {
-    const file = path.join(sourceDir, required);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
-      throw new Error(`Linux Full runtime embedding requires ${required} under ${sourceDir}`);
-    }
+  const nestedManifest = path.join(sourceDir, "manifest", "full-package-manifest.json");
+  const flatManifest = path.join(sourceDir, "full-package-manifest.json");
+  const resolvedManifest = [nestedManifest, flatManifest].find(
+    (candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
+  );
+  if (!resolvedManifest) {
+    throw new Error(`Linux Full runtime embedding requires full-package-manifest.json under ${sourceDir}`);
+  }
+  const seedFile = path.join(sourceDir, "opl-offline-seed.tar.zst");
+  if (!fs.existsSync(seedFile) || !fs.statSync(seedFile).isFile()) {
+    throw new Error(`Linux Full runtime embedding requires opl-offline-seed.tar.zst under ${sourceDir}`);
   }
   const targetDir = path.join(resourcesDir, "opl-studio-full-runtime");
   fs.rmSync(targetDir, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(targetDir), { recursive: true });
   fs.cpSync(sourceDir, targetDir, { recursive: true });
+  const canonicalTargetManifest = path.join(targetDir, "manifest", "full-package-manifest.json");
+  if (!fs.existsSync(canonicalTargetManifest)) {
+    fs.mkdirSync(path.dirname(canonicalTargetManifest), { recursive: true });
+    fs.copyFileSync(resolvedManifest, canonicalTargetManifest);
+  }
   return { embedded: true, targetDir };
 }
 

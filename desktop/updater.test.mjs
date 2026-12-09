@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  compareOplUpdaterVersions,
   configureDesktopUpdaterQualification,
   configureDesktopUpdaterQualificationState,
   performDesktopUpdaterQualification,
@@ -672,4 +673,13 @@ test("Linux updater disables self-OTA on non-AppImage deb installs while enablin
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("compareOplUpdaterVersions orders multi-digit SemVer prereleases numerically", () => {
+  assert.ok(compareOplUpdaterVersions("1.0.1-beta.10", "1.0.1-beta.2") > 0);
+  assert.ok(compareOplUpdaterVersions("1.0.1-beta.2", "1.0.1-beta.10") < 0);
+  assert.ok(compareOplUpdaterVersions("1.0.1", "1.0.1-beta.10") > 0);
+  assert.ok(compareOplUpdaterVersions("26.12.591-nightly.10", "26.12.591-nightly.2") > 0);
+  assert.ok(compareOplUpdaterVersions("1.0.0", "26.12.591") > 0);
+  assert.equal(compareOplUpdaterVersions("1.0.1-beta.4", "1.0.1-beta.4"), 0);
 });

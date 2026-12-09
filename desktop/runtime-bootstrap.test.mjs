@@ -781,4 +781,28 @@ test("packaged Linux Stable Full activates into XDG runtime root and captures Li
   assert.equal(result.runtimeHome, path.join(homeDir, ".local", "share", "opl", "runtime", "current"));
   assert.equal(fs.existsSync(path.join(result.runtimeHome, "modules/mas/opl-package.json")), true);
   assert.equal(captureStableOfficialProfileIntent({ homeDir, env: {}, platform: "linux" }).status, "skipped");
+
+  // Flat full-package-manifest.json fallback (without manifest/ subdirectory) also resolves cleanly.
+  const flatHomeDir = path.join(root, "flat-home");
+  const flatFull = createOfflineSeedPayload(path.join(root, "linux-full-flat"), {
+    version: "1.0.6",
+    frameworkVersion: "2.0.0",
+    runtime_install_root_template: "~/.local/share/opl/runtime/current"
+  });
+  const flatResourceRoot = path.join(flatFull.resourcesPath, "opl-studio-full-runtime");
+  fs.renameSync(
+    path.join(flatResourceRoot, "manifest", "full-package-manifest.json"),
+    path.join(flatResourceRoot, "full-package-manifest.json")
+  );
+  fs.rmdirSync(path.join(flatResourceRoot, "manifest"));
+  const flatResult = await ensureStudioDesktopRuntime({
+    isPackaged: true,
+    resourcesPath: flatFull.resourcesPath,
+    homeDir: flatHomeDir,
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "linux",
+    identity: "stable"
+  });
+  assert.equal(flatResult.source, "packaged_payload");
+  assert.equal(flatResult.runtimeHome, path.join(flatHomeDir, ".local", "share", "opl", "runtime", "current"));
 });

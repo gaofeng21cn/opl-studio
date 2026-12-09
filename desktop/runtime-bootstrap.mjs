@@ -138,7 +138,9 @@ function isUsableRuntime(candidate) {
 
 async function resolvePayload(resourcesPath, identity, platform = process.platform) {
   const resourceRoot = path.join(resourcesPath, FULL_RUNTIME_RESOURCE_DIR);
-  const manifestPath = path.join(resourceRoot, "manifest", FULL_RUNTIME_MANIFEST);
+  const nestedManifestPath = path.join(resourceRoot, "manifest", FULL_RUNTIME_MANIFEST);
+  const flatManifestPath = path.join(resourceRoot, FULL_RUNTIME_MANIFEST);
+  const manifestPath = fs.existsSync(nestedManifestPath) ? nestedManifestPath : flatManifestPath;
   const manifest = readJsonRecord(manifestPath);
   if (!manifest) return null;
   const allowedTemplates = new Set([
