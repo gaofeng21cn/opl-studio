@@ -75,7 +75,10 @@ test('Stable build routes each platform with calendar assets and monotonic machi
     assert.ok(plan.args.includes('--config.extraMetadata.version=26.9.2491'));
     assert.ok(plan.args.includes('--config.extraMetadata.oplReleaseVersion=26.9.24'));
     assert.equal(plan.env.OPL_DESKTOP_RELEASE_IDENTITY, 'stable');
-    if (platform === 'linux') assert.ok(plan.args.includes('--config.linux.artifactName=One-Person-Lab-26.9.24-linux-x64.${ext}'));
+    if (platform === 'linux') {
+      assert.ok(plan.args.includes('--config.linux.artifactName=One-Person-Lab-26.9.24-linux-x64.${ext}'));
+      assert.ok(plan.args.includes('--config.appImage.artifactName=One-Person-Lab-26.9.24-linux-x64.${ext}'));
+    }
   }
 });
 

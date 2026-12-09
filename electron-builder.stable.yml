@@ -232,8 +232,6 @@ linux:
   target:
     - AppImage
     - deb
-appImage:
-  artifactName: One-Person-Lab-${env.OPL_RELEASE_VERSION}-linux-${arch}.${ext}
 deb:
   packageName: one-person-lab
   afterRemove: scripts/desktop/linux-after-remove.sh

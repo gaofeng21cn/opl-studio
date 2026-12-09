@@ -79,8 +79,12 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
     `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`,
     `--config.extraMetadata.oplShellFingerprint=${shellFingerprint}`, '--publish', 'never',
     ...(deferMacosNotarization ? ['--config.mac.notarize=false'] : []), ...builderOptions];
-  // Preserve the existing Linux installer namespace (x64, rather than Debian's amd64).
-  if (platform === 'linux') args.push(`--config.linux.artifactName=One-Person-Lab-${display}-linux-${arch}.` + "${ext}");
+  // Preserve the existing Linux installer namespace (x64, rather than Debian's amd64 or AppImage's x86_64).
+  if (platform === 'linux') {
+    const linuxArtifactName = `One-Person-Lab-${display}-linux-${arch}.` + "${ext}";
+    args.push(`--config.linux.artifactName=${linuxArtifactName}`);
+    args.push(`--config.appImage.artifactName=${linuxArtifactName}`);
+  }
   return { platform, arch, directoryOnly, reuseRenderer, display, machine, shellFingerprint, args, env: commandEnvironment };
 }
 
