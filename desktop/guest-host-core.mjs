@@ -1,9 +1,18 @@
 import { createGuestRpc } from "./windows-guest-rpc.mjs";
 
-export function nativeHostOptions(native) {
+const optionalPlatformMethods = ["readFleetBridgeStatus", "setFleetBridgeLinkEnabled", "openFleetBridge"];
+
+export function nativeHostOptions(native, allowedMethods = []) {
+  const enabledOptional = Array.isArray(allowedMethods)
+    ? optionalPlatformMethods.filter(name => allowedMethods.includes(name))
+    : [];
+  const methods = [
+    "beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths",
+    "releaseInputs", "notifyCompletion", "accessWorkspacePath", "installFleetBridge",
+    ...enabledOptional
+  ];
   return {
-    platform: Object.fromEntries(["beginWindowDrag", "pickFiles", "pickDirectory", "classifyInputPaths", "releaseInputs", "notifyCompletion", "accessWorkspacePath", "installFleetBridge"]
-      .map(name => [name, value => native(`platform.${name}`, value)])),
+    platform: Object.fromEntries(methods.map(name => [name, value => native(`platform.${name}`, value)])),
     nativeUpdater: { perform: (operation, value) => native("updater", { operation, value }) },
     carrierDiagnostics: { read: () => native("diagnostics.read"), openLogDirectory: () => native("diagnostics.openLogDirectory"),
       setLogDirectory: value => native("diagnostics.setLogDirectory", value) }

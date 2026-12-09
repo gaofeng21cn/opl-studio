@@ -53,8 +53,8 @@ function fixture({ verifyPayload = () => {} } = {}) {
     spawnGuestHost: entry => { assert.match(entry, /^\/home\/opl\/\.opl\/studio-host\/[0-9a-f]{64}\/opl-wsl-host\/desktop\/windows-guest-host\.mjs$/); spawned = true; return child; },
     close: async () => { child.emit("close", 0); }
   };
-  const proxy = () => createWindowsGuestHost({ windowsRuntime: runtime, resourcesPath: "C:\\App\\resources", userDataPath: "C:\\UserData",
-    version: "26.9.24", instanceId: "instance", canonicalThreadHost: "NATIVE-WINDOWS", verifyPayload, readFile: () => JSON.stringify({ schema: "opl_studio_windows_guest_host.v1", platform: "linux", arch: "x64",
+  const proxy = (schema = "opl_studio_windows_guest_host.v1") => createWindowsGuestHost({ windowsRuntime: runtime, resourcesPath: "C:\\App\\resources", userDataPath: "C:\\UserData",
+    version: "26.9.24", instanceId: "instance", canonicalThreadHost: "NATIVE-WINDOWS", verifyPayload, readFile: () => JSON.stringify({ schema, platform: "linux", arch: "x64",
       entry: "desktop/windows-guest-host.mjs", shell_ref: "a".repeat(40), package_lock_sha256: "b".repeat(64) }),
     platform: {
       pickFiles: async () => [{ kind: "file", name: "a b.pdf", path: "C:\\files\\a b.pdf" }],
@@ -74,7 +74,7 @@ function fixture({ verifyPayload = () => {} } = {}) {
 
 test("guest stdio proxy retains Linux Framework/Codex ownership and forwards events, files and native services", async context => {
   const fx = fixture(); context.after(() => fx.cleanup());
-  const proxy = await fx.proxy();
+  const proxy = await fx.proxy("opl_studio_windows_guest_host.v2");
   assert.equal(fx.progress.at(-1).stage, "ready");
   assert.equal(fx.bootOptions().env.CODEX_HOME, "/home/opl/.codex");
   assert.equal(fx.bootOptions().workspaceRoot, "/home/opl/code");
@@ -83,6 +83,7 @@ test("guest stdio proxy retains Linux Framework/Codex ownership and forwards eve
   assert.equal(fx.bootOptions().channelBindingFile, "/mnt/c/UserData/channel-transport-bindings.json");
   assert.equal(fx.bootOptions().env.OPL_DATA_DIR, "/mnt/c/UserData");
   assert.equal(fx.bootOptions().env.OPL_STATE_DIR, "/home/opl/.local/state/opl");
+  assert.equal(fx.bootOptions().env.OPL_LINK_COMPANION_DATA_DIR, "/home/opl/.local/state/opl/link-companion");
   assert.equal(fx.bootOptions().env.OPL_APP_HOST_KIND, "desktop");
   assert.equal(fx.bootOptions().env.OPL_FRAMEWORK_PACKAGE_ROOT, "/home/opl/.opl/one-person-lab");
   assert.equal(fx.bootOptions().env.OPL_FRAMEWORK_UPDATE_TARGET_ROOT, fx.bootOptions().env.OPL_FRAMEWORK_PACKAGE_ROOT);
@@ -108,7 +109,7 @@ test("guest stdio proxy retains Linux Framework/Codex ownership and forwards eve
 
 test("guest idle lease reserves admission through parent callback and permits updater shutdown without deadlock", async context => {
   const fx = fixture(); context.after(() => fx.cleanup());
-  const proxy = await fx.proxy();
+  const proxy = await fx.proxy("opl_studio_windows_guest_host.v2");
   let release, entered;
   const inside = new Promise(resolve => { entered = resolve; });
   const hold = new Promise(resolve => { release = resolve; });

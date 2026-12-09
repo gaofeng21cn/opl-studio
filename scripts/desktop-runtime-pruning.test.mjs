@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parse } from "yaml";
 import { getConfig } from "app-builder-lib/out/util/config/config.js";
-import { FileMatcher, getMainFileMatchers, getNodeModuleFileMatcher } from "app-builder-lib/out/fileMatcher.js";
+import { FileMatcher, getFileMatchers, getMainFileMatchers, getNodeModuleFileMatcher } from "app-builder-lib/out/fileMatcher.js";
 import { Platform } from "app-builder-lib";
 import { isPackagerExcludedNodeModulesEntry } from "./desktop/prepare-wsl-host-payload.mjs";
 
@@ -113,5 +113,51 @@ test("WSL host node_modules pruning keeps nested runtime dirs like yaml/dist/doc
     "node_modules/foo/lib/index.js.map"
   ]) {
     assert.equal(isPackagerExcludedNodeModulesEntry(pruned), true, `must prune non-runtime path: ${pruned}`);
+  }
+});
+
+test("electron-builder.stable.yml keeps Windows Electron thin inside app.asar while preserving macOS/Linux unpacked hosts", async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "opl-win-asar-pruning-"));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const builderCfg = await getConfig(root, path.join(root, "electron-builder.stable.yml"), null);
+  const packagerInfo = {
+    info: {
+      projectDir: root,
+      buildResourcesDir: path.join(root, "assets"),
+      config: builderCfg,
+      debugLogger: { isEnabled: false }
+    }
+  };
+  const winOpts = builderCfg.win;
+  assert.equal(winOpts.asar.smartUnpack, false);
+  const winUnpackMatchers = getFileMatchers(builderCfg, "asarUnpack", temp, {
+    defaultSrc: root,
+    globalOutDir: path.join(root, "out"),
+    customBuildOptions: winOpts,
+    macroExpander: v => v
+  });
+  assert.ok(winUnpackMatchers && winUnpackMatchers.length > 0);
+  const winUnpackFilter = winUnpackMatchers[0].createFilter();
+  assert.equal(winUnpackFilter(path.join(root, "node_modules/zod/package.json"), { isDirectory: () => false }), false);
+  assert.equal(winUnpackFilter(path.join(root, "desktop/main.mjs"), { isDirectory: () => false }), false);
+
+  const winNmFilter = getNodeModuleFileMatcher(root, temp, v => v, winOpts, packagerInfo.info).createFilter();
+  assert.equal(winNmFilter(path.join(root, "node_modules/pnpm/dist/pnpm.cjs"), { isDirectory: () => false }), false);
+  assert.equal(winNmFilter(path.join(root, "node_modules/@pnpm/exe/package.json"), { isDirectory: () => false }), false);
+  assert.equal(winNmFilter(path.join(root, "node_modules/electron-updater/package.json"), { isDirectory: () => false }), true);
+  assert.equal(winNmFilter(path.join(root, "node_modules/semver/package.json"), { isDirectory: () => false }), true);
+  assert.equal(winNmFilter(path.join(root, "node_modules/zod/package.json"), { isDirectory: () => false }), true);
+  assert.equal(winNmFilter(path.join(root, "node_modules/@gaofeng21cn/opl-framework-bridge/package.json"), { isDirectory: () => false }), true);
+
+  for (const plat of [Platform.MAC, Platform.LINUX]) {
+    const platOpts = builderCfg[plat.buildConfigurationKey];
+    const platUnpackMatchers = getFileMatchers(builderCfg, "asarUnpack", temp, {
+      defaultSrc: root,
+      globalOutDir: path.join(root, "out"),
+      customBuildOptions: platOpts,
+      macroExpander: v => v
+    });
+    const platUnpackFilter = platUnpackMatchers[0].createFilter();
+    assert.equal(platUnpackFilter(path.join(root, "node_modules/zod/package.json"), { isDirectory: () => false }), true);
   }
 });

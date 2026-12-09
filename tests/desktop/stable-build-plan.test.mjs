@@ -242,6 +242,78 @@ test('Windows guest Host requires its Linux dependency closure and exact source 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('Windows guest Host v2 ships archive-only payloads without unpacked node_modules on NTFS', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-host-v2-'));
+  try {
+    const shellRef = 'a'.repeat(40);
+    const ntfsNames = [
+      'package-lock.json',
+      'guest-host.tar.gz',
+      'runtime/node.tar.gz',
+      'runtime/codex.tar.gz',
+      'runtime/opl-install.sh',
+      'desktop/windows-bootstrap.sh',
+      'desktop/windows-guest-stage.mjs',
+      'desktop/windows-guest-inspect.mjs',
+      'desktop/windows-framework-install.mjs',
+      'packages/host-kit/official-profile.mjs',
+      'resources/opl-official-profile/manifest.json',
+      'resources/opl-official-profile/app-product-profile.json',
+      'resources/opl-official-profile/official-profile-package-apply.ts',
+    ];
+    for (const name of ntfsNames) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), '{}');
+    }
+    const archivedNames = [
+      'package.json',
+      'package-lock.json',
+      'desktop/windows-guest-host.mjs',
+      'desktop/windows-guest-rpc.mjs',
+      'desktop/guest-host-core.mjs',
+      'desktop/node-host-runtime.mjs',
+      'desktop/node-host-policy.json',
+      'desktop/windows-runtime.mjs',
+      'packages/host-kit/official-profile.mjs',
+      'node_modules/@gaofeng21cn/opl-mcp-apps/lib/index.mjs',
+      'node_modules/@gaofeng21cn/opl-host-core/lib/index.mjs',
+      'node_modules/@deepseek-ai/cordis/package.json',
+    ];
+    const hash = crypto.createHash('sha256').update('{}').digest('hex');
+    const manifest = {
+      schema: 'opl_studio_windows_guest_host.v2',
+      platform: 'linux',
+      arch: 'x64',
+      entry: 'desktop/windows-guest-host.mjs',
+      shell_ref: shellRef,
+      node_version: 'v24.21.0',
+      package_lock_sha256: hash,
+      bootstrap: {
+        node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: '24.21.0' },
+        codex: { path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex', archive: 'runtime/codex.tar.gz', version: '0.157.0' },
+        framework_ref: 'b'.repeat(40),
+        framework_installer: 'runtime/opl-install.sh',
+      },
+      files: [...ntfsNames].sort((a, b) => a.localeCompare(b)).map(name => ({ path: name, sha256: hash })),
+      archive_files: [...archivedNames].sort((a, b) => a.localeCompare(b)).map(name => ({ path: name, sha256: hash })),
+    };
+    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest));
+    assert.equal(validateWslHostPayload(root, shellRef).schema, 'opl_studio_windows_guest_host.v2');
+
+    // Reject v2 if unpacked node_modules accidentally leaks onto NTFS.
+    fs.mkdirSync(path.join(root, 'node_modules/leak'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules/leak/index.js'), '');
+    assert.throws(() => validateWslHostPayload(root, shellRef), /must not ship unpacked node_modules/);
+    fs.rmSync(path.join(root, 'node_modules'), { recursive: true, force: true });
+
+    // Reject v2 if required archive closure entry is omitted.
+    const broken = structuredClone(manifest);
+    broken.archive_files = broken.archive_files.filter(entry => entry.path !== 'desktop/windows-guest-host.mjs');
+    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(broken));
+    assert.throws(() => validateWslHostPayload(root, shellRef), /Missing archived Windows guest Host payload entry/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 
 test('payload environment preserves the Stable display and machine identities used by the builder', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-stable-payload-env-'));

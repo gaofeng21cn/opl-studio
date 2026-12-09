@@ -64,6 +64,19 @@ test("Aion standalone Codex remains discoverable with the same custom CODEX_HOME
   assert.equal(env.CODEX_HOME, codexHome);
 });
 
+test("desktop launches preserve mixed-case Path entries on canonical PATH", () => {
+  const sysDir = path.join(path.sep, "win", "System32");
+  const extraDir = path.join(path.sep, "win", "root");
+  const resolved = resolveDesktopRuntimeEnvironment({
+    env: { Path: `${sysDir}${path.delimiter}${extraDir}` },
+    homeDir: path.join(path.sep, "Users", "gaofe"),
+    readDirectory: () => [],
+    executable: () => false
+  });
+  assert.equal(resolved.Path, undefined);
+  assert.ok(resolved.PATH.split(path.delimiter).includes(sysDir));
+});
+
 test("Finder launches prefer the Homebrew Framework OPL over an older Node-version shim", () => {
   const homeDir = "/Users/opl";
   const homebrewOpl = "/opt/homebrew/bin/opl";

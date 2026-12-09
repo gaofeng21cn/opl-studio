@@ -14,7 +14,10 @@ import { createAppLogDirectoryController } from "./app-log-directory.mjs";
 import { resolveDesktopRuntimeEnvironment } from "./process-environment.mjs";
 import { prepareDesktopCodexRuntime } from "./codex-offline-seed.mjs";
 import { prepareDesktopAgyRuntime } from "./agy-offline-seed.mjs";
-import { activateInstalledStudioRuntime, ensureBundledFleetBridge, ensureStudioDesktopRuntime, ensureDesktopHostNode, desktopBootstrapFailure } from "./runtime-bootstrap.mjs";
+import {
+  activateInstalledStudioRuntime, ensureBundledFleetBridge, ensureStudioDesktopRuntime, ensureDesktopHostNode,
+  desktopBootstrapFailure, openWindowsFleetBridge, readWindowsFleetBridgeStatus, setWindowsFleetBridgeLinkEnabled
+} from "./runtime-bootstrap.mjs";
 import { captureOfficialProfileAdmission, officialProfileStateDirectory, startOfficialProfileFirstInstall } from "../packages/host-kit/official-profile.mjs";
 import { createShutdownController } from "./shutdown.mjs";
 import { createDesktopTray } from "./tray.mjs";
@@ -425,7 +428,7 @@ async function createDesktopHost(appLogDirectory) {
   });
   let nodeHost = windowsRuntime ? null : await ensureDesktopHostNode({ runtime, resourcesPath: process.resourcesPath, homeDir, env: runtime?.env ?? process.env });
   let runtimeEnvironment = nodeHost ? { ...(runtime?.env ?? process.env),
-    PATH: [path.dirname(nodeHost.command), (runtime?.env ?? process.env).PATH].filter(Boolean).join(path.delimiter)
+    PATH: [path.dirname(nodeHost.command), (runtime?.env ?? process.env).PATH ?? (runtime?.env ?? process.env).Path].filter(Boolean).join(path.delimiter)
   } : process.env;
   const activationEnvironment = resolveDesktopRuntimeEnvironment({
     env: {
@@ -472,7 +475,7 @@ async function createDesktopHost(appLogDirectory) {
     }
     nodeHost = await ensureDesktopHostNode({ runtime, resourcesPath: process.resourcesPath, homeDir, env: runtime?.env ?? process.env });
     runtimeEnvironment = { ...(runtime?.env ?? process.env),
-      PATH: [path.dirname(nodeHost.command), (runtime?.env ?? process.env).PATH].filter(Boolean).join(path.delimiter)
+      PATH: [path.dirname(nodeHost.command), (runtime?.env ?? process.env).PATH ?? (runtime?.env ?? process.env).Path].filter(Boolean).join(path.delimiter)
     };
   }
   if (desktopSetupSnapshot?.status === 'running') reportDesktopSetup({ stage: 'checking_components' });
@@ -496,7 +499,14 @@ async function createDesktopHost(appLogDirectory) {
   }
   const fleetBridgeBootstrap = {
     isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, homeDir,
-    env: { ...hostEnvironment, ...(nodeHost?.command ? { OPL_FLEET_BRIDGE_NODE_BIN: nodeHost.command } : {}) }
+    env: {
+      ...hostEnvironment,
+      ...(nodeHost?.command
+        ? { OPL_FLEET_BRIDGE_NODE_BIN: nodeHost.command }
+        : process.platform === "win32"
+          ? { OPL_FLEET_BRIDGE_NODE_BIN: process.execPath, OPL_FLEET_BRIDGE_NODE_IS_ELECTRON: "1" }
+          : {})
+    }
   };
   const fleetBridgeSetup = ensureBundledFleetBridge(fleetBridgeBootstrap).then(result => {
     if (result.status === "failed") console.warn("[OPL:fleet-bridge-bootstrap]", result.reason);
@@ -519,6 +529,20 @@ async function createDesktopHost(appLogDirectory) {
         await fleetBridgeSetup;
         return ensureBundledFleetBridge({ ...fleetBridgeBootstrap, userRequested: true });
       },
+      ...(process.platform === "win32" ? {
+        readFleetBridgeStatus: async () => {
+          await fleetBridgeSetup;
+          return readWindowsFleetBridgeStatus(fleetBridgeBootstrap);
+        },
+        setFleetBridgeLinkEnabled: async ({ enabled } = {}) => {
+          await fleetBridgeSetup;
+          return setWindowsFleetBridgeLinkEnabled({ ...fleetBridgeBootstrap, enabled });
+        },
+        openFleetBridge: async ({ showPanel = true } = {}) => {
+          await fleetBridgeSetup;
+          return openWindowsFleetBridge({ ...fleetBridgeBootstrap, showPanel });
+        }
+      } : {}),
       accessWorkspacePath: async ({ path: filePath, action }) => {
         if (action === "reveal") {
           shell.showItemInFolder(filePath);

@@ -106,7 +106,9 @@ export async function createLinkCompanion({
   internet
 } = {}) {
   const root = path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio");
-  const dataDir = path.join(root, "link-companion");
+  const dataDir = env.OPL_LINK_COMPANION_DATA_DIR?.trim()
+    ? path.resolve(env.OPL_LINK_COMPANION_DATA_DIR.trim())
+    : path.join(root, "link-companion");
   const legacyStoreFile = env.OPL_LINK_DEVICES_FILE ?? path.join(root, "link-devices.json");
   const targetStoreFile = path.join(dataDir, DEVICE_STATE);
   const harnessesFile = path.join(dataDir, "link-embedded-harnesses.json");

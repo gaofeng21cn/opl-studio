@@ -53,6 +53,7 @@ export function FirstInstallProgress({ snapshot, locale, operations, readError, 
     enabling_wsl: ['正在启用 Windows 运行环境', 'Enabling the Windows runtime'],
     installing_owned_distribution: ['正在安装本机运行环境', 'Installing the local runtime'],
     initializing_guest: ['正在准备本机组件', 'Preparing local components'],
+    starting_guest_host: ['正在启动本机运行环境', 'Starting local runtime'],
     validating_routes: ['正在检查本机组件', 'Checking local components'],
   };
   const title = snapshot.status === 'unconfirmed' ? (zh ? '上次准备结果待确认' : 'Previous setup result needs checking') : finished ? (zh ? '官方智能体已准备完成' : 'Official agents are ready')

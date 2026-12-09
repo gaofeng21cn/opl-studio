@@ -123,6 +123,15 @@ mac:
 dmg:
   format: ULFO
 win:
+  asar:
+    smartUnpack: false
+  asarUnpack:
+    - "!desktop/**/*"
+    - "!src/host/**/*"
+    - "!packages/host-kit/**/*.mjs"
+    - "!packages/host-contracts/thread-error.mjs"
+    - "!node_modules/**/*"
+    - "!package.json"
   files:
     - desktop/**/*
     - dist/desktop/**/*
@@ -151,15 +160,26 @@ win:
     - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
     - "!node_modules/simple-icons/{index.js,index.mjs}"
     - "!node_modules/**/prebuilds/{darwin-*,linux-*,android-*}/**"
+    - "!node_modules/pnpm/**"
+    - "!node_modules/@pnpm/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@img/**"
+    - "!node_modules/node-pty/**"
+    - "!node_modules/koffi/**"
+    - "!node_modules/@vscode/**"
+    - "!node_modules/react-dom/**"
+    - "!node_modules/@mermaid-js/**"
+    - "!node_modules/@google/**"
+    - "!node_modules/openai/**"
+    - "!node_modules/@opentelemetry/**"
   extraResources:
     - from: resources/opl-wsl-host
       to: opl-wsl-host
-    # electron-builder excludes the root-level node_modules of an extraResources
-    # directory (app-builder-lib filter.js). Declaring it as its own entry keeps
-    # the guest Host dependency closure inside the packaged payload, matching the
-    # manifest.json inventory that prepare-wsl-host-payload.mjs writes.
-    - from: resources/opl-wsl-host/node_modules
-      to: opl-wsl-host/node_modules
+    - from: resources
+      to: .
+      filter:
+        - opl-fleet-bridge/manifest.json
+        - opl-fleet-bridge/OPL-Fleet-Bridge-Windows-Embedded.zip
   icon: assets/branding/opl-studio.png
   # Stable Windows publishes only the NSIS installer, blockmap, and latest.yml;
   # building an unused portable zip added ~9 minutes per release and was immediately deleted.

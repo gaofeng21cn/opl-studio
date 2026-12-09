@@ -1220,3 +1220,28 @@ select {
   margin-inline-end: 0;
   -webkit-font-smoothing: antialiased;
 }
+
+.opl-studio-dsh-root [class*="sessionRow_"] [class*="title_"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.opl-studio-dsh-root [class*="sessionRow_"] [data-marquee] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+
+.opl-studio-dsh-root [class*="sessionRow_"] [data-marquee] > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: none !important;
+  transform: none !important;
+}

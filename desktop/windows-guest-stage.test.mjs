@@ -23,6 +23,27 @@ test('guest Host staging verifies the transferred closure, cache reuse, and tamp
  fs.rmSync(cache,{recursive:true});fs.appendFileSync(path.join(source,'guest-host.tar.gz'),'tampered');assert.throws(()=>stageWindowsGuestHost(source,digest,cache),/archive digest mismatch/);
  assert.throws(()=>stageWindowsGuestHost(source,'0'.repeat(64),cache),/manifest digest mismatch/);
 });
+test('guest Host v2 staging validates archive_files without requiring unpacked node_modules on NTFS', context => {
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'opl-stage-v2-test-'));
+ context.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const source=path.join(root,'source'),archiveSrc=path.join(root,'archive-src'),cache=path.join(root,'cache');
+ fs.mkdirSync(path.join(source,'desktop'),{recursive:true});
+ fs.mkdirSync(path.join(archiveSrc,'desktop'),{recursive:true});
+ fs.mkdirSync(path.join(archiveSrc,'node_modules/pkg'),{recursive:true});
+ const entry='desktop/windows-guest-host.mjs',dep='node_modules/pkg/index.js';
+ fs.writeFileSync(path.join(archiveSrc,entry),'export const fixture = true;');
+ fs.writeFileSync(path.join(archiveSrc,dep),'export const dep = 1;');
+ assert.equal(spawnSync('tar',['-czf',path.join(source,'guest-host.tar.gz'),entry,dep],{cwd:archiveSrc,env:{...process.env,COPYFILE_DISABLE:'1'}}).status,0);
+ const archiveFiles=[entry,dep].map(name=>({path:name,sha256:sha(fs.readFileSync(path.join(archiveSrc,name)))})).sort((a,b)=>a.path.localeCompare(b.path));
+ const files=[{path:'guest-host.tar.gz',sha256:sha(fs.readFileSync(path.join(source,'guest-host.tar.gz')))}];
+ const manifest=JSON.stringify({schema:'opl_studio_windows_guest_host.v2',entry,files,archive_files:archiveFiles});
+ fs.writeFileSync(path.join(source,'manifest.json'),manifest);
+ const digest=sha(manifest);
+ const first=stageWindowsGuestHost(source,digest,cache);
+ assert.equal(first.reused,false);
+ assert.equal(fs.existsSync(path.join(cache,digest,'opl-wsl-host',dep)),true);
+ assert.equal(stageWindowsGuestHost(source,digest,cache).reused,true);
+});
 test('guest shutdown discards late Codex events and rejects new requests', async () => {
  const input=new PassThrough(),output=new PassThrough();let written='';output.on('data',b=>written+=b);
  const rpc=createGuestRpc({input,output,onRequest:async()=>({})});rpc.close();

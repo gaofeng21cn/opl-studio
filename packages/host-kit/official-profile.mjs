@@ -28,10 +28,15 @@ function frameworkCoreReady(result) {
   return exitCode === 0;
 }
 
-export function officialProfileStateDirectory({ homeDir = os.homedir(), env = process.env } = {}) {
+export function officialProfileStateDirectory({ homeDir = os.homedir(), env = process.env, platform = process.platform } = {}) {
   if (env.OPL_STATE_DIR?.trim()) return path.resolve(env.OPL_STATE_DIR);
   const data = env.OPL_DATA_DIR?.trim();
-  return data ? path.join(path.resolve(data), "opl", "state") : path.join(homeDir, "Library", "Application Support", "OPL", "state");
+  if (data) return path.join(path.resolve(data), "opl", "state");
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim() || env.LocalAppData?.trim() || path.join(homeDir, "AppData", "Local");
+    return path.join(localAppData, "OPL", "state");
+  }
+  return path.join(homeDir, "Library", "Application Support", "OPL", "state");
 }
 
 /** Capture before bootstrap creates owner state. Existing users never become first installs. */

@@ -9,12 +9,30 @@ stage payload_validation
 payload=${1:?Missing packaged Linux payload}
 [[ "$payload" == /mnt/*/opl-wsl-host ]] || { printf 'Invalid OPL bootstrap payload path.\n' >&2; exit 64; }
 [[ "$(id -u)" == 0 ]] || { printf 'OPL guest bootstrap requires root.\n' >&2; exit 64; }
-[[ -x "$payload/runtime/node/bin/node" ]] || { printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
+
+payload_mode=""
+bootstrap_node=""
+if [[ -f "$payload/runtime/node.tar.gz" && -f "$payload/runtime/codex.tar.gz" ]]; then
+  payload_mode="v2"
+  install -d -m 0755 /opt/opl/studio-runtime
+  rm -rf /opt/opl/studio-runtime/node.pending
+  mkdir -p /opt/opl/studio-runtime/node.pending
+  tar -xzf "$payload/runtime/node.tar.gz" --no-same-owner -C /opt/opl/studio-runtime/node.pending
+  bootstrap_node="/opt/opl/studio-runtime/node.pending/bin/node"
+elif [[ -x "$payload/runtime/node/bin/node" ]]; then
+  payload_mode="v1"
+  bootstrap_node="$payload/runtime/node/bin/node"
+else
+  printf 'Packaged Linux Node is unavailable.\n' >&2
+  exit 69
+fi
+[[ -x "$bootstrap_node" ]] || { printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
+
 legacy_identity=0
 if [[ -f /etc/opl/identity.json ]] || [[ -f /etc/opl-studio/identity.json ]]; then legacy_identity=1; fi
 
 export DEBIAN_FRONTEND=noninteractive
-if ! "$payload/runtime/node/bin/node" -v >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+if ! "$bootstrap_node" -v >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
   stage system_dependencies
   apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
   apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends libatomic1
@@ -23,24 +41,33 @@ fi
 
 # The host already verifies the full payload inventory. Recheck the exact
 # bootstrap paths before privileged guest installation, without eval or shell text.
-mapfile -t binding < <("$payload/runtime/node/bin/node" --input-type=module - "$payload" <<'NODE'
+if ! mapfile -t binding < <("$bootstrap_node" --input-type=module - "$payload" "$payload_mode" <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-const root=process.argv[2], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
+const root=process.argv[2], mode=process.argv[3], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 const b=manifest.bootstrap;
-if(manifest.schema!=='opl_studio_windows_guest_host.v1'||b?.node?.root!=='runtime/node'
+const isV2=manifest.schema==='opl_studio_windows_guest_host.v2';
+if((mode==='v2'?!isV2:manifest.schema!=='opl_studio_windows_guest_host.v1')
+  ||b?.node?.root!=='runtime/node'
   ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'||b?.framework_installer!=='runtime/opl-install.sh'
   ||!/^v?\d+\.\d+\.\d+$/.test(b.node.version)||!/^\d+\.\d+\.\d+$/.test(b.codex.version)
-  ||! /^[0-9a-f]{40}$/.test(b.framework_ref)) throw Error('Invalid bootstrap manifest');
-for(const relative of ['runtime/node/bin/node',b.codex.path,b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs']) {
+  ||! /^[0-9a-f]{40}$/.test(b.framework_ref)
+  ||(isV2&&(b?.node?.archive!=='runtime/node.tar.gz'||b?.codex?.archive!=='runtime/codex.tar.gz'))) throw Error('Invalid bootstrap manifest');
+const required = isV2
+  ? ['runtime/node.tar.gz','runtime/codex.tar.gz',b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']
+  : ['runtime/node/bin/node',b.codex.path,b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs'];
+for(const relative of required) {
   const expected=manifest.files.find(item=>item.path===relative)?.sha256;
-  if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error('Bootstrap byte mismatch');
+  if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
 }
 console.log(b.framework_ref);console.log(b.node.version);console.log(b.codex.version);
 NODE
-)
-[[ ${#binding[@]} == 3 ]] || { printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
+); then
+  rm -rf /opt/opl/studio-runtime/node.pending
+  exit 65
+fi
+[[ ${#binding[@]} == 3 ]] || { rm -rf /opt/opl/studio-runtime/node.pending; printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
 framework_ref=${binding[0]}
 
 stage system_dependencies
@@ -67,17 +94,36 @@ if ! id opl >/dev/null 2>&1; then useradd --create-home --shell /bin/bash opl; f
 [[ "$(getent passwd opl | cut -d: -f6)" == /home/opl ]] || { printf 'OPL guest user has an unexpected home.\n' >&2; exit 65; }
 install -d -m 0755 /opt/opl/studio-runtime /opt/opl/studio-bootstrap /etc/opl-studio
 stage runtime_install
-for binding in node:node codex:codex-root; do
-  source=${binding%%:*}
-  target=${binding##*:}
-  rm -rf "/opt/opl/studio-runtime/$target.pending"
-  cp -a "$payload/runtime/$source" "/opt/opl/studio-runtime/$target.pending"
-  if [[ -e "/opt/opl/studio-runtime/$target" ]]; then
-    rm -rf "/opt/opl/studio-runtime/$target.previous"
-    mv "/opt/opl/studio-runtime/$target" "/opt/opl/studio-runtime/$target.previous"
+if [[ "$payload_mode" == "v2" ]]; then
+  # /opt/opl/studio-runtime/node.pending was already extracted from node.tar.gz inside Linux.
+  if [[ -e "/opt/opl/studio-runtime/node" ]]; then
+    rm -rf "/opt/opl/studio-runtime/node.previous"
+    mv "/opt/opl/studio-runtime/node" "/opt/opl/studio-runtime/node.previous"
   fi
-  mv "/opt/opl/studio-runtime/$target.pending" "/opt/opl/studio-runtime/$target"
-done
+  mv "/opt/opl/studio-runtime/node.pending" "/opt/opl/studio-runtime/node"
+  rm -rf "/opt/opl/studio-runtime/codex-root.pending"
+  mkdir -p "/opt/opl/studio-runtime/codex-root.pending"
+  tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "/opt/opl/studio-runtime/codex-root.pending"
+  chmod +x /opt/opl/studio-runtime/node/bin/node /opt/opl/studio-runtime/node/bin/npm /opt/opl/studio-runtime/node/bin/npx || true
+  chmod +x /opt/opl/studio-runtime/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex || true
+  if [[ -e "/opt/opl/studio-runtime/codex-root" ]]; then
+    rm -rf "/opt/opl/studio-runtime/codex-root.previous"
+    mv "/opt/opl/studio-runtime/codex-root" "/opt/opl/studio-runtime/codex-root.previous"
+  fi
+  mv "/opt/opl/studio-runtime/codex-root.pending" "/opt/opl/studio-runtime/codex-root"
+else
+  for binding in node:node codex:codex-root; do
+    source=${binding%%:*}
+    target=${binding##*:}
+    rm -rf "/opt/opl/studio-runtime/$target.pending"
+    cp -a "$payload/runtime/$source" "/opt/opl/studio-runtime/$target.pending"
+    if [[ -e "/opt/opl/studio-runtime/$target" ]]; then
+      rm -rf "/opt/opl/studio-runtime/$target.previous"
+      mv "/opt/opl/studio-runtime/$target" "/opt/opl/studio-runtime/$target.previous"
+    fi
+    mv "/opt/opl/studio-runtime/$target.pending" "/opt/opl/studio-runtime/$target"
+  done
+fi
 install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
 for command in node npm npx; do ln -sfn "/opt/opl/studio-runtime/node/bin/$command" "/usr/local/bin/$command"; done
 ln -sfn /opt/opl/studio-runtime/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex /usr/local/bin/codex
@@ -99,7 +145,7 @@ runuser -u opl -- /usr/bin/env HOME=/home/opl CODEX_HOME=/home/opl/.codex OPL_ST
   /usr/local/bin/node "$payload/desktop/windows-framework-install.mjs" "$payload"
 
 stage runtime_identity
-"$payload/runtime/node/bin/node" --input-type=module - "$payload" <<'NODE'
+/usr/local/bin/node --input-type=module - "$payload" <<'NODE'
 import fs from 'node:fs';import crypto from 'node:crypto';import path from 'node:path';
 const manifest=JSON.parse(fs.readFileSync(path.join(process.argv[2],'manifest.json'),'utf8'));
 const file='/etc/opl-studio/identity.json';
