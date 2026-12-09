@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,9 +42,24 @@ function verifyRootfsArchive(file) {
   return expandedBytes;
 }
 
+function sha256FileHex(file) {
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, "r");
+  try {
+    let bytesRead;
+    while ((bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
 export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs, studioVersion = version) {
   const archiveBytes = fs.statSync(archive).size;
-  const sha256 = execFileSync("shasum", ["-a", "256", archive], { encoding: "utf8" }).trim().split(/\s+/)[0];
+  const sha256 = sha256FileHex(archive);
   const compression = archive.endsWith(".tar.zst") || archive.endsWith(".zst") ? "zstd" : "gzip";
   return {
     schema: "opl_studio_android_runtime.v1",

@@ -437,10 +437,13 @@ export class OplHostCore extends EventEmitter {
       unavailable: !this.desktopLinkManaged && !info.fleetBridge?.installed
     };
     const statusReason = readback?.internet?.reasonCode;
+    const statusValue = readback?.internet?.status;
     const shouldHealStaleAuth = this.linkInternet?.synchronizeAccount
-      && (readback?.internet?.status === "account_required"
+      && (statusValue === "account_required"
         || statusReason === "link_account_required"
-        || statusReason === "link_gateway_status_unavailable");
+        || statusReason === "link_gateway_status_unavailable"
+        || (readback?.internet?.enabled === true
+          && (statusValue === "error" || statusReason === "link_connection_failed")));
     if (shouldHealStaleAuth && Date.now() - this.lastEmbeddedLinkSyncAt >= 5_000) {
       this.lastEmbeddedLinkSyncAt = Date.now();
       await this.linkInternet.synchronizeAccount().catch(() => {});

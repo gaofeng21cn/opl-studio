@@ -11,11 +11,11 @@ export OPL_RUNTIME_ROOT="${OPL_RUNTIME_ROOT:-${XDG_STATE_HOME}/opl/runtime}"
 mkdir -p /data/codex /data/inputs /data/.opl-studio "${OPL_RUNTIME_ROOT}" /projects
 for secret_file in "$OPL_WEBUI_PASSWORD_FILE" "$OPL_WEBUI_SESSION_SECRET_FILE"; do
   if [ ! -s "$secret_file" ]; then
-    printf '%s\n' "OPL Link Studio requires Android-generated WebUI secrets under /data/.opl-studio." >&2
+    printf '%s\n' "One Person Lab Android requires Android-generated WebUI secrets under /data/.opl-studio." >&2
     exit 78
   fi
   if [ "$(wc -c < "$secret_file")" -lt 32 ]; then
-    printf '%s\n' "OPL Link Studio WebUI secrets must each contain at least 32 bytes." >&2
+    printf '%s\n' "One Person Lab Android WebUI secrets must each contain at least 32 bytes." >&2
     exit 78
   fi
 done
