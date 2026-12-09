@@ -171,6 +171,17 @@ function nonEmpty(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+export function isOfficialOpenAiBaseUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    return host === "api.openai.com" || host === "chatgpt.com";
+  } catch {
+    return false;
+  }
+}
+
 export function resolveCodexModelAccess({ env = process.env, stateDir } = {}) {
   const codexHome = resolveCodexHome(env);
   let configText = "";
@@ -207,13 +218,14 @@ export function resolveCodexModelAccess({ env = process.env, stateDir } = {}) {
       || authApiKey
       || envApiKey;
     const isOplGateway = isOplGatewayCodexBaseUrl(baseUrl);
+    const discoveryBaseUrl = baseUrl && !isOfficialOpenAiBaseUrl(baseUrl) ? baseUrl : null;
 
     if (baseUrl && apiKey) {
       return {
         ready: true,
         source: isOplGateway ? "opl_gateway" : "custom_provider",
         isOplGateway,
-        discoveryBaseUrl: baseUrl,
+        discoveryBaseUrl,
         apiKey
       };
     }
@@ -224,6 +236,28 @@ export function resolveCodexModelAccess({ env = process.env, stateDir } = {}) {
         isOplGateway,
         discoveryBaseUrl: null,
         apiKey: null
+      };
+    }
+    return {
+      ready: false,
+      source: isOplGateway ? "opl_gateway_unconfigured" : "custom_provider_unconfigured",
+      isOplGateway,
+      discoveryBaseUrl: null,
+      apiKey: null
+    };
+  }
+
+  const envBaseUrl = (nonEmpty(env.OPL_CODEX_BASE_URL) || nonEmpty(env.OPENAI_BASE_URL))?.replace(/\/+$/, "") ?? null;
+  if (envBaseUrl && !isOfficialOpenAiBaseUrl(envBaseUrl)) {
+    const apiKey = authApiKey || envApiKey;
+    const isOplGateway = isOplGatewayCodexBaseUrl(envBaseUrl);
+    if (apiKey) {
+      return {
+        ready: true,
+        source: isOplGateway ? "opl_gateway" : "custom_provider",
+        isOplGateway,
+        discoveryBaseUrl: envBaseUrl,
+        apiKey
       };
     }
     return {

@@ -966,3 +966,113 @@ test("createLinkCompanion honors OPL_LINK_COMPANION_DATA_DIR when OPL_DATA_DIR i
   const savedPrefs = JSON.parse(await readFile(path.join(companionDir, "link-embedded-preferences.json"), "utf8"));
   assert.equal(savedPrefs.approvalMode, "manual");
 });
+
+test("embedded StudioCodexHarnessAdapter and StudioAgyHarnessAdapter intersect per-harness models with upstream gateway without cross-polluting catalogs", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "opl-link-model-intersect-"));
+  const codexHome = path.join(root, "codex-home");
+  const stateDir = path.join(root, "state");
+  const workspaceDir = path.join(root, "workspace");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(codexHome, { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+
+  await writeFile(path.join(codexHome, "config.toml"), [
+    'model_provider = "oplgateway"',
+    "[model_providers.oplgateway]",
+    'base_url = "https://gateway.medopl.com/v1"',
+    'experimental_bearer_token = "sk-opl-codex-embedded"'
+  ].join("\n"), "utf8");
+
+  const codex = Object.assign(new EventEmitter(), {
+    start: async () => {},
+    close: async () => {},
+    capabilities: () => ({ available: true }),
+    transport: {
+      cwd: workspaceDir,
+      initialized: true,
+      listModels: async () => ({
+        defaultModel: "gpt-6.2-sol",
+        data: [
+          { id: "gpt-6.2-astra", model: "gpt-6.2-astra", isDefault: false },
+          { id: "gpt-6.2-sol", model: "gpt-6.2-sol", isDefault: true },
+          { id: "gpt-6-mini", model: "gpt-6-mini", isDefault: false }
+        ]
+      })
+    },
+    threads: {
+      listThreads: async () => ({ data: [] }),
+      readThread: async () => null
+    }
+  });
+
+  const agy = Object.assign(new EventEmitter(), {
+    start: async () => {},
+    close: async () => {},
+    transport: {
+      cwd: workspaceDir,
+      isConfigured: () => true,
+      listModels: async () => ({
+        data: [{ id: "gemini-4-neon", model: "gemini-4-neon", defaultReasoningEffort: "xhigh" }],
+        nextCursor: null
+      })
+    },
+    threads: {
+      listThreads: async () => ({ data: [] }),
+      readThread: async () => null
+    }
+  });
+
+  const core = new OplHostCore({
+    codex,
+    agy,
+    framework: { start: async () => {}, close: async () => {}, capabilities: () => ({}) },
+    mcpApps: { dispose() {} },
+    stateDir,
+    linkHostClient: { probeStatus: async () => null, detectInstallation: noInstallation },
+    codexFetch: async (url) => {
+      assert.equal(url, "https://gateway.medopl.com/v1/models");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: "gpt-6.2-astra" }] })
+      };
+    },
+    env: {
+      HOME: root,
+      CODEX_HOME: codexHome,
+      OPL_STATE_DIR: stateDir,
+      OPL_DATA_DIR: root,
+      OPL_LINK_ALLOW_LOOPBACK_HTTP: "1"
+    }
+  });
+  t.after(() => core.close());
+  await core.start();
+
+  const service = await createLinkCompanion({
+    hostCore: core,
+    env: { OPL_DATA_DIR: root, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" },
+    heartbeatMs: 25
+  });
+  const server = http.createServer((req, res) => { void service.handle(req, res); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    await service.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  const { claim } = await pairing(base);
+  const codexModelsRes = await post(base, "/api/link/invoke", {
+    method: "readCodexModels",
+    payload: { harnessId: "codex" }
+  }, claim.token).then(r => r.json());
+  assert.deepEqual(codexModelsRes.result.data.map(m => m.id), ["gpt-6.2-astra"]);
+  assert.equal(codexModelsRes.result.defaultModel, "gpt-6.2-astra");
+
+  const agyModelsRes = await post(base, "/api/link/invoke", {
+    method: "readCodexModels",
+    payload: { harnessId: "antigravity-cli" }
+  }, claim.token).then(r => r.json());
+  assert.deepEqual(agyModelsRes.result.data.map(m => m.id), ["gemini-4-neon"]);
+});
