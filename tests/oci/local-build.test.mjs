@@ -55,7 +55,13 @@ else require("node:fs").writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringi
     OPL_APP_REF: "a".repeat(40),
     OPL_FRAMEWORK_REF: "f".repeat(40),
     OPL_APP_IMAGE: "opl-local-build:test",
-    OPL_CODEX_NPM_SPEC: "@openai/codex@1.2.3"
+    OPL_CODEX_NPM_SPEC: "@openai/codex@1.2.3",
+    OPL_AGY_VERSION: "1.0.0",
+    OPL_AGY_ARCHIVE_URL: "https://dl.medopl.com/runtime-deps/agy-linux-arm64.tar.gz",
+    OPL_AGY_PLATFORM_SHA256: "d".repeat(64),
+    OPL_XBERG_VERSION: "0.2.0",
+    OPL_XBERG_ARCHIVE_URL: "https://dl.medopl.com/runtime-deps/xberg-linux-arm64.tar.gz",
+    OPL_XBERG_PLATFORM_SHA256: "e".repeat(64)
   };
   execFileSync("npm", ["run", "build:docker"], { cwd: root, env, stdio: "pipe" });
   const command = JSON.parse(await readFile(capture, "utf8"));
@@ -66,7 +72,13 @@ else require("node:fs").writeFileSync(process.env.ARGUMENT_CAPTURE, JSON.stringi
     OPL_APP_REF: env.OPL_APP_REF,
     OPL_FRAMEWORK_REF: env.OPL_FRAMEWORK_REF,
     OPL_SOURCE_REVISION: commit,
-    OPL_CODEX_NPM_SPEC: env.OPL_CODEX_NPM_SPEC
+    OPL_CODEX_NPM_SPEC: env.OPL_CODEX_NPM_SPEC,
+    OPL_AGY_VERSION: env.OPL_AGY_VERSION,
+    OPL_AGY_ARCHIVE_URL: env.OPL_AGY_ARCHIVE_URL,
+    OPL_AGY_PLATFORM_SHA256: env.OPL_AGY_PLATFORM_SHA256,
+    OPL_XBERG_VERSION: env.OPL_XBERG_VERSION,
+    OPL_XBERG_ARCHIVE_URL: env.OPL_XBERG_ARCHIVE_URL,
+    OPL_XBERG_PLATFORM_SHA256: env.OPL_XBERG_PLATFORM_SHA256
   })) assert.ok(args.includes(`${key}=${value}`), `missing build input ${key}`);
   const invalid = spawnSync("npm", ["run", "build:docker"], {
     cwd: root, env: { ...env, OPL_CODEX_NPM_SPEC: "@openai/codex@latest" }, encoding: "utf8"
