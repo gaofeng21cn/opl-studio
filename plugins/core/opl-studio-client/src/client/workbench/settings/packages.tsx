@@ -20,9 +20,16 @@ export function packageRoleLabel(role: string, locale: WorkbenchSettings["locale
 }
 
 const ENTITLED_PACKAGE_ZH_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  mag: "面向医学科研基金立项、标书撰写、逻辑审校与合规打磨的领域智能体。",
   "med-auto-grant": "面向医学科研基金立项、标书撰写、逻辑审校与合规打磨的领域智能体。",
+  mas: "面向临床与生物医学假说验证、统计分析、图表生成与论文撰写的科研智能体。",
   "med-autoscience": "面向临床与生物医学假说验证、统计分析、图表生成与论文撰写的科研智能体。"
 };
+
+function isAsciiEnglishText(value: string | undefined): boolean {
+  const trimmed = value?.trim();
+  return Boolean(trimmed && /^[\x00-\x7F]+$/.test(trimmed) && /[A-Za-z]{3,}/.test(trimmed));
+}
 
 export function localizedPackageDescription(
   item: Pick<AgentPackageLifecycleRef, "description" | "descriptionI18n"> & {
@@ -34,17 +41,12 @@ export function localizedPackageDescription(
   const ownerLocalized = item.descriptionI18n[locale]?.trim();
   const englishFallback = item.descriptionI18n.en?.trim() || item.description.trim();
   if (locale === "zh") {
-    const asciiDuplicateOfEnglish = Boolean(
-      ownerLocalized
-      && englishFallback
-      && ownerLocalized === englishFallback
-      && /^[\x00-\x7F]+$/.test(ownerLocalized)
-    );
-    if (ownerLocalized && !asciiDuplicateOfEnglish) return ownerLocalized;
+    if (ownerLocalized && !isAsciiEnglishText(ownerLocalized)) return ownerLocalized;
     const routingZh = item.sessionRoutingSummaryI18n?.zh?.trim();
-    if (routingZh) return routingZh;
+    if (routingZh && !isAsciiEnglishText(routingZh)) return routingZh;
     const knownZh = item.packageId ? ENTITLED_PACKAGE_ZH_DESCRIPTIONS[item.packageId] : undefined;
     if (knownZh) return knownZh;
+    if (routingZh) return routingZh;
   }
   if (ownerLocalized) return ownerLocalized;
   if (englishFallback) return englishFallback;

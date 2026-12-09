@@ -603,3 +603,47 @@ test("package version prefers installed identity over the available release", ()
   assert.equal(model.packageLifecycle[1]?.installedVersion, undefined);
   assert.equal(model.packageLifecycle[1]?.availableVersion, "2.1");
 });
+
+test("localizedPackageDescription falls back to Chinese routing summary or known package copy when zh-CN holds ASCII English", async () => {
+  const { localizedPackageDescription } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/packages.tsx");
+  assert.match(
+    localizedPackageDescription(
+      {
+        packageId: "mas",
+        description: "Installs the complete MedAutoScience domain pack.",
+        descriptionI18n: {
+          zh: "Installs the complete MedAutoScience domain pack.",
+          en: "Installs the complete MedAutoScience domain pack."
+        },
+        sessionRoutingSummaryI18n: { zh: "科研、论文、数据分析、审稿、返修和投稿" }
+      },
+      "zh"
+    ),
+    /科研/
+  );
+  assert.match(
+    localizedPackageDescription(
+      {
+        packageId: "mag",
+        description: "Adds a Codex plugin entry for Med Auto Grant.",
+        descriptionI18n: {
+          zh: "Adds a Codex plugin entry for Med Auto Grant.",
+          en: "Adds a Codex plugin entry for Med Auto Grant."
+        }
+      },
+      "zh"
+    ),
+    /医学科研基金/
+  );
+  assert.equal(
+    localizedPackageDescription(
+      {
+        packageId: "mag",
+        description: "English fallback",
+        descriptionI18n: { zh: "中文描述", en: "English fallback" }
+      },
+      "en"
+    ),
+    "English fallback"
+  );
+});

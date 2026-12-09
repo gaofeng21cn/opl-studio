@@ -232,6 +232,8 @@ export class OplHostCore extends EventEmitter {
       ? undefined
       : () => readLinkGatewayAccount(this.framework.client));
     this.closePromise = null;
+    this.startupStateWarmup = null;
+    this.enableStartupStateWarmup = options.warmupStartupState ?? !env?.NODE_TEST_CONTEXT;
     this.lastEmbeddedLinkSyncAt = 0;
     this.manualUpdateOperations = new Set();
     this.reloadedPluginVersions = {};
@@ -330,6 +332,7 @@ export class OplHostCore extends EventEmitter {
     // A disabled native plugin keeps channel ownership so that the old Framework
     // Package cannot silently resume polling after a disable/restart.
     await this.framework.start(studioWeixin ?? (disabledAtBoot.includes("opl-channel-weixin") ? null : undefined));
+    this.warmStartupState();
     const standalone = await this.linkHostClient.probeStatus().catch(() => null);
     this.standaloneLinkHost = standalone?.running === true;
     const webServer = this.hostContext?.get("webServer");
@@ -367,6 +370,26 @@ export class OplHostCore extends EventEmitter {
       this.linkOwnershipTimer.unref();
     }
     return this.capabilities();
+  }
+
+  warmStartupState() {
+    if (!this.enableStartupStateWarmup || this.closePromise || this.startupStateWarmup) return;
+    if (this.framework.capabilities?.()?.available === false || typeof this.opl?.readState !== "function") return;
+    const promise = Promise.resolve().then(() => this.opl.readState("fast", true));
+    promise.catch(() => {});
+    this.startupStateWarmup = { startedAt: Date.now(), promise };
+  }
+
+  async consumeStartupStateWarmup(profile, includeSetup) {
+    if (profile !== "fast" || includeSetup !== true || !this.startupStateWarmup) return null;
+    const warmed = this.startupStateWarmup;
+    this.startupStateWarmup = null;
+    if (Date.now() - warmed.startedAt >= 15_000) return null;
+    try {
+      return await warmed.promise;
+    } catch {
+      return null;
+    }
   }
 
   async startEmbeddedLinkInternet({ deferLifecycle = false } = {}) {
@@ -557,6 +580,7 @@ export class OplHostCore extends EventEmitter {
 
   async executeAction(payload) {
     if (this.closePromise) throw new Error("Application is closing");
+    this.startupStateWarmup = null;
     if (payload?.actionId === "link_disable_internet") {
       // Older desktop preloads only expose the generic action channel.
       if (payload.mode !== "execute" || payload.dryRun !== false || payload.payload?.confirmed !== true) {
@@ -1141,7 +1165,10 @@ export class OplHostCore extends EventEmitter {
         this.hostContext?.get("oplSuperagent")?.embedTarget?.()
       ].filter(Boolean);
       case "readState": {
-        const state = await this.opl.readState(payload.profile ?? "fast", payload.includeSetup === true);
+        const profile = payload.profile ?? "fast";
+        const includeSetup = payload.includeSetup === true;
+        const state = (await this.consumeStartupStateWarmup?.(profile, includeSetup))
+          ?? await this.opl.readState(profile, includeSetup);
         let carrierDiagnostics;
         try {
           carrierDiagnostics = await this.carrierDiagnostics.read();
@@ -1260,6 +1287,7 @@ export class OplHostCore extends EventEmitter {
 
   async close() {
     if (!this.managedByDsh) this.mcpApps.dispose();
+    this.startupStateWarmup = null;
     this.closePromise ??= (async () => {
       this.framework.off?.("event", this.onFrameworkEvent);
       this.codex.off?.("event", this.onCodexEvent);

@@ -1167,3 +1167,54 @@ test("link-host-client discovers OPL binary in runtime locations and resolves st
   await mkdir(darwinState, { recursive: true });
   assert.equal(await resolveOplStateDir({ HOME: home }, home, "darwin"), darwinState);
 });
+
+test("OplHostCore warms startup fast state once and invalidates on action execution", async (t) => {
+  let stateReads = 0;
+  const core = new OplHostCore({
+    warmupStartupState: true,
+    codex: {
+      start: async () => {},
+      close: async () => {},
+      capabilities: () => ({ available: false, threadAdapter: "codex-app-server", appServerError: null }),
+      transport: {},
+      on: () => {},
+      off: () => {}
+    },
+    framework: {
+      start: async () => {},
+      close: async () => {},
+      capabilities: () => ({ available: true }),
+      on: () => {},
+      off: () => {},
+      opl: {
+        readState: async (profile, includeSetup) => {
+          stateReads += 1;
+          return { profile, includeSetup, readSeq: stateReads, app_state: {} };
+        },
+        executeAction: async () => ({ status: "executed", exitCode: 0, dryRun: false })
+      }
+    },
+    mcpApps: { dispose: () => {} },
+    linkHostClient: offlineLinkHostClient
+  });
+  t.after(() => core.close());
+
+  await core.start();
+  assert.equal(stateReads, 1);
+
+  const first = await core.invoke("readState", { profile: "fast", includeSetup: true });
+  assert.equal(first.readSeq, 1);
+  assert.equal(stateReads, 1);
+
+  const second = await core.invoke("readState", { profile: "fast", includeSetup: true });
+  assert.equal(second.readSeq, 2);
+  assert.equal(stateReads, 2);
+
+  core.warmStartupState();
+  await core.startupStateWarmup?.promise;
+  assert.equal(stateReads, 3);
+  await core.executeAction({ actionId: "agent_package_install", dryRun: true });
+  const afterAction = await core.invoke("readState", { profile: "fast", includeSetup: true });
+  assert.equal(afterAction.readSeq, 4);
+  assert.equal(stateReads, 4);
+});
