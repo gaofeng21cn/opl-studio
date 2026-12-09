@@ -372,6 +372,7 @@ async function createDesktopHost(appLogDirectory) {
     updateConfigPath,
     releaseChannel: packageMetadata.oplReleaseChannel,
     qualificationEnabled: updaterQualificationEnabled,
+    platform: process.platform,
     currentVersion: app.getVersion(),
     currentReleaseVersion: packageMetadata.oplReleaseVersion,
     currentShellFingerprint: packageMetadata.oplShellFingerprint,
