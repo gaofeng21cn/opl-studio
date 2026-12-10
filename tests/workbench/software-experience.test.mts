@@ -663,3 +663,110 @@ test("Catalog-only asset packages distinguish incremental offline packs on both 
     expect(actions).toEqual([{ actionId: "package_supplemental_uninstall", payload: { package_id: "studio-assets", profile_id: "papercut-studio" } }]);
   });
 });
+
+test("Recommended application sort ranks core one-person-lab applications above personal utilities and signed-out restricted entries", async () => {
+  await withDom(async (container, render) => {
+    const buildAppModel = (entitledSignedIn: boolean) => deriveWorkbenchModelFromState({
+      app_state: {
+        actions: [{ action_id: "agent_package_install", label: "Install package", dry_run_supported: true, confirmation_required: true }],
+        agent_packages: {
+          directory: {
+            entries: [
+              {
+                package_id: "travel-passport",
+                display_name: "Journey Atlas",
+                publisher: "gaofeng21cn",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                published_at: "2026-12-10T09:00:00Z",
+                installability: { installable: true }
+              },
+              {
+                package_id: "rednote-steward",
+                display_name: "RedNote Steward",
+                publisher: "gaofeng21cn",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                installability: { installable: true }
+              },
+              {
+                package_id: "iphone-steward",
+                display_name: "iPhone Steward",
+                publisher: "gaofeng21cn",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                package_access: {
+                  visibility: "authorized_only",
+                  provider_id: "opl_cloud",
+                  status: entitledSignedIn ? "authorized" : "signed_out",
+                  download_allowed: entitledSignedIn
+                },
+                installability: {
+                  installable: entitledSignedIn,
+                  ...(entitledSignedIn ? {} : { reason: "authorization_required" })
+                }
+              },
+              {
+                package_id: "opl-persona",
+                display_name: "OPL Persona",
+                publisher: "one-person-lab",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                installability: { installable: true }
+              },
+              {
+                package_id: "kvm-bridge",
+                display_name: "KVM Bridge",
+                publisher: "one-person-lab",
+                catalog_scope: "software",
+                catalog_origin: "opl",
+                software_type: "application",
+                installed: false,
+                published_at: "2026-12-06T01:50:42Z",
+                installability: { installable: true }
+              }
+            ]
+          }
+        }
+      }
+    });
+
+    Object.assign(window, { oplStudio: { readDshPluginCatalog: async () => ({ entries: [], activity: [] }) } });
+
+    render(createElement(DshPluginManagerOwner, {
+      kind: "all",
+      model: buildAppModel(false),
+      settings: { ...settingsDefaults, locale: "en" },
+      actionBusyKey: null,
+      onAction() {}
+    }));
+    await act(async () => {});
+
+    const orderedAppIds = () =>
+      [...container.querySelectorAll('[data-plugin-owner-group="application"] [data-plugin-owner-package]')]
+        .map(el => el.getAttribute("data-plugin-owner-package"));
+
+    // Core one-person-lab apps rank ahead of personal utilities even when a personal utility has a newer timestamp,
+    // and signed-out authorized_only apps sink below ready-to-install public apps.
+    expect(orderedAppIds()).toEqual(["kvm-bridge", "opl-persona", "travel-passport", "rednote-steward", "iphone-steward"]);
+
+    // Once signed in with OPL Cloud entitlement, authorized_only personal apps unlock into the personal tier (ahead of RedNote Steward alphabetically, still below core apps).
+    render(createElement(DshPluginManagerOwner, {
+      kind: "all",
+      model: buildAppModel(true),
+      settings: { ...settingsDefaults, locale: "en" },
+      actionBusyKey: null,
+      onAction() {}
+    }));
+    await act(async () => {});
+    expect(orderedAppIds()).toEqual(["kvm-bridge", "opl-persona", "travel-passport", "iphone-steward", "rednote-steward"]);
+  });
+});

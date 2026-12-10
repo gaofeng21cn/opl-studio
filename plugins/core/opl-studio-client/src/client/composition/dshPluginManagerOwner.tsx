@@ -49,6 +49,7 @@ import {
   parseSoftwareTimestampMs,
   runtimeDependencyStatus,
   softwareCatalogPackages,
+  softwareRecommendedTierRank,
   softwareStateSortRank,
   visibleSoftwareTypes,
   type SoftwareCatalogScope,
@@ -184,6 +185,7 @@ function CatalogState({ state, locale, label }: { state: SoftwareCatalogState; l
 type SortableOwnerEntry = {
   item: PluginManagerOwnerItem;
   state: SoftwareCatalogState;
+  tierRank: number;
   updatedMs: number;
 };
 
@@ -542,6 +544,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     return {
       item: ownerItem,
       state,
+      tierRank: softwareRecommendedTierRank(item),
       updatedMs: parseSoftwareTimestampMs(timestamp)
     };
   };
@@ -550,6 +553,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
   const looseSkills = scope === "external" && kind === "all" ? (props.capabilityCatalog?.skills ?? []).filter(skill => !isPluginSkill(skill)) : [];
   const skillSortableEntry = (skill: CodexSkillCapability): SortableOwnerEntry => ({
     state: "installed",
+    tierRank: 2,
     updatedMs: 0,
     item: {
       id: `codex-skill:${skill.path || skill.name}`, title: skill.name, icon: <SoftwareArtwork identity={skill.path || skill.name} label={skill.name} kind="skill" />,
@@ -595,7 +599,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           </dl>{dependency.note ? <p>{dependency.note}</p> : null}<p>{summary}</p>
           </section>
         };
-        (systemTool ? systemTools : runtimeItems).push({ item: row, state, updatedMs: 0 });
+        (systemTool ? systemTools : runtimeItems).push({ item: row, state, tierRank: 0, updatedMs: 0 });
       }
     }
   }
@@ -607,6 +611,8 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
         if (sortMode === "recommended") {
           const rankDiff = softwareStateSortRank(a.state) - softwareStateSortRank(b.state);
           if (rankDiff !== 0) return rankDiff;
+          const tierDiff = a.tierRank - b.tierRank;
+          if (tierDiff !== 0) return tierDiff;
           if (b.updatedMs !== a.updatedMs) return b.updatedMs - a.updatedMs;
         } else if (sortMode === "updated") {
           if (b.updatedMs !== a.updatedMs) return b.updatedMs - a.updatedMs;
@@ -722,6 +728,7 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     return {
       item: ownerItem,
       state,
+      tierRank: entry.origin === "opl" ? 0 : 2,
       updatedMs: parseSoftwareTimestampMs(entry.updatedAt)
     };
   };

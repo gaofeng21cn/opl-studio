@@ -46,6 +46,36 @@ export function softwareStateSortRank(state: SoftwareCatalogState): number {
   }
 }
 
+export function softwareRecommendedTierRank(
+  item: Pick<
+    AgentPackageLifecycleRef,
+    | "installed"
+    | "localInstallations"
+    | "readiness"
+    | "access"
+    | "installabilityReason"
+    | "catalogOrigin"
+    | "publisher"
+    | "packageRole"
+    | "homeShortcuts"
+    | "miniAppEntry"
+  >
+): number {
+  const presentLocally = packagePresentLocally(item);
+  const authRequired = !presentLocally && packageDownloadAuthorizationRequired(item);
+  const sourceMissing =
+    !presentLocally && !authRequired && item.installabilityReason === "package_install_source_unavailable";
+  const availabilityPenalty = sourceMissing ? 20 : authRequired ? 10 : 0;
+  const isCoreBrand =
+    item.catalogOrigin === "opl" &&
+    (item.publisher.trim().toLowerCase() === "one-person-lab" ||
+      item.packageRole === "standard_agent" ||
+      item.homeShortcuts.length > 0 ||
+      Boolean(item.miniAppEntry));
+  const brandTier = isCoreBrand ? 0 : item.catalogOrigin === "opl" ? 1 : 2;
+  return availabilityPenalty + brandTier;
+}
+
 export function formatSoftwareBytes(bytes: number | undefined | null): string | undefined {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return undefined;
   if (bytes < 1024) return `${Math.round(bytes)} B`;
