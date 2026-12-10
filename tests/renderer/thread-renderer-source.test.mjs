@@ -896,6 +896,10 @@ test("DSH AppFrame keeps its upstream layout contract while Studio's inspector s
   assert.match(appFrame, /actions\.setRightbar\(rightbarBase\.current - dx\)/);
   assert.match(appFrame, /<DragHandle side="sidebar"/);
   assert.match(appFrame, /<DragHandle side="rightbar"/);
+  assert.match(appFrame, /useSidebarOccupied/);
+  assert.match(slotHost, /useSidebarOccupied=\{useStudioSidebarOccupied\}/);
+  const vendorModules = read("plugins/core/opl-studio-client/src/client/integrations/deepseek-harness/vendorModules.d.ts");
+  assert.match(vendorModules, /useSidebarOccupied:\s*SnapshotSelectorHook<boolean>/);
   assert.match(appFrameStyles, /grid-template-rows: minmax\(0, 1fr\) auto/);
   assert.match(appFrameStyles, /transition: grid-template-columns/);
   assert.match(slotHost, /useState\(\{ sidebar: 280, rightbar: 0/);
