@@ -1078,6 +1078,9 @@ test("composer places dynamic OPL standard agents before Skills and keeps other 
   assert.match(app, /agentPresets: \[/);
   assert.match(app, /id: "opl-daily-work"/);
   assert.match(app, /standardAgentSeatPresentationZh/);
+  const appCopy = read("plugins/core/opl-studio-client/src/client/workbench/appCopy.ts");
+  assert.match(appCopy, /occ:\s*\{\s*name:\s*"资本配置",\s*order:\s*70\s*\}/);
+  assert.match(appCopy, /"med-autopractice":\s*\{\s*name:\s*"临床诊疗",\s*order:\s*15\s*\}/);
   assert.match(app, /item\.packageRole === "standard_agent"/);
   assert.match(app, /item\.official/);
   assert.match(app, /item\.readiness\.selectable/);

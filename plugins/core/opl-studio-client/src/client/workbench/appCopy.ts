@@ -255,12 +255,14 @@ export const uiCopy = {
 
 export const exportActionRefId = "task_export_bundle_preview";
 export const standardAgentSeatPresentationZh: Record<string, { name: string; order: number }> = {
-  "med-autocast": { name: "医学科普视频", order: 60 },
   mas: { name: "医学科研", order: 10 },
+  "med-autopractice": { name: "临床诊疗", order: 15 },
   mag: { name: "医学基金", order: 20 },
   rca: { name: "汇报展示", order: 30 },
   obf: { name: "书籍写作", order: 40 },
-  oma: { name: "智能演进", order: 50 }
+  oma: { name: "智能演进", order: 50 },
+  "med-autocast": { name: "医学科普视频", order: 60 },
+  occ: { name: "资本配置", order: 70 }
 };
 
 export const emptyCapabilityCatalog: CodexCapabilityCatalog = {
