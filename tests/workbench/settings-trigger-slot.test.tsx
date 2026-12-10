@@ -1,4 +1,4 @@
-import React, { act } from "react";
+import React, { act, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { customModelAccessFixture } from "../../scripts/model-policy-fixture.ts";
@@ -19,8 +19,8 @@ Object.assign(globalThis, {
   }
 });
 
-const { StudioContext } = await import("../../plugins/core/opl-studio-client/src/client/composition/slotHost/studioContext");
-const { SettingsTriggerSlot, settingsTriggerPresentation } = await import("../../plugins/core/opl-studio-client/src/client/composition/slotHost/shellSettingsSlots");
+const { ClientContext, StudioContext } = await import("../../plugins/core/opl-studio-client/src/client/composition/slotHost/studioContext");
+const { SettingsSlot, SettingsTriggerSlot, settingsTriggerPresentation } = await import("../../plugins/core/opl-studio-client/src/client/composition/slotHost/shellSettingsSlots");
 
 let createRoot: typeof import("react-dom/client").createRoot;
 let browser: Window;
@@ -35,6 +35,10 @@ const keys = [
   "Element",
   "Node",
   "Event",
+  "KeyboardEvent",
+  "MouseEvent",
+  "MutationObserver",
+  "requestAnimationFrame",
   "IS_REACT_ACT_ENVIRONMENT"
 ] as const;
 let originals: Map<string, PropertyDescriptor | undefined>;
@@ -114,4 +118,74 @@ test("SettingsTriggerSlot renders Gateway displayName when connected and falls b
 
   await renderSlot({ gatewayAccount: undefined, locale: "en" }, true);
   expect(container.textContent).toBe("Settings");
+});
+
+test("SettingsSlot stays closed after user close even when StudioContext re-renders with stale settingsNavigation", async () => {
+  let state: { open: boolean; activeId: string | undefined } = { open: false, activeId: undefined };
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  const notify = () => { for (const listener of listeners) listener(); };
+  const useStore = <S,>(selector: (s: typeof state) => S): S => (
+    selector(useSyncExternalStore(subscribe, () => state, () => state))
+  );
+  const actions = {
+    open: () => { state = { ...state, open: true }; notify(); },
+    close: () => { state = { open: false, activeId: undefined }; notify(); },
+    select: (id: string) => { state = { ...state, activeId: id }; notify(); },
+    openSection: (id: string) => { state = { open: true, activeId: id }; notify(); },
+  };
+  const renderStudio = async (revision: number, tag: string) => {
+    const studio = {
+      locale: "zh",
+      primaryView: "conversation",
+      firstRunVisible: false,
+      codexConnectionStatus: "ready",
+      gatewayAccount: undefined,
+      uiContributions: { entries: [] },
+      renderSettingsContribution: () => null,
+      openPrimaryView: () => undefined,
+      retryCodexConnection: () => undefined,
+      settingsNavigation: { open: true, destination: "account", revision },
+      // Force fresh StudioContext identity on every parent render (matches App -> StudioFrame).
+      renderTag: tag,
+    } as unknown as StudioContextValue;
+    await act(async () => {
+      root.render(
+        <ClientContext.Provider value={{} as any}>
+          <StudioContext.Provider value={studio}>
+            <SettingsSlot
+              wide
+              renderSlot={() => null}
+              renderFactorySlot={() => null}
+              useStore={useStore as any}
+              actions={actions as any}
+              useDocumentPortal={() => ({ children }: { children: React.ReactNode }) => <>{children}</>}
+            />
+          </StudioContext.Provider>
+        </ClientContext.Provider>
+      );
+    });
+  };
+
+  await renderStudio(1, "initial");
+  expect(state.open).toBe(true);
+  expect(document.querySelector('[data-shortcut-modal="settings"]')).not.toBeNull();
+
+  // User closes the modal via X / mask / Escape -> actions.close()
+  await act(async () => { actions.close(); });
+  expect(state.open).toBe(false);
+  expect(document.querySelector('[data-shortcut-modal="settings"]')).toBeNull();
+
+  // Parent re-renders with a new StudioContext object carrying the same stale revision=1
+  await renderStudio(1, "rerender-after-close");
+  expect(state.open).toBe(false);
+  expect(document.querySelector('[data-shortcut-modal="settings"]')).toBeNull();
+
+  // Explicit new open request with revision=2 re-opens the modal
+  await renderStudio(2, "explicit-reopen");
+  expect(state.open).toBe(true);
+  expect(document.querySelector('[data-shortcut-modal="settings"]')).not.toBeNull();
 });

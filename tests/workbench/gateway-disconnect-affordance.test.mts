@@ -29,6 +29,21 @@ const disconnect: GatewayActionViewModel = {
   sourceRef: "app_state.settings_control_center.app_settings_read_model.opl_gateway_account"
 };
 
+const repair: GatewayActionViewModel = {
+  key: "gateway:repair",
+  actionId: "gateway_account_repair",
+  label: "Repair",
+  payload: {},
+  confirmationRequired: false,
+  transport: "app_action",
+  availability: "ready",
+  requiredPayloadFields: [],
+  dryRunSupported: false,
+  semantic: "repair",
+  kind: "repair",
+  sourceRef: "app_state.settings_control_center.app_settings_read_model.opl_gateway_account"
+};
+
 const gateway = {
   displayName: "OPL User",
   email: "user@example.com",
@@ -38,10 +53,20 @@ const gateway = {
   usage: { todayTokens: 1000, todayCost: 0.5, currency: "USD" }
 };
 
-function render({ editingAccess, gatewayAccountReady = true, connected = true }: { editingAccess: boolean; gatewayAccountReady?: boolean; connected?: boolean }) {
+function render({
+  editingAccess,
+  gatewayAccountReady = true,
+  connected = true,
+  gatewayActions = [],
+}: {
+  editingAccess: boolean;
+  gatewayAccountReady?: boolean;
+  connected?: boolean;
+  gatewayActions?: GatewayActionViewModel[];
+}) {
   const props = {
-    gatewayAction: (kind: string) => (kind === "disconnect" ? disconnect : undefined),
-    actionViewModel: { gatewayActions: [] },
+    gatewayAction: (kind: string) => (kind === "disconnect" ? disconnect : gatewayActions.find((a) => a.kind === kind)),
+    actionViewModel: { gatewayActions },
     onGatewayLogin: async () => true,
     gatewayConnectionState: connected ? "account" : "none",
     gatewayAccountReady,
@@ -102,4 +127,18 @@ test("no disconnect control is offered while no account is connected", () => {
 
   expect(html).not.toContain("断开连接");
   expect(html).not.toContain('data-testid="settings-gateway-account"');
+});
+
+test("repair recovery action stays visible when gateway account is attention_needed and access form is open", () => {
+  const html = render({
+    editingAccess: false,
+    connected: true,
+    gatewayAccountReady: false,
+    gatewayActions: [repair, disconnect],
+  });
+
+  expect(html).toContain('data-testid="opl-settings-gateway-login"');
+  expect(html).toContain('data-testid="opl-settings-gateway-recovery-actions"');
+  expect(html).toContain("修复");
+  expect(html).toContain("断开连接");
 });
