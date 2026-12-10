@@ -263,11 +263,16 @@ export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, ac
   const requestedPrimary = requestedSettings?.destination
     ? settingsDestinations(studio.locale).find(primary => settingsSubDestinations(primary.id, studio.locale).some(item => item.id === requestedSettings.destination))?.id
     : undefined;
+  const lastAppliedRevisionRef = useRef<number | null>(null);
+  const studioRef = useRef(studio);
+  studioRef.current = studio;
   useEffect(() => {
     if (!requestedSettings) return;
+    if (requestedSettings.revision !== undefined && lastAppliedRevisionRef.current === requestedSettings.revision) return;
+    lastAppliedRevisionRef.current = requestedSettings.revision ?? null;
     if (requestedSettings.open && requestedSettings.destination === "agents") {
       actions.close();
-      studio.openPrimaryView("applications");
+      studioRef.current.openPrimaryView("applications");
       return;
     }
     if (requestedSettings.open && requestedSettings.destination) {
@@ -276,7 +281,7 @@ export function SettingsSlot({ wide, renderSlot, renderFactorySlot, useStore, ac
       setMobileView("categories");
     }
     applySettingsShellNavigation(requestedSettings, actions, requestedPrimary ? settingsSectionId(requestedPrimary) : undefined);
-  }, [requestedSettings?.revision, requestedSettings?.open, requestedPrimary, actions, studio]);
+  }, [requestedSettings?.revision, requestedSettings?.open, requestedPrimary, actions]);
   const navigate = (destination: SettingsDestinationId) => {
     if (destination === "agents") {
       actions.close();

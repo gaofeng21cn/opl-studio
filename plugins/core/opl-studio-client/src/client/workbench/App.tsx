@@ -1393,6 +1393,11 @@ export function App({
         });
         return true;
       }
+      try {
+        await loadState(settings.runtimeProfile);
+      } catch {
+        // Keep displaying the login error feedback even if state refresh fails.
+      }
       setSettingsActionFeedback({
         tone: "attention",
         message: gatewayAccountErrorMessage(result.errorCode, settings.locale)

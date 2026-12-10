@@ -93,7 +93,7 @@ function moduleKey(value: string): WorkbenchStarter["id"] | null {
   const key = value.toLowerCase().trim();
   if (key.includes("medautoscience") || key.includes("med auto science") || /\bmas\b/.test(key)) return "mas";
   if (key.includes("medautogrant") || key.includes("med auto grant") || /\bmag\b/.test(key)) return "mag";
-  if (key.includes("redcube") || key.includes("redcube ai") || /\brca\b/.test(key)) return "rca";
+  if (key.includes("slideforge") || key.includes("opl slideforge") || key.includes("redcube") || key.includes("redcube ai") || /\brca\b/.test(key)) return "rca";
   if (key.includes("oplbookforge") || key.includes("opl book forge") || key.includes("bookforge") || /\bobf\b/.test(key)) return "bookforge";
   const token = key.split(/\s+/)[0];
   return token && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(token) ? token : null;

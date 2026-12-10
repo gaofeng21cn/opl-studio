@@ -138,6 +138,18 @@ export function AccountSettingsPage({ gatewayAction, actionViewModel, onGatewayL
               </div>
             </SettingsGroup>
           ) : null}
+          {!showAccountDetails && gateway && exceptionActions.length > 0 ? (
+            <SettingsGroup title={settings.locale === "zh" ? "账户修复" : "Account recovery"}>
+              <SettingRow label={settings.locale === "zh" ? "账户操作" : "Account actions"} detail={gateway.email ?? undefined}>
+                <span className="runtime-setting-control" data-testid="opl-settings-gateway-recovery-actions">
+                  {exceptionActions.map((intent) => <SettingsIntentButton key={intent.key} intent={intent} locale={settings.locale} busyKey={actionBusyKey} onAction={onAction} primary />)}
+                  {!gatewayAccountReady && disconnectAction?.availability === "ready" ? (
+                    <SettingsIntentButton intent={disconnectAction} locale={settings.locale} busyKey={actionBusyKey} onAction={onAction} />
+                  ) : null}
+                </span>
+              </SettingRow>
+            </SettingsGroup>
+          ) : null}
           {gatewayAccountReady && gateway ? (
             <div className="gateway-identity" data-testid="settings-gateway-account">
               <span className="settings-avatar large" aria-hidden="true">{gatewayAccountInitials(gateway.displayName)}</span>

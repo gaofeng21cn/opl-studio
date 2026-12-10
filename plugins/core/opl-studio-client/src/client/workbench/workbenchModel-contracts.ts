@@ -147,7 +147,7 @@ export const initialWorkbenchModel: WorkbenchModel = {
       purpose: "presentation",
       title: "Presentation / RCA",
       requiredSkill: "rca",
-      module: "RedCube AI",
+      module: "OPL SlideForge",
       intent: "Prepare a visual-deliverable preview request from refs.",
       fields: [
         { name: "scene", label: "Scene", input: "text", value: "" },
