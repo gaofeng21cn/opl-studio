@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_DESKTOP_MIRROR_ORIGIN = "https://dl.medopl.com";
+const DEFAULT_DESKTOP_PROBE_BYTES = 512 * 1024;
+const DEFAULT_DESKTOP_PROBE_TIMEOUT_MS = 3_500;
+const DEFAULT_DESKTOP_PROBE_EARLY_GRACE_MS = 800;
+const DEFAULT_DESKTOP_PROBE_EARLY_MIN_BPS = 2_000_000;
 const DISABLED_MIRROR_VALUES = new Set(["off", "none", "direct", "false", "0"]);
 const LOOPBACK_MIRROR_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const SIMPLE_APP_UPDATE_KEYS = new Set([
@@ -82,6 +86,186 @@ export function resolveDesktopMirrorFeedUrl({
   const normalizedOrigin = normalizeDesktopMirrorOrigin(rawOrigin);
   if (!normalizedOrigin) return null;
   return `${normalizedOrigin}/app-releases/latest/`;
+}
+
+function computeDesktopProbeScoreBps(bytesRead, ttfbMs, bodyElapsedMs, expectedSizeBytes = 0) {
+  if (bytesRead <= 0) return 0;
+  const refBytes = expectedSizeBytes > 0 ? expectedSizeBytes : 80 * 1024 * 1024;
+  const bodyBps = bytesRead / (Math.max(bodyElapsedMs, 1) / 1000);
+  const estTotalSec = (Math.max(ttfbMs, 0) / 1000) + (refBytes / Math.max(bodyBps, 1));
+  return Math.max(1, Math.round(refBytes / Math.max(estTotalSec, 0.001)));
+}
+
+export async function probeDesktopAssetThroughput(
+  url,
+  {
+    fetchImpl = fetch,
+    probeBytes = DEFAULT_DESKTOP_PROBE_BYTES,
+    timeoutMs = DEFAULT_DESKTOP_PROBE_TIMEOUT_MS,
+    expectedSizeBytes = 0,
+    signal: externalSignal
+  } = {}
+) {
+  const targetBytes = Math.max(
+    1,
+    expectedSizeBytes > 0 ? Math.min(probeBytes, expectedSizeBytes) : probeBytes
+  );
+  const minValidBytes = Math.max(1, Math.min(16 * 1024, targetBytes));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  const startedAt = performance.now();
+  let firstByteAt = 0;
+  let bytesRead = 0;
+  let reader = null;
+  try {
+    const response = await fetchImpl(url, {
+      headers: {
+        "Accept-Encoding": "identity",
+        Range: `bytes=0-${targetBytes - 1}`
+      },
+      signal: controller.signal
+    });
+    if (response.status !== 200 && response.status !== 206) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, bytesRead: 0, ttfbMs: 0, bodyElapsedMs: 0, effectiveBps: 0 };
+    }
+    if (!response.body) {
+      return { ok: false, bytesRead: 0, ttfbMs: 0, bodyElapsedMs: 0, effectiveBps: 0 };
+    }
+    reader = response.body.getReader();
+    const activeReader = reader;
+    controller.signal.addEventListener(
+      "abort",
+      () => { void activeReader.cancel().catch(() => {}); },
+      { once: true }
+    );
+    while (bytesRead < targetBytes && !controller.signal.aborted) {
+      const { done, value } = await activeReader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (firstByteAt === 0) firstByteAt = performance.now();
+      bytesRead += Math.min(value.byteLength, targetBytes - bytesRead);
+      if (bytesRead >= targetBytes) {
+        void activeReader.cancel().catch(() => {});
+        break;
+      }
+    }
+    const doneAt = performance.now();
+    const effectiveFirst = firstByteAt > 0 ? firstByteAt : doneAt;
+    const ttfbMs = Math.max(0, effectiveFirst - startedAt);
+    const bodyElapsedMs = Math.max(1, doneAt - effectiveFirst);
+    const contentLen = Number(response.headers.get("content-length") ?? "");
+    const shortFull = response.status === 200 && Number.isFinite(contentLen) && contentLen > 0 && contentLen <= targetBytes && bytesRead >= contentLen;
+    const ok = !controller.signal.aborted && (bytesRead >= targetBytes || bytesRead >= minValidBytes || shortFull);
+    const effectiveBps = ok ? computeDesktopProbeScoreBps(bytesRead, ttfbMs, bodyElapsedMs, expectedSizeBytes) : 0;
+    return { ok, bytesRead, ttfbMs, bodyElapsedMs, effectiveBps };
+  } catch {
+    const doneAt = performance.now();
+    const effectiveFirst = firstByteAt > 0 ? firstByteAt : doneAt;
+    return {
+      ok: false,
+      bytesRead,
+      ttfbMs: Math.max(0, effectiveFirst - startedAt),
+      bodyElapsedMs: Math.max(1, doneAt - effectiveFirst),
+      effectiveBps: 0
+    };
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+    await reader?.cancel().catch(() => {});
+  }
+}
+
+export async function chooseFasterDesktopFeedSource({
+  mirrorAssetUrl,
+  githubAssetUrl,
+  expectedSizeBytes = 0,
+  fetchImpl = fetch,
+  probeBytes = DEFAULT_DESKTOP_PROBE_BYTES,
+  timeoutMs = DEFAULT_DESKTOP_PROBE_TIMEOUT_MS,
+  earlyFinishGraceMs = DEFAULT_DESKTOP_PROBE_EARLY_GRACE_MS,
+  earlyFinishMinBps = DEFAULT_DESKTOP_PROBE_EARLY_MIN_BPS,
+  minGithubGainRatio = 1.25,
+  minGithubBps = 500_000
+}) {
+  const raceController = new AbortController();
+  let graceTimer = null;
+  const triggerGrace = (sample) => {
+    if (sample.ok && sample.effectiveBps >= earlyFinishMinBps && !graceTimer && !raceController.signal.aborted) {
+      graceTimer = setTimeout(() => raceController.abort(), earlyFinishGraceMs);
+      graceTimer.unref?.();
+    }
+  };
+  const [mirror, github] = await Promise.all([
+    probeDesktopAssetThroughput(mirrorAssetUrl, {
+      fetchImpl,
+      probeBytes,
+      timeoutMs,
+      expectedSizeBytes,
+      signal: raceController.signal
+    }).then((res) => {
+      triggerGrace(res);
+      return res;
+    }),
+    probeDesktopAssetThroughput(githubAssetUrl, {
+      fetchImpl,
+      probeBytes,
+      timeoutMs,
+      expectedSizeBytes,
+      signal: raceController.signal
+    }).then((res) => {
+      triggerGrace(res);
+      return res;
+    })
+  ]);
+  if (graceTimer) clearTimeout(graceTimer);
+
+  const githubWins =
+    github.ok
+    && (
+      !mirror.ok
+      || (github.effectiveBps >= minGithubBps && github.effectiveBps >= mirror.effectiveBps * minGithubGainRatio)
+    );
+  return {
+    feedSource: githubWins ? "github_fallback" : "mirror",
+    mirror,
+    github
+  };
+}
+
+export function resolveDesktopProbeUrls({ mirrorFeedUrl, fallbackFeedConfig, updateInfo }) {
+  if (!mirrorFeedUrl || !fallbackFeedConfig || fallbackFeedConfig.provider !== "github") return null;
+  const owner = fallbackFeedConfig.owner;
+  const repo = fallbackFeedConfig.repo;
+  if (!owner || !repo || !updateInfo || typeof updateInfo !== "object") return null;
+  const rawAsset = (Array.isArray(updateInfo.files) && typeof updateInfo.files[0]?.url === "string" && updateInfo.files[0].url)
+    || (typeof updateInfo.path === "string" ? updateInfo.path : "");
+  if (!rawAsset) return null;
+  const trimmedAsset = rawAsset.split("?")[0].split("#")[0];
+  const fileName = trimmedAsset.includes("/") ? trimmedAsset.slice(trimmedAsset.lastIndexOf("/") + 1) : trimmedAsset;
+  if (!fileName || fileName === "." || fileName === ".." || fileName.includes("\\")) return null;
+  const rawVersion = typeof updateInfo.releaseName === "string" && updateInfo.releaseName.trim()
+    ? updateInfo.releaseName.trim()
+    : (typeof updateInfo.version === "string" ? decodeDisplayVersionFromMachineVersion(updateInfo.version) : "");
+  if (!rawVersion) return null;
+  const tag = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
+  let mirrorAssetUrl;
+  try {
+    mirrorAssetUrl = new URL(fileName, mirrorFeedUrl).href;
+  } catch {
+    return null;
+  }
+  const githubAssetUrl = `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(fileName)}`;
+  const size = Number(updateInfo.files?.[0]?.size ?? 0);
+  return {
+    mirrorAssetUrl,
+    githubAssetUrl,
+    expectedSizeBytes: Number.isFinite(size) && size > 0 ? size : 0
+  };
 }
 
 function resolveFallbackFeedConfig({ fallbackFeedConfig, updateConfigPath, releaseChannel }) {
@@ -327,6 +511,8 @@ export function createDesktopUpdater({
   buildKind,
   localBuildId,
   automatic = true,
+  enableSpeedProbe = true,
+  probeFetchImpl = fetch,
   onStateChange = () => undefined,
   beforeRestart = async () => undefined
 }) {
@@ -361,6 +547,7 @@ export function createDesktopUpdater({
   let activeFeedSource = mirrorConfigured ? "mirror" : undefined;
   let suppressMirrorErrors = 0;
   let lastSkippedShellEquivalentVersion = null;
+  let lastAvailableUpdateInfo = null;
 
   let state = supported
     ? baseState(installedVersion, installedShellFingerprint)
@@ -486,6 +673,7 @@ export function createDesktopUpdater({
       });
     });
     autoUpdater.on("update-available", (info) => {
+      lastAvailableUpdateInfo = info ?? null;
       const remoteShellFp = normalizeShellFingerprint(info?.oplShellFingerprint);
       if (installedShellFingerprint && remoteShellFp && remoteShellFp === installedShellFingerprint) {
         update({
@@ -603,6 +791,37 @@ export function createDesktopUpdater({
           installedReleaseVersion
         });
         if (mirrorConfigured && activeFeedSource === "mirror") {
+          if (enableSpeedProbe) {
+            const probeUrls = resolveDesktopProbeUrls({
+              mirrorFeedUrl,
+              fallbackFeedConfig: resolvedFallbackFeedConfig,
+              updateInfo: autoUpdater.updateInfoAndProvider?.info ?? lastAvailableUpdateInfo
+            });
+            if (probeUrls) {
+              const probeOutcome = await chooseFasterDesktopFeedSource({
+                ...probeUrls,
+                fetchImpl: probeFetchImpl
+              }).catch(() => null);
+              if (probeOutcome?.feedSource === "github_fallback") {
+                const mirrorMbps = (probeOutcome.mirror.effectiveBps / (1024 * 1024)).toFixed(2);
+                const githubMbps = (probeOutcome.github.effectiveBps / (1024 * 1024)).toFixed(2);
+                console.warn(
+                  `[OPL:updater] speed probe preferred GitHub over throttled mirror (mirror=${mirrorMbps}MB/s, github=${githubMbps}MB/s)`
+                );
+                try {
+                  const downloaded = await downloadViaGitHubFallback(operation, "github_faster_than_mirror");
+                  return { ...this.snapshot(operation), accepted: downloaded };
+                } catch (fallbackError) {
+                  update({
+                    state: "error",
+                    errorCode: "desktop_updater_error",
+                    message: fallbackError?.message ?? String(fallbackError)
+                  });
+                  return { ...this.snapshot(operation), accepted: false };
+                }
+              }
+            }
+          }
           update({ state: "downloading", operation, feedSource: "mirror", errorCode: undefined, message: undefined });
           suppressMirrorErrors += 1;
           let releasedSuppression = false;

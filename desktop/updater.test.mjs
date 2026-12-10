@@ -5,12 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  chooseFasterDesktopFeedSource,
   compareOplUpdaterVersions,
   configureDesktopUpdaterQualification,
   configureDesktopUpdaterQualificationState,
   performDesktopUpdaterQualification,
+  probeDesktopAssetThroughput,
   createDesktopUpdater,
   decodeDisplayVersionFromMachineVersion,
+  resolveDesktopProbeUrls,
   resolveOplBlockMapUrls,
   DEFAULT_DESKTOP_MIRROR_ORIGIN,
   parseSimpleAppUpdateConfig,
@@ -682,4 +685,123 @@ test("compareOplUpdaterVersions orders multi-digit SemVer prereleases numericall
   assert.ok(compareOplUpdaterVersions("26.12.591-nightly.10", "26.12.591-nightly.2") > 0);
   assert.ok(compareOplUpdaterVersions("1.0.0", "26.12.591") > 0);
   assert.equal(compareOplUpdaterVersions("1.0.1-beta.4", "1.0.1-beta.4"), 0);
+});
+
+test("desktop updater speed probe selects GitHub automatically when HK mirror is throttled", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-updater-probe-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const appUpdateYml = path.join(tmpDir, "app-update.yml");
+  fs.writeFileSync(appUpdateYml, "provider: github\nowner: gaofeng21cn\nrepo: one-person-lab-app\nupdaterCacheDirName: One Person Lab\n");
+
+  const resolvedUrls = resolveDesktopProbeUrls({
+    mirrorFeedUrl: "https://dl.medopl.com/app-releases/latest/",
+    fallbackFeedConfig: { provider: "github", owner: "gaofeng21cn", repo: "one-person-lab-app" },
+    updateInfo: {
+      version: "1.0.2",
+      files: [{ url: "One-Person-Lab-1.0.2-mac-arm64.zip", size: 120 * 1024 * 1024 }]
+    }
+  });
+  assert.deepEqual(resolvedUrls, {
+    mirrorAssetUrl: "https://dl.medopl.com/app-releases/latest/One-Person-Lab-1.0.2-mac-arm64.zip",
+    githubAssetUrl: "https://github.com/gaofeng21cn/one-person-lab-app/releases/download/v1.0.2/One-Person-Lab-1.0.2-mac-arm64.zip",
+    expectedSizeBytes: 120 * 1024 * 1024
+  });
+
+  const makeMockProbeFetch = ({ slowHost }) => async (url, init) => {
+    const raw = String(url);
+    if (raw.includes(slowHost)) {
+      let timer = null;
+      const body = new ReadableStream({
+        start(ctrl) {
+          timer = setInterval(() => {
+            if (init?.signal?.aborted) {
+              if (timer) clearInterval(timer);
+              return;
+            }
+            try {
+              ctrl.enqueue(Buffer.alloc(2048, 0x41));
+            } catch {
+              if (timer) clearInterval(timer);
+            }
+          }, 30);
+          timer.unref?.();
+        },
+        cancel() {
+          if (timer) clearInterval(timer);
+        }
+      });
+      return new Response(body, { status: 206, headers: { "Content-Range": "bytes 0-524287/125829120" } });
+    }
+    return new Response(Buffer.alloc(64 * 1024, 0x42), {
+      status: 206,
+      headers: { "Content-Range": "bytes 0-65535/125829120" }
+    });
+  };
+
+  const singleProbe = await probeDesktopAssetThroughput(resolvedUrls.githubAssetUrl, {
+    fetchImpl: makeMockProbeFetch({ slowHost: "dl.medopl.com" }),
+    probeBytes: 64 * 1024,
+    timeoutMs: 1_500,
+    expectedSizeBytes: resolvedUrls.expectedSizeBytes
+  });
+  assert.equal(singleProbe.ok, true);
+  assert.ok(singleProbe.effectiveBps > 500_000);
+
+  const githubWins = await chooseFasterDesktopFeedSource({
+    ...resolvedUrls,
+    fetchImpl: makeMockProbeFetch({ slowHost: "dl.medopl.com" }),
+    probeBytes: 64 * 1024,
+    timeoutMs: 1_500,
+    earlyFinishGraceMs: 80,
+    earlyFinishMinBps: 200_000
+  });
+  assert.equal(githubWins.feedSource, "github_fallback");
+
+  const mirrorWins = await chooseFasterDesktopFeedSource({
+    ...resolvedUrls,
+    fetchImpl: makeMockProbeFetch({ slowHost: "github.com" }),
+    probeBytes: 64 * 1024,
+    timeoutMs: 1_500,
+    earlyFinishGraceMs: 80,
+    earlyFinishMinBps: 200_000
+  });
+  assert.equal(mirrorWins.feedSource, "mirror");
+
+  // Full updater integration: perform("apply") switches to github_fallback before starting slow mirror download.
+  const feeds = [];
+  const downloadFeeds = [];
+  const states = [];
+  const autoUpdater = new FakeAutoUpdater();
+  autoUpdater.nextUpdateInfo = {
+    version: "1.0.2",
+    files: [{ url: "One-Person-Lab-1.0.2-mac-arm64.zip", size: 120 * 1024 * 1024 }]
+  };
+  autoUpdater.setFeedURL = (val) => {
+    feeds.push(val.provider);
+    autoUpdater.feed = val;
+  };
+  autoUpdater.downloadUpdate = async () => {
+    downloadFeeds.push(autoUpdater.feed?.provider);
+    autoUpdater.emit("download-progress", { percent: 100 });
+    autoUpdater.emit("update-downloaded", { version: "1.0.2" });
+  };
+
+  const updater = createDesktopUpdater({
+    autoUpdater,
+    isPackaged: true,
+    updateConfigPath: appUpdateYml,
+    releaseChannel: "stable",
+    currentVersion: "1.0.1",
+    automatic: false,
+    probeFetchImpl: makeMockProbeFetch({ slowHost: "dl.medopl.com" }),
+    onStateChange: (s) => states.push(s),
+    env: {}
+  });
+  await updater.perform("check");
+  const applied = await updater.perform("apply");
+  assert.equal(applied.accepted, true);
+  assert.equal(applied.state, "downloaded");
+  assert.equal(applied.feedSource, "github_fallback");
+  assert.deepEqual(downloadFeeds, ["github"]);
+  assert.equal(states.some((s) => s.state === "error"), false);
 });
