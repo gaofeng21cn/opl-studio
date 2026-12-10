@@ -28,6 +28,7 @@ import {
   useConversationPanelInfo,
   useDshSnapshot,
   useStudioFoldedLandscape,
+  useStudioSidebarOccupied,
   useStudio,
   useStudioDirectoryFlow,
   useStudioPanels,
@@ -157,6 +158,7 @@ export function StudioFrame({ surface, renderSlot }: { surface: OplStudioSurface
           useSessions={(selector) => selector(sessions)}
           usePanelInfo={useConversationPanelInfo}
           useFoldedLandscape={useStudioFoldedLandscape}
+          useSidebarOccupied={useStudioSidebarOccupied}
           actions={actions}
           renderSlot={renderSlot}
           t={(key: string, params?: Record<string, unknown>) => translate(surface.locale, key, params)}

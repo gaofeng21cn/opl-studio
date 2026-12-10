@@ -22,6 +22,7 @@ declare module "@opl-vendor/dsh-app-frame" {
     useSessions: SnapshotSelectorHook<StudioFrameSessions>;
     usePanelInfo: SnapshotSelectorHook<{ activePanelId: string | null }>;
     useFoldedLandscape: SnapshotSelectorHook<boolean>;
+    useSidebarOccupied: SnapshotSelectorHook<boolean>;
     actions: {
       setSidebar(width: number): void;
       setRightbar(width: number): void;

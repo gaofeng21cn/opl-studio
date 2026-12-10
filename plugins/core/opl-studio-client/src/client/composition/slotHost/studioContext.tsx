@@ -301,6 +301,17 @@ export function useStudioFoldedLandscape<T>(selector: (folded: boolean) => T): T
   return selector(folded);
 }
 
+// Match the official layout injector's sidebar-occupancy observable.
+export function useStudioSidebarOccupied<T>(selector: (occupied: boolean) => T): T {
+  const slots = useContext(SlotCoreContext);
+  const occupied = useSyncExternalStore(
+    (listener) => (slots ? slots.subscribe("sidebar", listener) : () => {}),
+    () => (slots ? slots.entries("sidebar").length > 0 : true),
+    () => true
+  );
+  return selector(occupied);
+}
+
 // Plain Enter queues while the agent is busy; the accelerated chord steers.
 const studioBusyEnter = "queue" as const;
 export const useStudioBusyEnter = (selector: (behavior: typeof studioBusyEnter) => unknown) => selector(studioBusyEnter);
