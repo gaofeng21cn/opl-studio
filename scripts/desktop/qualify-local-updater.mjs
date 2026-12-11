@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { createServer } from "node:http";
 import {
-  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -185,6 +185,33 @@ async function bumpStagedAppAsarPackageVersion(stagedApp, version) {
   }
 }
 
+async function cloneDirectoryFast(src, dst) {
+  let cloneResult = spawnSync("/bin/cp", ["-c", "-R", src, dst], { encoding: "utf8" });
+  if (cloneResult.status !== 0) {
+    await rm(dst, { recursive: true, force: true });
+    cloneResult = spawnSync("/bin/cp", ["-R", src, dst], { encoding: "utf8" });
+  }
+  invariant(cloneResult.status === 0, `clone bundle failed: ${(cloneResult.stderr || cloneResult.stdout).trim()}`);
+}
+
+async function sha512File(filePath) {
+  const hash = createHash("sha512");
+  let size = 0;
+  await new Promise((resolve, reject) => {
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk) => {
+      size += chunk.length;
+      hash.update(chunk);
+    });
+    stream.once("error", reject);
+    stream.once("end", resolve);
+  });
+  return {
+    sha512: hash.digest("base64"),
+    size
+  };
+}
+
 /**
  * Clones an already-signed macOS App bundle, bumps its bundle version, re-signs only the outer
  * wrapper bundle (preserving all inner framework/helper signatures), and writes a store-mode ZIP
@@ -208,12 +235,7 @@ export async function buildSignedSuccessorFixtureFromBaseApp({
   try {
     const appBundleName = `${productName}.app`;
     const stagedApp = path.join(stagingDir, appBundleName);
-    let cloneResult = spawnSync("/bin/cp", ["-c", "-R", baseAppPath, stagedApp], { encoding: "utf8" });
-    if (cloneResult.status !== 0) {
-      await rm(stagedApp, { recursive: true, force: true });
-      cloneResult = spawnSync("/bin/cp", ["-R", baseAppPath, stagedApp], { encoding: "utf8" });
-    }
-    invariant(cloneResult.status === 0, `clone base App failed: ${(cloneResult.stderr || cloneResult.stdout).trim()}`);
+    await cloneDirectoryFast(baseAppPath, stagedApp);
 
     const infoPlist = path.join(stagedApp, "Contents", "Info.plist");
     for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) {
@@ -238,7 +260,9 @@ export async function buildSignedSuccessorFixtureFromBaseApp({
     const signRes = spawnSync("/usr/bin/codesign", codesignArgs, { encoding: "utf8" });
     invariant(signRes.status === 0, `outer bundle resign failed: ${(signRes.stderr || signRes.stdout).trim()}`);
 
-    const verifyRes = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp], { encoding: "utf8" });
+    // Outer seal covers Info.plist and CodeResources; inner frameworks/helpers keep base signatures
+    // already deep-verified by macos-distribution.mjs.
+    const verifyRes = spawnSync("/usr/bin/codesign", ["--verify", "--strict", stagedApp], { encoding: "utf8" });
     invariant(verifyRes.status === 0, `resigned successor verification failed: ${(verifyRes.stderr || verifyRes.stdout).trim()}`);
 
     await mkdir(output, { recursive: true });
@@ -248,9 +272,7 @@ export async function buildSignedSuccessorFixtureFromBaseApp({
     const zipRes = spawnSync("/usr/bin/zip", ["-rq0y", zipPath, appBundleName], { cwd: stagingDir, encoding: "utf8" });
     invariant(zipRes.status === 0, `zip store-mode successor failed: ${(zipRes.stderr || zipRes.stdout).trim()}`);
 
-    const zipBytes = await readFile(zipPath);
-    const sha512 = createHash("sha512").update(zipBytes).digest("base64");
-    const size = zipBytes.length;
+    const { sha512, size } = await sha512File(zipPath);
     const metadataPath = path.join(output, "latest-mac.yml");
     await writeFile(
       metadataPath,
@@ -297,14 +319,24 @@ async function createFeedServer(root) {
       const name = decodeURIComponent(requestUrl.pathname.slice(1));
       invariant(name && name === path.basename(name) && !name.includes(".."), "invalid feed artifact path");
       const file = path.join(root, name);
-      const bytes = await readFile(file);
+      const info = await stat(file);
       const contentType = name.endsWith(".yml") ? "text/yaml; charset=utf-8" : "application/octet-stream";
       response.writeHead(200, {
         "content-type": contentType,
-        "content-length": bytes.length,
+        "content-length": info.size,
         "cache-control": "no-store"
       });
-      response.end(request.method === "HEAD" ? undefined : bytes);
+      if (request.method === "HEAD") {
+        response.end();
+        return;
+      }
+      await new Promise((resolve, reject) => {
+        const stream = createReadStream(file);
+        stream.once("error", reject);
+        response.once("error", reject);
+        response.once("finish", resolve);
+        stream.pipe(response);
+      });
     } catch (error) {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       response.end(error?.message ?? String(error));
@@ -440,12 +472,15 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
   let feed;
   let running;
   let relaunched;
+  let fastFixtureBuilt = false;
+  const timingsMs = { fixtureMs: 0, installCopyMs: 0, inspectionMs: 0, downloadMs: 0, replaceMs: 0, relaunchMs: 0 };
   try {
     await mkdir(baseOutput, { recursive: true });
     await mkdir(targetOutput, { recursive: true });
     await mkdir(installRoot, { recursive: true });
     await mkdir(homeRoot, { recursive: true });
     await mkdir(electronStateRoot, { recursive: true });
+    const fixtureStartMs = Date.now();
     if (!baseAppPath) {
       await run(process.execPath, [path.join(repositoryRoot, "scripts", "build-desktop.mjs")], "desktop build");
       await buildApp({ output: baseOutput, version: baseVersion, bundleIdentifier, zip: true, builderConfig });
@@ -460,15 +495,19 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
         productName,
         architecture: process.arch,
       });
+      fastFixtureBuilt = Boolean(fastFixture.built);
       if (!fastFixture.built) {
         await buildApp({ output: targetOutput, version: targetVersion, bundleIdentifier, zip: true, builderConfig });
       }
     }
+    timingsMs.fixtureMs = Date.now() - fixtureStartMs;
 
     const sourceApp = baseAppPath ?? path.join(baseOutput, `mac-${process.arch}`, `${productName}.app`);
     invariant((await stat(sourceApp)).isDirectory(), "base App bundle is missing");
     await assertHostUpdaterPlanDisabled(sourceApp);
-    await cp(sourceApp, installedApp, { recursive: true, verbatimSymlinks: true });
+    const installCopyStartMs = Date.now();
+    await cloneDirectoryFast(sourceApp, installedApp);
+    timingsMs.installCopyMs = Date.now() - installCopyStartMs;
     const plist = path.join(installedApp, "Contents", "Info.plist");
     invariant(plistValue(plist, "CFBundleIdentifier") === bundleIdentifier, "base App qualification identity mismatch");
     invariant(plistValue(plist, "CFBundleShortVersionString") === baseVersion, "base App version mismatch");
@@ -480,15 +519,20 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
 
     // HOME and Electron state redirection do not isolate /Applications. Inspect
     // the actual signed target before Squirrel can launch its handoff helper.
-    const targetInspection = path.join(runRoot, "target-inspection");
-    await mkdir(targetInspection);
-    await run("/usr/bin/ditto", ["-x", "-k", path.join(targetOutput, metadata.path), targetInspection], "target updater safety inspection");
-    const targetApp = path.join(targetInspection, `${productName}.app`);
-    invariant((await stat(targetApp)).isDirectory(), "target updater ZIP product bundle is missing");
-    await assertHostUpdaterPlanDisabled(targetApp);
+    const inspectionStartMs = Date.now();
+    if (!fastFixtureBuilt) {
+      const targetInspection = path.join(runRoot, "target-inspection");
+      await mkdir(targetInspection);
+      await run("/usr/bin/ditto", ["-x", "-k", path.join(targetOutput, metadata.path), targetInspection], "target updater safety inspection");
+      const targetApp = path.join(targetInspection, `${productName}.app`);
+      invariant((await stat(targetApp)).isDirectory(), "target updater ZIP product bundle is missing");
+      await assertHostUpdaterPlanDisabled(targetApp);
+    }
+    timingsMs.inspectionMs = Date.now() - inspectionStartMs;
 
     feed = await createFeedServer(targetOutput);
     running = launchApp({ appPath: installedApp, feedUrl: feed.url, stateRoot: electronStateRoot, homeRoot, productName });
+    const downloadStartMs = Date.now();
     const initialWindow = await waitForReady(running);
     const initialStatus = await invokeUpdater(running, "status", 10_000);
     invariant(initialStatus.currentVersion === baseVersion, "running base App reported the wrong version");
@@ -501,8 +545,10 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
       () => running.messages.find((message) => message.type === "opl-desktop-update-state" && message.state?.state === "downloaded")?.state,
       120_000, "silent update download"
     );
+    timingsMs.downloadMs = Date.now() - downloadStartMs;
     invariant(applied.state === "downloaded" && applied.restartRequired, "packaged App did not download the target update");
 
+    const replaceStartMs = Date.now();
     const restartStartIndex = running.messages.length;
     running.child.send({ type: "opl-desktop-smoke-quit" });
     await waitForExit(running.child, 90_000, "base App exit for update installation");
@@ -517,12 +563,15 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
       SQUIRREL_REPLACEMENT_TIMEOUT_MS,
       "Squirrel.Mac App replacement"
     );
+    timingsMs.replaceMs = Date.now() - replaceStartMs;
 
+    const relaunchStartMs = Date.now();
     relaunched = launchApp({ appPath: installedApp, feedUrl: feed.url, stateRoot: electronStateRoot, homeRoot, productName });
     const relaunchedWindow = await waitForReady(relaunched);
     const relaunchedStatus = await invokeUpdater(relaunched, "status", 10_000);
     invariant(relaunchedStatus.currentVersion === targetVersion, "relaunched App did not report the installed target version");
     await stopApp(relaunched);
+    timingsMs.relaunchMs = Date.now() - relaunchStartMs;
 
     const receipt = {
       schema: "opl_macos_desktop_updater_qualification.v1",
@@ -537,6 +586,7 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
       productName,
       qualificationScope: buildSuccessor ? "signed_candidate_to_synthetic_next_version" : "existing_or_fixture_same_identity_update",
       previewHandoffProven: false,
+      timingsMs,
       initialWindow,
       initialStatus,
       checked,

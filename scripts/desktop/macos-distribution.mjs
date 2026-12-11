@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import {
   copyFile,
   mkdtemp,
@@ -78,8 +79,22 @@ function safeArtifactName(value) {
   return value;
 }
 
-async function digest(file, algorithm, encoding) {
-  return createHash(algorithm).update(await readFile(file)).digest(encoding);
+async function digestPair(file) {
+  const sha512 = createHash("sha512");
+  const sha256 = createHash("sha256");
+  await new Promise((resolve, reject) => {
+    const stream = createReadStream(file);
+    stream.on("data", (chunk) => {
+      sha512.update(chunk);
+      sha256.update(chunk);
+    });
+    stream.once("error", reject);
+    stream.once("end", resolve);
+  });
+  return {
+    sha512: sha512.digest("base64"),
+    sha256: sha256.digest("hex")
+  };
 }
 
 export async function validateMacUpdateFeed({ outRoot, expectedVersion } = {}) {
@@ -99,12 +114,12 @@ export async function validateMacUpdateFeed({ outRoot, expectedVersion } = {}) {
     invariant(Number.isSafeInteger(entry.size) && entry.size >= 0, `${name} size is required`);
     const file = path.join(outRoot, name);
     const actualSize = (await stat(file)).size;
-    const actualSha512 = await digest(file, "sha512", "base64");
+    const hashes = await digestPair(file);
     invariant(
-      actualSize === entry.size && actualSha512 === entry.sha512,
+      actualSize === entry.size && hashes.sha512 === entry.sha512,
       `${name} does not match update metadata`
     );
-    artifacts.push({ name, size: actualSize, sha512: actualSha512, sha256: await digest(file, "sha256", "hex") });
+    artifacts.push({ name, size: actualSize, sha512: hashes.sha512, sha256: hashes.sha256 });
   }
   invariant(artifacts.some((entry) => entry.name.endsWith(".zip")), "latest-mac.yml must include the updater ZIP");
   invariant(artifacts.some((entry) => entry.name.endsWith(".dmg")), "latest-mac.yml must include the installer DMG");
@@ -320,7 +335,9 @@ export async function qualifyMacDistribution({
   invariant(["preview", "stable"].includes(identity), "unknown desktop release identity");
   const machineVersion = identity === "stable" ? expectedVersion : pkg.version;
   invariant(semver.valid(machineVersion), "release controller must provide the Stable updater version");
+  const feedStartMs = Date.now();
   const feed = await prepareMacUpdateFeed({ outRoot });
+  const feedMs = Date.now() - feedStartMs;
   invariant(feed.version === machineVersion, `feed version ${feed.version} does not match expected version ${machineVersion}`);
   const zip = feed.artifacts.find((entry) => entry.name.endsWith(".zip"));
   const dmg = feed.artifacts.find((entry) => entry.name.endsWith(".dmg"));
@@ -334,7 +351,9 @@ export async function qualifyMacDistribution({
 
   const extractionRoot = await mkdtemp(path.join(os.tmpdir(), "opl-desktop-qualification-"));
   try {
+    const extractStartMs = Date.now();
     const appPath = await extractedUpdaterApp(path.join(outRoot, zip.name), extractionRoot);
+    const extractMs = Date.now() - extractStartMs;
     const infoPlist = path.join(appPath, "Contents", "Info.plist");
     const version = plistValue(infoPlist, "CFBundleShortVersionString");
     const buildVersion = plistValue(infoPlist, "CFBundleVersion");
@@ -344,7 +363,9 @@ export async function qualifyMacDistribution({
     invariant(bundleIdentifier === (identity === "stable" ? "cn.onepersonlab.opl" : "cn.onepersonlab.opl.studio.preview"), "App bundle identity mismatch");
     invariant(productName === (identity === "stable" ? "One Person Lab" : "One Person Lab Preview"), "App product name mismatch");
 
+    const sigStartMs = Date.now();
     const signature = signatureDetails(appPath);
+    const signatureMs = Date.now() - sigStartMs;
     invariant(signature.valid, "updater ZIP App signature is invalid");
     invariant(signature.authority?.startsWith("Developer ID Application:"), "updater ZIP App is not Developer ID signed");
     invariant(signature.teamIdentifier === "SVVC4TA784", "updater ZIP publisher does not match OPL");
@@ -354,7 +375,9 @@ export async function qualifyMacDistribution({
     invariant(appUpdate?.provider === "github", "App update provider must be GitHub");
     invariant(appUpdate?.owner === "gaofeng21cn" && appUpdate?.repo === (identity === "stable" ? "one-person-lab-app" : "opl-studio"), "App must use its identity-bound updater feed");
 
+    const trustStartMs = Date.now();
     const trust = trustResult(appPath, path.join(outRoot, dmg.name), finalizedDmgReceipt);
+    const trustMs = Date.now() - trustStartMs;
     const releaseTrustAccepted = trust.gatekeeperAccepted && trust.appStapled && trust.dmgStapled;
     const handoffPlanPath = path.join(appPath, "Contents", "Resources", "preview-handoff.json");
     const handoffPlan = identity === "preview"
@@ -362,12 +385,14 @@ export async function qualifyMacDistribution({
       : null;
     // The App release executor calls this on sealed signed bytes before publish.
     // A failed real Squirrel replacement must stop that job, not create a bad release.
+    const prePubStartMs = Date.now();
     const prepublicationUpdate = await qualifyPrepublicationUpdate({ handoffPlan, requireReleaseTrust, requirePublicFeed, releaseTrustAccepted,
-      previewUpgradeVmReceipt, previewVersion: machineVersion, previewZipSha256: await digest(path.join(outRoot, zip.name), "sha256", "hex"),
+      previewUpgradeVmReceipt, previewVersion: machineVersion, previewZipSha256: zip.sha256,
       runLocalUpdater: async () => identity === "stable"
         ? await qualifyLocalUpdater({ baseAppPath: appPath, buildNextTarget: true, identity: "stable" })
         : await qualifyPreviousSignedUpdate({ outRoot, targetVersion: machineVersion, targetSignature: signature, extractionRoot, fetchImpl })
     });
+    const prepublicationUpdateMs = Date.now() - prePubStartMs;
     let publicFeed = {
       schema: "opl_public_desktop_update_feed_qualification.v1",
       qualified: false,
@@ -416,7 +441,14 @@ export async function qualifyMacDistribution({
       localDistributableCandidate: true,
       releaseReady: releaseBlockers.length === 0,
       releaseBlocker: releaseBlockers[0] ?? null,
-      releaseBlockers
+      releaseBlockers,
+      timingsMs: {
+        feedMs,
+        extractMs,
+        signatureMs,
+        trustMs,
+        prepublicationUpdateMs
+      }
     };
     await writeFile(path.join(outRoot, "macos-distribution-qualification.json"), `${JSON.stringify(receipt, null, 2)}\n`);
     const requiredFailures = [];
