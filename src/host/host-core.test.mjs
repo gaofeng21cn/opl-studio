@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import test, { after } from "node:test";
+import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
 import { CodexAppServerTransport, threadPermissionOverrides, turnPermissionOverrides } from "../../plugins/core/opl-codex-native/src/app-server-transport.mjs";
 import { ChannelBindingStore } from "@gaofeng21cn/opl-host-kit/channel-bindings";
 import { startFakeOpld } from "./fixtures/fake-opld.mjs";
@@ -1217,4 +1220,44 @@ test("OplHostCore warms startup fast state once and invalidates on action execut
   const afterAction = await core.invoke("readState", { profile: "fast", includeSetup: true });
   assert.equal(afterAction.readSeq, 4);
   assert.equal(stateReads, 4);
+});
+
+const execFileAsync = promisify(execFile);
+
+test("OpldClient unrefs idle sockets when no RPC or event listener is active", { timeout: 10_000 }, async (t) => {
+  const daemon = await startFakeOpld({
+    onCall: (method) => ({ ok: true, method }),
+  });
+  const dir = await mkdtemp(path.join(os.tmpdir(), "opl-client-unref-"));
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await daemon.close();
+  });
+
+  const clientUrl = pathToFileURL(
+    path.resolve("plugins/core/opl-framework-bridge/src/opld-client.mjs"),
+  ).href;
+  const probeScript = path.join(dir, "probe-exit.mjs");
+  await writeFile(
+    probeScript,
+    [
+      `import { OpldClient } from ${JSON.stringify(clientUrl)};`,
+      `const client = new OpldClient({ stateDir: ${JSON.stringify(daemon.stateDir)}, autoStart: false });`,
+      `const res = await client.call("daemon.info");`,
+      `console.log(JSON.stringify(res));`,
+    ].join("\n"),
+    "utf8",
+  );
+
+  const { stdout } = await execFileAsync(process.execPath, [probeScript], { timeout: 5_000 });
+  assert.deepEqual(JSON.parse(stdout.trim()), { ok: true, method: "daemon.info" });
+
+  const listeningClient = new OpldClient({ stateDir: daemon.stateDir, autoStart: false });
+  t.after(() => listeningClient.close());
+  const received = once(listeningClient, "event");
+  await listeningClient.connect();
+  daemon.emitEvent("event.pack.catalog.changed", { source: "unref-test" });
+  const [evt] = await received;
+  assert.equal(evt.method, "event.pack.catalog.changed");
+  await listeningClient.close();
 });

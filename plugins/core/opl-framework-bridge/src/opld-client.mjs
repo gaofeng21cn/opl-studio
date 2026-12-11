@@ -72,6 +72,18 @@ export class OpldClient extends EventEmitter {
     const env = options.env ?? process.env;
     this.codexHome = path.resolve(env.CODEX_HOME?.trim() || path.join(env.HOME?.trim() || os.homedir(), ".codex"));
     Object.assign(this, { env, paths: resolveOplStatePaths(env, options.stateDir), clientKind: options.clientKind ?? "opl_app", apiVersion: String(options.apiVersion ?? env.OPL_BRIDGE_API_VERSION ?? "2.0"), daemonBin: options.daemonBin, autoStart: options.autoStart !== false && env.OPL_DAEMON_AUTO_START !== "0", requestTimeoutMs: options.requestTimeoutMs ?? 30_000, connectTimeoutMs: options.connectTimeoutMs ?? 5_000, connected: false, serverApiVersion: null, sessionInfo: null });
+    this.on("newListener", (eventName) => {
+      if (eventName === "event" && this.#socket && !this.#socket.destroyed) this.#socket.ref();
+    });
+    this.on("removeListener", (eventName) => {
+      if (eventName === "event") this.#syncSocketRef();
+    });
+  }
+
+  #syncSocketRef() {
+    if (!this.#socket || this.#socket.destroyed) return;
+    if (this.#pending.size > 0 || this.listenerCount("event") > 0) this.#socket.ref();
+    else this.#socket.unref();
   }
 
   #findSession() {
@@ -124,7 +136,7 @@ export class OpldClient extends EventEmitter {
     if (frame.id !== undefined && frame.id !== null) {
       const entry = this.#pending.get(frame.id);
       if (!entry) return;
-      this.#pending.delete(frame.id); clearTimeout(entry.timer);
+      this.#pending.delete(frame.id); clearTimeout(entry.timer); this.#syncSocketRef();
       if (frame.error) entry.reject(new OpldRpcError(frame.error.message ?? "RPC error", { rpcCode: frame.error.code ?? -32000, code: frame.error.data?.code ?? "rpc_error", data: frame.error.data }));
       else entry.resolve(frame.result);
     } else if (typeof frame.method === "string") this.emit("event", { method: frame.method, params: frame.params ?? {}, raw: frame });
@@ -134,15 +146,17 @@ export class OpldClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       if (!socket || socket.destroyed || socket.writableEnded) return reject(new OpldRpcError("Socket not connected", { code: "connection_closed" }));
       const id = this.#nextId++;
-      const timer = timeoutMs === null ? null : setTimeout(() => { this.#pending.delete(id); reject(new OpldRpcError(`RPC timeout calling ${method}`, { code: "rpc_timeout" })); }, timeoutMs);
+      const timer = timeoutMs === null ? null : setTimeout(() => { this.#pending.delete(id); this.#syncSocketRef(); reject(new OpldRpcError(`RPC timeout calling ${method}`, { code: "rpc_timeout" })); }, timeoutMs);
       timer?.unref?.();
       this.#pending.set(id, { resolve, reject, timer, socket });
+      this.#syncSocketRef();
       socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   }
 
   #rejectPending(err, sock) {
     for (const [id, entry] of this.#pending) if (!sock || entry.socket === sock) { clearTimeout(entry.timer); entry.reject(err); this.#pending.delete(id); }
+    this.#syncSocketRef();
   }
 
   #scheduleReconnect() {
@@ -180,6 +194,7 @@ export class OpldClient extends EventEmitter {
         const serverVer = String(hs?.api_version ?? sess.api_version ?? "2.0");
         if (serverVer.split(".")[0] !== this.apiVersion.split(".")[0]) throw new OpldRpcError(`Incompatible api_version '${this.apiVersion}'; base_upgrade_required`, { rpcCode: -32002, code: "base_upgrade_required", data: { code: "base_upgrade_required", expected_major: Number(serverVer.split(".")[0]) || 2, received_api_version: this.apiVersion } });
         handshaked = true; this.connected = true; this.serverApiVersion = serverVer; this.sessionInfo = hs; this.#reconnectDelay = 100;
+        this.#syncSocketRef();
         return hs;
       } catch (err) {
         if (this.#socket === sock) { this.#socket = null; this.connected = false; }
