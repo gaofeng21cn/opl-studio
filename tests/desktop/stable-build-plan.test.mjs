@@ -397,15 +397,25 @@ test('macOS Stable build plan defers inline app notarization when OPL_MACOS_DEFE
     ['--platform', 'darwin', '--arch', 'arm64'],
     { ...env, ...creds, APPLE_ID: 'bot@example.com', APPLE_APP_SPECIFIC_PASSWORD: 'app-password', APPLE_TEAM_ID: 'TEAM123456', OPL_REQUIRE_MACOS_GATEKEEPER: 'true', OPL_MACOS_DEFER_NOTARIZATION: 'true' }
   );
+  assert.deepEqual(deferred.args.slice(0, 2), ['--mac', 'dmg']);
+  assert.equal(deferred.deferMacosNotarization, true);
   assert.ok(deferred.args.includes('--config.mac.notarize=false'));
   for (const key of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'appleId', 'appleIdPassword', 'teamId']) {
     assert.equal(Object.prototype.hasOwnProperty.call(deferred.env, key), false, `unexpected ${key} leaked to deferred electron-builder env`);
   }
 
+  const deferredDirOnly = resolveStableBuildPlan(
+    ['--platform', 'darwin', '--arch', 'arm64', '--dir-only'],
+    { ...env, ...creds, OPL_REQUIRE_MACOS_GATEKEEPER: 'true', OPL_MACOS_DEFER_NOTARIZATION: 'true' }
+  );
+  assert.equal(deferredDirOnly.args.includes('dmg'), false);
+
   const inline = resolveStableBuildPlan(
     ['--platform', 'darwin', '--arch', 'arm64'],
     { ...env, ...creds, OPL_REQUIRE_MACOS_GATEKEEPER: 'true' }
   );
+  assert.equal(inline.args.includes('dmg'), false);
+  assert.equal(inline.deferMacosNotarization, false);
   assert.equal(inline.args.includes('--config.mac.notarize=false'), false);
   assert.equal(inline.env.APPLE_ID, 'bot@example.com');
   assert.equal(inline.env.APPLE_APP_SPECIFIC_PASSWORD, 'app-password');
@@ -434,6 +444,19 @@ test('Linux Stable finalizeStableMetadata binds AppImage, blockmap size, and she
     assert.equal(feed.oplShellFingerprint, plan.shellFingerprint);
     assert.equal(feed.files[0].url, appImageName);
     assert.equal(feed.files[0].blockMapSize, 123);
+  } finally {
+    fs.rmSync(outRoot, { recursive: true, force: true });
+  }
+});
+
+test('deferred macOS build skips metadata finalization until post-notarization zip emits latest-mac.yml', () => {
+  const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-deferred-meta-'));
+  try {
+    const plan = resolveStableBuildPlan(
+      ['--platform', 'darwin', '--arch', 'arm64'],
+      { ...env, appleId: 'bot@example.com', appleIdPassword: 'app-password', teamId: 'TEAM123456', OPL_REQUIRE_MACOS_GATEKEEPER: 'true', OPL_MACOS_DEFER_NOTARIZATION: 'true' }
+    );
+    assert.doesNotThrow(() => finalizeStableMetadata({ outputRoot: outRoot, plan }));
   } finally {
     fs.rmSync(outRoot, { recursive: true, force: true });
   }

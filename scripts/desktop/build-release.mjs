@@ -75,7 +75,8 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
     Object.assign(commandEnvironment, { APPLE_ID: appleId, APPLE_APP_SPECIFIC_PASSWORD: applePassword, APPLE_TEAM_ID: appleTeam });
   }
   const platformFlag = platform === 'darwin' ? '--mac' : platform === 'win32' ? '--win' : '--linux';
-  const args = [platformFlag, ...(directoryOnly ? ['--dir'] : []), `--${arch}`, '--config', 'electron-builder.stable.yml',
+  const macTargets = platform === 'darwin' && deferMacosNotarization && !directoryOnly ? ['dmg'] : [];
+  const args = [platformFlag, ...macTargets, ...(directoryOnly ? ['--dir'] : []), `--${arch}`, '--config', 'electron-builder.stable.yml',
     `--config.extraMetadata.version=${machine}`, `--config.extraMetadata.oplReleaseVersion=${display}`,
     `--config.extraMetadata.oplShellFingerprint=${shellFingerprint}`, '--publish', 'never',
     ...(deferMacosNotarization ? ['--config.mac.notarize=false'] : []), ...builderOptions];
@@ -85,7 +86,7 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
     args.push(`--config.linux.artifactName=${linuxArtifactName}`);
     args.push(`--config.appImage.artifactName=${linuxArtifactName}`);
   }
-  return { platform, arch, directoryOnly, reuseRenderer, display, machine, shellFingerprint, args, env: commandEnvironment };
+  return { platform, arch, directoryOnly, deferMacosNotarization, reuseRenderer, display, machine, shellFingerprint, args, env: commandEnvironment };
 }
 
 export function finalizeStableMetadata({ outputRoot, plan }) {
@@ -132,6 +133,9 @@ export function finalizeStableMetadata({ outputRoot, plan }) {
   const metadata = plan.platform === 'darwin' ? 'latest-mac.yml' : plan.arch === 'arm64' ? 'latest-arm64.yml' : 'latest.yml';
   const primary = path.join(outputRoot, metadata);
   const alias = plan.platform === 'darwin' && plan.arch === 'arm64' ? path.join(outputRoot, 'latest-arm64-mac.yml') : null;
+  if (plan.platform === 'darwin' && plan.deferMacosNotarization && !fs.existsSync(primary) && !(alias && fs.existsSync(alias))) {
+    return;
+  }
   if (!fs.existsSync(primary) && alias && fs.existsSync(alias)) fs.copyFileSync(alias, primary);
   const feed = parse(fs.readFileSync(primary, 'utf8'));
   if (feed.version !== plan.machine) throw new Error('Stable updater machine version mismatch');
