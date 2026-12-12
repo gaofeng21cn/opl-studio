@@ -459,9 +459,10 @@ function registerWorkbenchUpgradeProxy(webServer, { hostCore, webAuth, kind, ext
       };
       socket.on("error", cleanup);
       upstream.on("error", cleanup);
+      const reqUrl = new URL(req.url ?? externalPath, "http://127.0.0.1");
       upstream.once("connect", () => {
         const lines = [
-          `GET ${upstreamPath} HTTP/1.1`,
+          `GET ${upstreamPath}${reqUrl.search} HTTP/1.1`,
           `Host: ${resolved.url.host}`,
           "Connection: Upgrade",
           "Upgrade: websocket",
@@ -515,7 +516,7 @@ export function registerOplHttpRoutes(webServer, hostCore, {
     }),
     webServer.register({
       kind: "prefix",
-      path: "/proxy/teams/",
+      path: "/proxy/teams",
       auth: "anonymous",
       handler(req, res) {
         return proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind: "teams", prefix: "/proxy/teams" });
@@ -534,7 +535,7 @@ export function registerOplHttpRoutes(webServer, hostCore, {
     }),
     webServer.register({
       kind: "prefix",
-      path: "/proxy/superagent/",
+      path: "/proxy/superagent",
       auth: "anonymous",
       handler(req, res) {
         return proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind: "superagent", prefix: "/proxy/superagent" });

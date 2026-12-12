@@ -1,16 +1,20 @@
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { SettingRow, SettingsGroup, StatusValue } from "./primitives";
 
-export function SoftwareCenterSettingsLink({ locale, section = "applications", onOpen, appVersion, updateStatus }: {
+export function SoftwareCenterSettingsLink({ locale, section = "applications", onOpen, appVersion, updateStatus, isDockerWebUi = false }: {
   locale: "zh" | "en"; section?: "applications" | "updates";
   onOpen?: (section: "applications" | "updates") => void;
   appVersion?: string;
   updateStatus?: string;
+  isDockerWebUi?: boolean;
 }) {
   const zh = locale === "zh";
+  const versionDetail = isDockerWebUi
+    ? (zh ? "当前网页端版本与扩展管理集中在软件中心执行" : "Current web app version and extension management run in Software Center")
+    : (zh ? "桌面端、组件版本检查与修复集中在软件中心执行" : "App updates, component checks and repair run in Software Center");
   return <SettingsGroup title={zh ? "软件中心" : "Software Center"}>
     {section === "updates" && appVersion ? (
-      <SettingRow label={zh ? "当前应用版本" : "App version"} detail={zh ? "桌面端、组件版本检查与修复集中在软件中心执行" : "App updates, component checks and repair run in Software Center"}>
+      <SettingRow label={zh ? "当前应用版本" : "App version"} detail={versionDetail}>
         <span className="runtime-setting-control">
           <span>{appVersion}</span>
           {updateStatus ? <StatusValue status={updateStatus} locale={locale} /> : null}

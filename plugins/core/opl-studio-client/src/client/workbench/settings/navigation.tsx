@@ -216,6 +216,15 @@ export const settingsPagePresentation: Record<SettingsDestinationId, { zh: Setti
   }
 };
 
-export function settingsPagePresentationFor(destination: SettingsDestinationId, locale: WorkbenchSettings["locale"]): SettingsPagePresentation {
+export function settingsPagePresentationFor(
+  destination: SettingsDestinationId,
+  locale: WorkbenchSettings["locale"],
+  options?: { isDockerWebUi?: boolean }
+): SettingsPagePresentation {
+  if (destination === "capabilities" && options?.isDockerWebUi) {
+    return locale === "zh"
+      ? { eyebrow: "能力与指令", description: "配置内置技能与 MCP 工具；扩展安装与版本更新请在软件中心管理。" }
+      : { eyebrow: "Capabilities & instructions", description: "Configure skills and MCP tools; manage extension installation and updates in Software Center." };
+  }
   return settingsPagePresentation[destination][locale];
 }

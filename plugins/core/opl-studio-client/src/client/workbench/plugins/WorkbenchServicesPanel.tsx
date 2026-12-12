@@ -222,8 +222,20 @@ export function remainingStorageBytes(total: unknown, selected: number): number 
   return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? Math.max(0, total - selected) : undefined;
 }
 
-function translatedScheduleCopy(locale: 'zh' | 'en', key: string, params: Record<string, unknown> = {}): string {
-  let value = (locale === 'zh' ? scheduleManagerZh : scheduleManagerEn)[key] ?? key;
+const SCHEDULE_COPY_OVERRIDES = {
+  zh: {
+    "recommend.pluginCompat.description": "OPL 出新版本时，检查已装的扩展和自己做的扩展要不要改。",
+    "recommend.pluginCompat.prompt": "创建一个名为「插件兼容检查」的自动化任务：每天 10:00 检查 OPL 有没有新版本；有的话读这个版本的升级指引，逐个检查我装的非官方扩展和自己做的扩展会不会受影响，列出要改的地方和改法。"
+  },
+  en: {
+    "recommend.pluginCompat.description": "When a new OPL version ships, check whether installed and self-made extensions need changes.",
+    "recommend.pluginCompat.prompt": "Create an automation task named \"Plugin compatibility check\": every day at 10:00, check whether a new OPL version is available; if so, read its upgrade guide, check whether each non-official or self-made extension I have installed is affected, and list what to change and how."
+  }
+} as const;
+
+export function translatedScheduleCopy(locale: 'zh' | 'en', key: string, params: Record<string, unknown> = {}): string {
+  const overrides = SCHEDULE_COPY_OVERRIDES[locale] as Record<string, string>;
+  let value = overrides[key] ?? (locale === 'zh' ? scheduleManagerZh : scheduleManagerEn)[key] ?? key;
   for (const [name, replacement] of Object.entries(params)) value = value.replaceAll(`{${name}}`, String(replacement));
   return value;
 }

@@ -86,7 +86,8 @@ export function useSettingsPageContext({
     ? subDestination
     : activeDestination;
   const activeGroup = groups.find((group) => group.destinations.some((destination) => destination.id === selectedDestination));
-  const pagePresentation = settingsPagePresentationFor(selectedDestination, settings.locale);
+  const isDockerWebUi = carrierDiagnostics?.carrier === "docker_webui";
+  const pagePresentation = settingsPagePresentationFor(selectedDestination, settings.locale, { isDockerWebUi });
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [localNotice, setLocalNotice] = useState("");
   const [permissionConfirmation, setPermissionConfirmation] = useState(false);
