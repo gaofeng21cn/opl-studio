@@ -43,8 +43,8 @@ import artworkL20 from "../assets/software-icons/opl-persona.webp";
 import artworkD20 from "../assets/software-icons/opl-persona-dark.webp";
 import artworkL21 from "../assets/software-icons/photo-steward.webp";
 import artworkD21 from "../assets/software-icons/photo-steward-dark.webp";
-import artworkL22 from "../assets/software-icons/redcube-ai.webp";
-import artworkD22 from "../assets/software-icons/redcube-ai-dark.webp";
+import artworkL22 from "../assets/software-icons/opl-slideforge.webp";
+import artworkD22 from "../assets/software-icons/opl-slideforge-dark.webp";
 import artworkL23 from "../assets/software-icons/rednote-steward.webp";
 import artworkD23 from "../assets/software-icons/rednote-steward-dark.webp";
 import artworkL24 from "../assets/software-icons/opl-team-bots.webp";
@@ -63,8 +63,14 @@ import artworkL30 from "../assets/software-icons/libreoffice-kit.webp";
 import artworkD30 from "../assets/software-icons/libreoffice-kit-dark.webp";
 import artworkL31 from "../assets/software-icons/opl-media-preview.webp";
 import artworkD31 from "../assets/software-icons/opl-media-preview-dark.webp";
-import artworkL32 from "../assets/software-icons/software-generic.webp";
-import artworkD32 from "../assets/software-icons/software-generic-dark.webp";
+import artworkL32 from "../assets/software-icons/obsidian-steward.webp";
+import artworkD32 from "../assets/software-icons/obsidian-steward-dark.webp";
+import artworkL33 from "../assets/software-icons/opl-skills.webp";
+import artworkD33 from "../assets/software-icons/opl-skills-dark.webp";
+import artworkL34 from "../assets/software-icons/opl-tavern.webp";
+import artworkD34 from "../assets/software-icons/opl-tavern-dark.webp";
+import artworkL35 from "../assets/software-icons/software-generic.webp";
+import artworkD35 from "../assets/software-icons/software-generic-dark.webp";
 
 export const softwareArtworkById: Readonly<Record<string, string>> = Object.freeze({
   "agent-old-photo-workflow": artworkL0,
@@ -120,6 +126,7 @@ export const softwareArtworkById: Readonly<Record<string, string>> = Object.free
   "persona": artworkL20,
   "photo-steward": artworkL21,
   "rca": artworkL22,
+  "opl-slideforge": artworkL22,
   "redcube-ai": artworkL22,
   "rednote-steward": artworkL23,
   "opl-team-bots": artworkL24,
@@ -138,6 +145,10 @@ export const softwareArtworkById: Readonly<Record<string, string>> = Object.free
   "@deepseek-ai/libreoffice-kit": artworkL30,
   "opl-media-preview": artworkL31,
   "@gaofeng21cn/opl-media-preview": artworkL31,
+  "obsidian-steward": artworkL32,
+  "opl-skills": artworkL33,
+  "opl-tavern": artworkL34,
+  "opl-tavern-lab": artworkL34,
 });
 
 export const softwareDarkArtworkById: Readonly<Record<string, string>> = Object.freeze({
@@ -194,6 +205,7 @@ export const softwareDarkArtworkById: Readonly<Record<string, string>> = Object.
   "persona": artworkD20,
   "photo-steward": artworkD21,
   "rca": artworkD22,
+  "opl-slideforge": artworkD22,
   "redcube-ai": artworkD22,
   "rednote-steward": artworkD23,
   "opl-team-bots": artworkD24,
@@ -212,8 +224,12 @@ export const softwareDarkArtworkById: Readonly<Record<string, string>> = Object.
   "@deepseek-ai/libreoffice-kit": artworkD30,
   "opl-media-preview": artworkD31,
   "@gaofeng21cn/opl-media-preview": artworkD31,
+  "obsidian-steward": artworkD32,
+  "opl-skills": artworkD33,
+  "opl-tavern": artworkD34,
+  "opl-tavern-lab": artworkD34,
 });
 
-export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","iphone-steward","travel-passport","kindle-pilot","kvm-bridge","mac-media-assets","mas-scholar-skills","med-autocast","mag","med-autopractice","mas","occ","github:gaofeng21cn/one-person-lab-app","obf","opl-flow","github:gaofeng21cn/one-person-lab","opl-image","oma","opl-persona","photo-steward","rca","rednote-steward","opl-team-bots","opl-superagent","opl-materials-space","opl-runtime-status","opl-flow-workbench","opl-channel-weixin","libreoffice-kit","opl-media-preview"]);
-export const genericSoftwareIconUrl = artworkL32;
-export const genericSoftwareDarkIconUrl = artworkD32;
+export const softwareArtworkCatalogIds = Object.freeze(["agent-old-photo-workflow","agent-session-vault","github:gaofeng21cn/opl-codex-models","iphone-steward","travel-passport","kindle-pilot","kvm-bridge","mac-media-assets","mas-scholar-skills","med-autocast","mag","med-autopractice","mas","occ","github:gaofeng21cn/one-person-lab-app","obf","opl-flow","github:gaofeng21cn/one-person-lab","opl-image","oma","opl-persona","photo-steward","rca","rednote-steward","opl-team-bots","opl-superagent","opl-materials-space","opl-runtime-status","opl-flow-workbench","opl-channel-weixin","libreoffice-kit","opl-media-preview","obsidian-steward","opl-skills","opl-tavern"]);
+export const genericSoftwareIconUrl = artworkL35;
+export const genericSoftwareDarkIconUrl = artworkD35;
