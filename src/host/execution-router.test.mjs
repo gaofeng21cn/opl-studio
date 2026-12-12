@@ -1074,3 +1074,112 @@ test("OplAgyNative intersects Gateway Gemini models against supported Gemini 4+ 
   assert.equal(caps.executionTier, "embedded_gemini_l2");
   await agyDirectL2.close();
 });
+
+test("Regression (SM-052): deleteThread hides and reaps companion tombstones on transient failure, prevents in-flight AGY turn resurrection, and heals stale inProgress turns on restart", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-sm052-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(dshHome, { recursive: true });
+  t.after(async () => {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  // 1) Pre-seed a stale inProgress turn in agy-threads-index.json and verify restart heals it to "interrupted"
+  const agyIndexPath = path.join(dshHome, "agy-threads-index.json");
+  await fs.writeFile(
+    agyIndexPath,
+    JSON.stringify({
+      schema: "opl_studio_agy_threads_index.v1",
+      threads: {
+        "agy:conv-stale-1": {
+          id: "agy:conv-stale-1",
+          cwd: workspaceDir,
+          preview: "Stale run",
+          archived: false,
+          createdAt: 100,
+          updatedAt: 100,
+          turns: [{ id: "agy-turn-stale", status: "inProgress", items: [] }]
+        }
+      }
+    }),
+    "utf8"
+  );
+
+  let releaseRunner;
+  const runnerEntered = new Promise((resolve) => {
+    releaseRunner = { notifyEntered: resolve, unblock: null };
+  });
+  const runnerGate = new Promise((resolve) => {
+    releaseRunner.unblock = resolve;
+  });
+
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: { HOME: rootDir, OPL_STATE_DIR: stateDir, GEMINI_API_KEY: "sk-sm052" },
+    agyRunner: async (inv) => {
+      if (inv.prompt.includes("SLOW_DELETE_RACE")) {
+        releaseRunner.notifyEntered();
+        await runnerGate;
+      }
+      return { finalMessage: "AGY completed" };
+    }
+  });
+  await agy.start();
+
+  const healedThread = await agy.threads.readThread({ threadId: "agy:conv-stale-1", includeTurns: true });
+  assert.equal(healedThread.turns[0].status, "interrupted");
+  assert.equal(healedThread.state, "idle");
+  await agy.threads.deleteThread({ threadId: "agy:conv-stale-1", confirmed: true });
+
+  // 2) Start an in-flight AGY turn, delete the thread mid-turn, then let runner finish -> thread MUST NOT resurrect!
+  const accepted = await agy.transport.acceptMessage({
+    prompt: "SLOW_DELETE_RACE",
+    model: "gemini-4-neon",
+    cwd: workspaceDir
+  });
+  await runnerEntered;
+  await agy.threads.deleteThread({ threadId: accepted.threadId, confirmed: true });
+  releaseRunner.unblock();
+  await new Promise((r) => setTimeout(r, 60));
+  const afterInflightDelete = await agy.threads.listThreads({});
+  assert.equal(
+    afterInflightDelete.data.some((th) => th.id === accepted.threadId),
+    false,
+    "Completed in-flight AGY turn must never resurrect a deleted AGY thread"
+  );
+
+  // 3) Cross-backend deleteThread: simulate transient failure on companion delete -> companion stays hidden via deleting tombstone and is reaped on next listThreads!
+  const codex = createFakeCodexService(workspaceDir);
+  const router = new OplExecutionRouter({ codex, agy, dshHome, stateDir, env: { HOME: rootDir, OPL_STATE_DIR: stateDir } });
+  const t1 = await router.sendMessage({ prompt: "Start GPT anchor", model: "gpt-6.2-astra", cwd: workspaceDir });
+  const t2 = await router.sendMessage({ threadId: t1.threadId, prompt: "Companion Gemini turn", model: "gemini-4-neon" });
+  assert.equal(t2.threadId, t1.threadId);
+  assert.ok(t2.companionThreadId);
+
+  let failCompanionOnce = true;
+  const origAgyDelete = agy.threads.deleteThread.bind(agy.threads);
+  agy.threads.deleteThread = async (req) => {
+    if (failCompanionOnce && req.threadId === t2.companionThreadId) {
+      failCompanionOnce = false;
+      throw new Error("simulated transient IO busy");
+    }
+    return origAgyDelete(req);
+  };
+
+  await router.deleteThread({ threadId: t1.threadId, confirmed: true });
+  // Before retry: deleting tombstone is still in thread-handoff-index.json
+  const rawHandoffMid = JSON.parse(await fs.readFile(path.join(dshHome, "thread-handoff-index.json"), "utf8"));
+  assert.equal(rawHandoffMid.anchors[t1.threadId]?.status, "deleting");
+
+  // Next listThreads reaps the companion and clears the tombstone, returning zero orphan threads!
+  const listedAfterDelete = await router.listThreads({});
+  assert.deepEqual(listedAfterDelete.data, []);
+  const rawHandoffClean = JSON.parse(await fs.readFile(path.join(dshHome, "thread-handoff-index.json"), "utf8"));
+  assert.equal(rawHandoffClean.anchors[t1.threadId], undefined);
+  await agy.close();
+});

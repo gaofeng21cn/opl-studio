@@ -115,10 +115,22 @@ function readJsonSafe(filePath) {
 function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  let fd = null;
   try {
-    fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fd = fs.openSync(tempPath, "w", 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
     fs.renameSync(tempPath, filePath);
   } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
     fs.rmSync(tempPath, { force: true });
   }
 }
@@ -292,6 +304,36 @@ export class AgyThreadIndexStore {
     this.#writeDoc(doc);
     return existed;
   }
+
+  healStaleInProgressTurns(activeTurnIds = new Set()) {
+    const doc = this.#readDoc();
+    let changed = false;
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const record of Object.values(doc.threads)) {
+      if (!record || !Array.isArray(record.turns)) continue;
+      let threadChanged = false;
+      const healedTurns = record.turns.map((turn) => {
+        if (turn?.status === "inProgress" && !activeTurnIds.has(turn.id)) {
+          threadChanged = true;
+          return {
+            ...turn,
+            status: "interrupted",
+            error: turn.error ?? "Turn interrupted across host restart"
+          };
+        }
+        return turn;
+      });
+      if (threadChanged) {
+        record.turns = healedTurns;
+        record.updatedAt = Math.max(Number(record.updatedAt ?? 0), nowSec);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#writeDoc(doc);
+    }
+    return changed;
+  }
 }
 
 export class AgyStreamTransport extends EventEmitter {
@@ -322,13 +364,28 @@ export class AgyStreamTransport extends EventEmitter {
     this.initialized = false;
     this.disposed = false;
     this.activeTurns = new Map();
+    this.deletedThreadIds = new Set();
     const indexRoot = dshHome
       ? path.resolve(dshHome)
       : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
     this.indexStore = new AgyThreadIndexStore({
       indexFile: path.join(indexRoot, "agy-threads-index.json")
     });
+    this.indexStore.healStaleInProgressTurns(new Set());
     this.ephemeralSettingsDir = path.join(indexRoot, "agy-run-settings");
+  }
+
+  abortAndDeleteThread(threadId) {
+    const canonicalId = toAgyThreadId(threadId);
+    this.deletedThreadIds.add(canonicalId);
+    for (const active of this.activeTurns.values()) {
+      if (active.threadId === canonicalId) {
+        active.interrupted = true;
+        active.deleted = true;
+        active.abort?.();
+      }
+    }
+    return this.indexStore.delete(canonicalId);
   }
 
   #resolveExecutable(launch = null) {
@@ -807,7 +864,7 @@ export class AgyStreamTransport extends EventEmitter {
       }
     });
 
-    const activeState = { interrupted: false, abort: null };
+    const activeState = { threadId: canonicalThreadId, interrupted: false, deleted: false, abort: null };
     this.activeTurns.set(turnId, activeState);
 
     let accumulatedText = "";
@@ -1048,36 +1105,57 @@ export class AgyStreamTransport extends EventEmitter {
     } catch (error) {
       turnStatus = activeState.interrupted ? "interrupted" : "failed";
       turnError = error instanceof Error ? error.message : String(error);
-      const current = this.indexStore.get(canonicalThreadId);
-      if (current) {
-        const failedTurn = {
-          id: turnId,
-          status: turnStatus,
-          model: resolvedModel,
-          effort: resolvedEffort,
-          executionTier: usedTier,
-          error: turnError,
-          items: [
-            { id: `${turnId}:user`, type: "userMessage", content: [{ type: "text", text: rawPrompt }] }
-          ]
-        };
-        this.indexStore.upsert({
-          ...current,
-          updatedAt: Math.floor(Date.now() / 1000),
-          turns: (current.turns ?? []).map((t) => (t.id === turnId ? failedTurn : t))
+      if (!activeState.deleted && !this.deletedThreadIds.has(canonicalThreadId)) {
+        const current = this.indexStore.get(canonicalThreadId);
+        if (current) {
+          const failedTurn = {
+            id: turnId,
+            status: turnStatus,
+            model: resolvedModel,
+            effort: resolvedEffort,
+            executionTier: usedTier,
+            error: turnError,
+            items: [
+              { id: `${turnId}:user`, type: "userMessage", content: [{ type: "text", text: rawPrompt }] }
+            ]
+          };
+          this.indexStore.upsert({
+            ...current,
+            updatedAt: Math.floor(Date.now() / 1000),
+            turns: (current.turns ?? []).map((t) => (t.id === turnId ? failedTurn : t))
+          });
+        }
+        emitTracked({
+          method: "turn/completed",
+          params: {
+            threadId: canonicalThreadId,
+            turn: { id: turnId, status: turnStatus, error: turnError }
+          }
         });
       }
-      emitTracked({
-        method: "turn/completed",
-        params: {
-          threadId: canonicalThreadId,
-          turn: { id: turnId, status: turnStatus, error: turnError }
-        }
-      });
       throw error;
     } finally {
       this.activeTurns.delete(turnId);
       fs.rmSync(settingsFilePath, { force: true });
+    }
+
+    if (activeState.deleted || this.deletedThreadIds.has(canonicalThreadId)) {
+      throw new ThreadAdapterError(
+        "thread_not_found",
+        `AGY thread was deleted while turn was running: ${canonicalThreadId}`,
+        { threadId: canonicalThreadId, turnId },
+        404
+      );
+    }
+
+    const current = this.indexStore.get(canonicalThreadId);
+    if (!current) {
+      throw new ThreadAdapterError(
+        "thread_not_found",
+        `AGY thread no longer exists: ${canonicalThreadId}`,
+        { threadId: canonicalThreadId, turnId },
+        404
+      );
     }
 
     if (turnError && turnStatus === "completed" && !accumulatedText && !explicitResultText) {
@@ -1118,13 +1196,6 @@ export class AgyStreamTransport extends EventEmitter {
       ]
     };
 
-    const current = this.indexStore.get(canonicalThreadId) ?? {
-      id: canonicalThreadId,
-      cwd: workingDirectory,
-      archived: false,
-      createdAt: Math.floor(Date.now() / 1000),
-      turns: []
-    };
     const existingTurns = Array.isArray(current.turns) ? current.turns : [];
     const hasPlaceholder = existingTurns.some((t) => t.id === turnId);
     const nextTurns = hasPlaceholder
@@ -1252,7 +1323,7 @@ export class AgyThreadAdapter extends EventEmitter {
     if (confirmed !== true) {
       throw new ThreadAdapterError("confirmation_required", "confirmation_required", { confirmationRequired: true }, 409);
     }
-    this.transport.indexStore.delete(threadId);
+    this.transport.abortAndDeleteThread(threadId);
     return { threadId, deleted: true };
   }
 

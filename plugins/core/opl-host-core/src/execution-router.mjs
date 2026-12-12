@@ -20,10 +20,22 @@ function readJsonSafe(filePath) {
 function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  let fd = null;
   try {
-    fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    fd = fs.openSync(tempPath, "w", 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
     fs.renameSync(tempPath, filePath);
   } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
     fs.rmSync(tempPath, { force: true });
   }
 }
@@ -224,6 +236,28 @@ export class OplExecutionRouter {
       : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
     this.handoffIndexFile = path.join(indexRoot, "thread-handoff-index.json");
     this.activeCompanionRewrites = new Map();
+    this.deletedAnchors = new Set();
+    this.anchorLocks = new Map();
+  }
+
+  async #withAnchorLock(anchorThreadId, fn) {
+    if (!anchorThreadId) return fn();
+    const prev = this.anchorLocks.get(anchorThreadId) ?? Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const queued = prev.then(() => gate, () => gate);
+    this.anchorLocks.set(anchorThreadId, queued);
+    await prev.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.anchorLocks.get(anchorThreadId) === queued) {
+        this.anchorLocks.delete(anchorThreadId);
+      }
+    }
   }
 
   clearModelCache() {
@@ -249,9 +283,13 @@ export class OplExecutionRouter {
     return doc.anchors[anchorThreadId] ?? null;
   }
 
-  #upsertAnchorRecord(anchorThreadId, updater) {
+  #upsertAnchorRecord(anchorThreadId, updater, { allowDeleting = false } = {}) {
     const doc = this.#readHandoffDoc();
-    const current = doc.anchors[anchorThreadId] ?? {
+    const existing = doc.anchors[anchorThreadId] ?? null;
+    if (!allowDeleting && (this.deletedAnchors.has(anchorThreadId) || existing?.status === "deleting")) {
+      return existing;
+    }
+    const current = existing ?? {
       anchorThreadId,
       primaryBackend: isAgyThreadId(anchorThreadId) ? "agy_cli" : "codex_cli",
       companionThreadId: null,
@@ -274,15 +312,48 @@ export class OplExecutionRouter {
     return existing;
   }
 
-  #hiddenCompanionIds() {
+  #hiddenThreadIds() {
     const doc = this.#readHandoffDoc();
     const set = new Set();
-    for (const entry of Object.values(doc.anchors)) {
+    for (const [anchorId, entry] of Object.entries(doc.anchors)) {
       if (typeof entry?.companionThreadId === "string" && entry.companionThreadId) {
         set.add(entry.companionThreadId);
       }
+      if (entry?.status === "deleting" && anchorId) {
+        set.add(anchorId);
+      }
+    }
+    for (const deletedId of this.deletedAnchors) {
+      set.add(deletedId);
     }
     return set;
+  }
+
+  async #reapDeletingTombstones() {
+    const doc = this.#readHandoffDoc();
+    const pending = Object.entries(doc.anchors).filter(([, entry]) => entry?.status === "deleting");
+    for (const [anchorId] of pending) {
+      await this.#withAnchorLock(anchorId, async () => {
+        const latest = this.#getAnchorRecord(anchorId);
+        if (!latest || latest.status !== "deleting") return;
+        let companionGone = true;
+        if (latest.companionThreadId) {
+          try {
+            await this.#adapterForThread(latest.companionThreadId).threads.deleteThread({
+              threadId: latest.companionThreadId,
+              confirmed: true
+            });
+          } catch (err) {
+            if (err?.code !== "thread_not_found" && err?.status !== 404 && !/not found|unknown/i.test(String(err?.message ?? ""))) {
+              companionGone = false;
+            }
+          }
+        }
+        if (companionGone) {
+          this.#deleteAnchorRecord(anchorId);
+        }
+      }).catch(() => {});
+    }
   }
 
   rewriteOutgoingEvent(event) {
@@ -290,10 +361,13 @@ export class OplExecutionRouter {
     if (!rawThreadId) return sanitizeEventForDisplay(event);
     const anchorThreadId = this.activeCompanionRewrites.get(rawThreadId);
     if (!anchorThreadId) {
-      if (event.method === "thread/started" && this.#hiddenCompanionIds().has(rawThreadId)) {
+      if (event.method === "thread/started" && this.#hiddenThreadIds().has(rawThreadId)) {
         return null;
       }
       return sanitizeEventForDisplay(event);
+    }
+    if (this.deletedAnchors.has(anchorThreadId)) {
+      return null;
     }
     if (event.method === "thread/started") {
       return null;
@@ -448,6 +522,7 @@ export class OplExecutionRouter {
   }
 
   async listThreads(payload = {}) {
+    await this.#reapDeletingTombstones();
     const [codexRes, agyRes] = await Promise.allSettled([
       this.codex.threads.listThreads(payload),
       this.agy ? this.agy.threads.listThreads(payload) : Promise.resolve({ data: [], nextCursor: null })
@@ -455,11 +530,11 @@ export class OplExecutionRouter {
     if (codexRes.status === "rejected" && !this.agy) {
       throw codexRes.reason;
     }
-    const hiddenCompanions = this.#hiddenCompanionIds();
+    const hiddenIds = this.#hiddenThreadIds();
     const codexData = codexRes.status === "fulfilled" ? (codexRes.value?.data ?? []) : [];
     const agyData = agyRes.status === "fulfilled" ? (agyRes.value?.data ?? []) : [];
     const combined = [...codexData, ...agyData]
-      .filter((thread) => !hiddenCompanions.has(thread?.id))
+      .filter((thread) => !hiddenIds.has(thread?.id))
       .sort((a, b) => Number(b?.updatedAt ?? 0) - Number(a?.updatedAt ?? 0));
     const limited = Number.isFinite(payload.limit) && payload.limit > 0
       ? combined.slice(0, payload.limit)
@@ -555,14 +630,70 @@ export class OplExecutionRouter {
   }
 
   async deleteThread(payload = {}) {
-    const primaryResult = await this.#adapterForThread(payload.threadId).threads.deleteThread(payload);
-    const handoff = this.#deleteAnchorRecord(payload.threadId);
-    if (handoff?.companionThreadId) {
-      await this.#adapterForThread(handoff.companionThreadId).threads
-        .deleteThread({ threadId: handoff.companionThreadId, confirmed: true })
-        .catch(() => {});
-    }
-    return primaryResult;
+    const anchorThreadId = payload.threadId;
+    return this.#withAnchorLock(anchorThreadId, async () => {
+      if (payload.confirmed === false) {
+        return this.#adapterForThread(anchorThreadId).threads.deleteThread(payload);
+      }
+      const handoff = this.#getAnchorRecord(anchorThreadId);
+      let liveCompanionId = handoff?.companionThreadId ?? null;
+      if (!liveCompanionId) {
+        for (const [compId, mappedAnchor] of this.activeCompanionRewrites.entries()) {
+          if (mappedAnchor === anchorThreadId) {
+            liveCompanionId = compId;
+            break;
+          }
+        }
+      }
+      if (handoff || liveCompanionId) {
+        this.#upsertAnchorRecord(
+          anchorThreadId,
+          (curr) => ({
+            ...curr,
+            companionThreadId: liveCompanionId ?? curr.companionThreadId ?? null,
+            status: "deleting",
+            deletingAt: Math.floor(Date.now() / 1000)
+          }),
+          { allowDeleting: true }
+        );
+      }
+      let primaryResult;
+      try {
+        primaryResult = await this.#adapterForThread(anchorThreadId).threads.deleteThread(payload);
+      } catch (err) {
+        if (handoff) {
+          this.#upsertAnchorRecord(anchorThreadId, () => handoff, { allowDeleting: true });
+        } else if (liveCompanionId) {
+          this.#deleteAnchorRecord(anchorThreadId);
+        }
+        throw err;
+      }
+      this.deletedAnchors.add(anchorThreadId);
+      const latestHandoff = this.#getAnchorRecord(anchorThreadId);
+      const companionToDelete = latestHandoff?.companionThreadId ?? liveCompanionId;
+      let companionDeleted = true;
+      if (companionToDelete) {
+        this.activeCompanionRewrites.delete(companionToDelete);
+        try {
+          await this.#adapterForThread(companionToDelete).threads.deleteThread({
+            threadId: companionToDelete,
+            confirmed: true
+          });
+        } catch (err) {
+          if (
+            err?.code !== "thread_not_found"
+            && err?.status !== 404
+            && !/not found|unknown/i.test(String(err?.message ?? ""))
+          ) {
+            companionDeleted = false;
+          }
+        }
+      }
+      if (companionDeleted) {
+        this.#deleteAnchorRecord(anchorThreadId);
+      }
+      return primaryResult;
+    });
   }
 
   async setArchived(payload = {}) {
@@ -713,7 +844,12 @@ export class OplExecutionRouter {
 
     const onCompanionThreadStarted = (event) => {
       if (event?.method === "thread/started" && event?.params?.thread?.id && !companionThreadId) {
-        this.activeCompanionRewrites.set(event.params.thread.id, anchorThreadId);
+        const startedCompanionId = event.params.thread.id;
+        this.activeCompanionRewrites.set(startedCompanionId, anchorThreadId);
+        this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+          ...curr,
+          companionThreadId: curr.companionThreadId ?? startedCompanionId
+        }));
       }
     };
     companionOwner.on("event", onCompanionThreadStarted);
