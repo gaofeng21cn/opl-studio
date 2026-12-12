@@ -102,3 +102,55 @@ test("WSL host link client delegates Fleet Bridge status, toggle, and panel open
   assert.deepEqual(openCalls, [false, true]);
   assert.deepEqual((await client.readDevices()).fleetBridge, { installed: true, running: true, fleetLinkEnabled: true });
 });
+
+test("SE-017: detectInstallation deduplicates concurrent calls, caches within TTL, and invalidates on lifecycle mutations", async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "studio-link-install-cache-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let nowMs = 1_000;
+  let bridgeReads = 0;
+  let fleetLinkEnabled = false;
+  const client = createLinkHostClient({
+    platform: "linux",
+    env: { HOME: home, PATH: "" },
+    appPaths: [],
+    installationCacheTtlMs: 30_000,
+    now: () => nowMs,
+    platformBridge: {
+      readFleetBridgeStatus: async () => {
+        bridgeReads += 1;
+        await new Promise(resolve => setTimeout(resolve, 15));
+        return { installed: true, running: false, fleetLinkEnabled };
+      },
+      setFleetBridgeLinkEnabled: async ({ enabled }) => {
+        fleetLinkEnabled = enabled;
+        return { ok: true, enabled };
+      }
+    }
+  });
+
+  const [first, second] = await Promise.all([
+    client.detectInstallation(),
+    client.detectInstallation()
+  ]);
+  assert.equal(bridgeReads, 1);
+  assert.equal(first.fleetBridge.fleetLinkEnabled, false);
+  assert.equal(second.fleetBridge.fleetLinkEnabled, false);
+
+  nowMs += 5_000;
+  const cached = await client.detectInstallation();
+  assert.equal(bridgeReads, 1);
+  assert.equal(cached.fleetBridge.fleetLinkEnabled, false);
+
+  await client.setFleetLinkEnabled(true);
+  const refreshedAfterMutation = await client.detectInstallation();
+  assert.equal(bridgeReads, 2);
+  assert.equal(refreshedAfterMutation.fleetBridge.fleetLinkEnabled, true);
+
+  nowMs += 31_000;
+  await client.detectInstallation();
+  assert.equal(bridgeReads, 3);
+
+  await client.detectInstallation({ forceRefresh: true });
+  assert.equal(bridgeReads, 4);
+});
+

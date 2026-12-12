@@ -138,9 +138,16 @@ function isLiveBridgeSlot(slot) {
 
 export function createLinkHostClient({
   env = process.env, dataDir, appPaths, invokeControl, controlCall = callSocket,
-  platform = process.platform, runCommand = run, platformBridge = null
+  platform = process.platform, runCommand = run, platformBridge = null,
+  installationCacheTtlMs = 30_000, now = Date.now
 } = {}) {
   const home = env.HOME || env.USERPROFILE || homedir();
+  let installationCache = null;
+  let installationFlight = null;
+  function invalidateInstallationCache() {
+    installationCache = null;
+    installationFlight = null;
+  }
   const directory = resolve(dataDir || env.OPL_LINK_HOST_DATA_DIR || join(home, ".opl-link-host"));
   const socketPath = join(directory, "control.sock");
   const servicePlist = platform === "darwin"
@@ -234,8 +241,10 @@ export function createLinkHostClient({
   }
 
   async function setFleetLinkEnabled(enabled) {
+    invalidateInstallationCache();
     if (typeof platformBridge?.setFleetBridgeLinkEnabled === "function") {
       await platformBridge.setFleetBridgeLinkEnabled({ enabled });
+      invalidateInstallationCache();
       return;
     }
     const preferences = await readRecord(bridgePreferences) ?? {};
@@ -250,6 +259,7 @@ export function createLinkHostClient({
       preferences["fleet-link"] = enabled;
     }
     await writeRecord(bridgePreferences, { ...preferences, updatedAt: new Date().toISOString() });
+    invalidateInstallationCache();
   }
 
   function findCli() {
@@ -269,16 +279,35 @@ export function createLinkHostClient({
     return servicePlist ? stat(servicePlist).then(info => info.isFile(), () => false) : false;
   }
 
-  async function detectInstallation() {
-    const [menuBarApp, cli, serviceInstalled, dataDirExists, fleetBridge] = await Promise.all([
-      findMenuBarApp(),
-      findCli(),
-      serviceIsInstalled(),
-      stat(directory).then(info => info.isDirectory(), () => false),
-      readFleetBridge()
-    ]);
-    return { servicePlist, serviceInstalled, dataDir: directory, dataDirExists, menuBarApp,
-      menuBarInstalled: Boolean(menuBarApp), cli, cliAvailable: Boolean(cli), fleetBridge };
+  async function detectInstallation({ forceRefresh = false } = {}) {
+    if (!forceRefresh && installationCache && now() < installationCache.expiresAt) {
+      return installationCache.value;
+    }
+    if (!forceRefresh && installationFlight) {
+      return installationFlight;
+    }
+    const flight = (async () => {
+      const [menuBarApp, cli, serviceInstalled, dataDirExists, fleetBridge] = await Promise.all([
+        findMenuBarApp(),
+        findCli(),
+        serviceIsInstalled(),
+        stat(directory).then(info => info.isDirectory(), () => false),
+        readFleetBridge()
+      ]);
+      return {
+        servicePlist, serviceInstalled, dataDir: directory, dataDirExists, menuBarApp,
+        menuBarInstalled: Boolean(menuBarApp), cli, cliAvailable: Boolean(cli), fleetBridge
+      };
+    })().then(value => {
+      if (installationCacheTtlMs > 0 && installationFlight === flight) {
+        installationCache = { expiresAt: now() + installationCacheTtlMs, value };
+      }
+      return value;
+    }).finally(() => {
+      if (installationFlight === flight) installationFlight = null;
+    });
+    installationFlight = flight;
+    return flight;
   }
 
   async function readDevices(status) {
@@ -318,12 +347,15 @@ export function createLinkHostClient({
   }
 
   async function serviceAction({ action }) {
+    invalidateInstallationCache();
     try { return await call("serviceAction", { action }, SERVICE_TIMEOUT_MS); }
     catch (error) {
       if (!offline.has(error.code) && !unsupported.has(error.code)) throw error;
       const cli = await findCli();
       if (!cli) throw error;
-      return runService(cli, action);
+      return await runService(cli, action);
+    } finally {
+      invalidateInstallationCache();
     }
   }
 
@@ -366,42 +398,46 @@ export function createLinkHostClient({
   }
 
   async function startStandaloneDaemon({ installService = false } = {}) {
-    const installation = await detectInstallation();
-    if (installation.fleetBridge.installed) {
-      await setFleetLinkEnabled(true);
-      if (platform === "darwin" || typeof platformBridge?.openFleetBridge === "function") {
-        await launchMenuBarApp({ showPanel: false });
-      }
-      const status = await waitForStatus(SERVICE_TIMEOUT_MS);
-      if (!status) throw fail("link_standalone_start_timeout", "Fleet Bridge phone access did not come online");
-      return { launched: true, status };
-    }
-    if (platform === "darwin" && installation.menuBarInstalled) {
-      await launchMenuBarApp();
-      if (installService) {
-        const status = await waitForStatus();
-        if (!status) throw fail("link_standalone_start_timeout", "OPL Link Host did not come online");
-        if (!status.service?.installed && !installation.serviceInstalled) {
-          await serviceAction({ action: "install" });
+    try {
+      const installation = await detectInstallation();
+      if (installation.fleetBridge.installed) {
+        await setFleetLinkEnabled(true);
+        if (platform === "darwin" || typeof platformBridge?.openFleetBridge === "function") {
+          await launchMenuBarApp({ showPanel: false });
         }
+        const status = await waitForStatus(SERVICE_TIMEOUT_MS);
+        if (!status) throw fail("link_standalone_start_timeout", "Fleet Bridge phone access did not come online");
+        return { launched: true, status };
       }
-      return { launched: true };
-    }
-    if (installation.cli) {
-      if (installService) await runService(installation.cli, installation.serviceInstalled ? "start" : "install");
-      else {
-        const serviceEnv = await resolveServiceEnv();
-        await new Promise((resolve, reject) => {
-          const child = spawn(installation.cli, ["start", "--data-dir", directory], {
-            env: serviceEnv, detached: true, stdio: "ignore"
+      if (platform === "darwin" && installation.menuBarInstalled) {
+        await launchMenuBarApp();
+        if (installService) {
+          const status = await waitForStatus();
+          if (!status) throw fail("link_standalone_start_timeout", "OPL Link Host did not come online");
+          if (!status.service?.installed && !installation.serviceInstalled) {
+            await serviceAction({ action: "install" });
+          }
+        }
+        return { launched: true };
+      }
+      if (installation.cli) {
+        if (installService) await runService(installation.cli, installation.serviceInstalled ? "start" : "install");
+        else {
+          const serviceEnv = await resolveServiceEnv();
+          await new Promise((resolve, reject) => {
+            const child = spawn(installation.cli, ["start", "--data-dir", directory], {
+              env: serviceEnv, detached: true, stdio: "ignore"
+            });
+            child.once("error", reject);
+            child.once("spawn", () => { child.unref(); resolve(); });
           });
-          child.once("error", reject);
-          child.once("spawn", () => { child.unref(); resolve(); });
-        });
+        }
+        return { launched: true };
       }
-      return { launched: true };
+      throw fail("link_standalone_unavailable", "Install OPL Link before starting its background service");
+    } finally {
+      invalidateInstallationCache();
     }
-    throw fail("link_standalone_unavailable", "Install OPL Link before starting its background service");
   }
 
   async function waitForStatus(timeoutMs = 3_000, { running = true, serviceUninstalled = false } = {}) {
@@ -420,6 +456,7 @@ export function createLinkHostClient({
   return {
     probeStatus,
     detectInstallation,
+    invalidateInstallationCache,
     readDevices,
     enableInternet: async () => internetStatus(await call("enableRemote")),
     disableInternet: async () => internetStatus(await call("disableRemote")),
@@ -443,10 +480,13 @@ export function createLinkHostClient({
     startStandaloneDaemon,
     waitForStatus,
     async shutdown() {
+      invalidateInstallationCache();
       try { return await call("shutdown"); }
       catch (error) {
         // Launchd or systemd may already be stopping the daemon after uninstall.
         if (!offline.has(error.code) && error.code !== "link_control_starting") throw error;
+      } finally {
+        invalidateInstallationCache();
       }
     }
   };

@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { OplFrameworkBridge, OpldClient, OpldRpcError, createOplPassthrough } from "../../plugins/core/opl-framework-bridge/src/index.mjs";
+import {
+  OplFrameworkBridge,
+  OpldClient,
+  OpldRpcError,
+  computeJitteredReconnectDelayMs,
+  createOplPassthrough,
+  rotateLogFileIfNeeded,
+} from "../../plugins/core/opl-framework-bridge/src/index.mjs";
+import { OplHostCore } from "../../plugins/core/opl-host-core/src/service.mjs";
 import { startFakeOpld } from "./fixtures/fake-opld.mjs";
 
 test("OpldClient enforces requestTimeoutMs and reconnects transparently after a transient socket drop", async (t) => {
@@ -307,4 +319,47 @@ test("readState merges settings.section slots without dropping sibling slots and
   assert.equal(result.status, "unavailable");
   assert.equal(result.unavailable_reason, "projection_unavailable");
   assert.equal(JSON.stringify(read).includes(secretMsg), false);
+});
+
+test("SE-017: rotateLogFileIfNeeded bounds opld.log, computeJitteredReconnectDelayMs applies [0.5x, 1.0x] jitter, and OplHostCore adapts linkOwnershipTimer cadence", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "se017-opld-log-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const logPath = path.join(tmpDir, "opld.log");
+  fs.writeFileSync(logPath, "x".repeat(64));
+  assert.equal(rotateLogFileIfNeeded(logPath, 128), false);
+  assert.equal(rotateLogFileIfNeeded(logPath, 32), true);
+  assert.equal(fs.existsSync(logPath), false);
+  assert.equal(fs.statSync(`${logPath}.1`).size, 64);
+
+  assert.equal(computeJitteredReconnectDelayMs(400, () => 0), 200);
+  assert.equal(computeJitteredReconnectDelayMs(400, () => 1), 400);
+  assert.equal(computeJitteredReconnectDelayMs(20_000, () => 0.5), 3750);
+
+  const lifecycle = { start: async () => {}, close: async () => {}, capabilities: () => ({}) };
+  let standaloneRunning = false;
+  const core = new OplHostCore({
+    codex: Object.assign(new EventEmitter(), lifecycle, { threads: { readThread: async () => ({}) } }),
+    framework: lifecycle,
+    mcpApps: { dispose() {} },
+    linkOwnershipActiveMs: 40,
+    linkOwnershipIdleMs: 180,
+    linkHostClient: {
+      probeStatus: async () => (standaloneRunning ? { running: true } : null),
+      detectInstallation: async () => ({ menuBarInstalled: false, cliAvailable: false, serviceInstalled: false }),
+    },
+    linkInternetFactory: async () => ({
+      startAccountLifecycle() {},
+      close: async () => {},
+      status: () => ({ status: "disabled", enabled: false }),
+    }),
+    env: { OPL_DATA_DIR: tmpDir, OPL_LINK_ALLOW_LOOPBACK_HTTP: "1" },
+  });
+  core.attachHostContext({ get: (k) => (k === "webServer" ? { register: () => () => {} } : undefined) });
+  t.after(() => core.close());
+  await core.start();
+  assert.equal(core.currentLinkOwnershipPollMs(), 40);
+  standaloneRunning = true;
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(core.standaloneLinkHost, true);
+  assert.equal(core.currentLinkOwnershipPollMs(), 180);
 });

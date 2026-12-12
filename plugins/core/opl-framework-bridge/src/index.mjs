@@ -1,7 +1,13 @@
 import { OplFrameworkBridge } from "./service.mjs";
 
 export { OplFrameworkBridge, createOplPassthrough } from "./service.mjs";
-export { OpldClient, OpldRpcError, resolveOplStatePaths } from "./opld-client.mjs";
+export {
+  OpldClient,
+  OpldRpcError,
+  computeJitteredReconnectDelayMs,
+  resolveOplStatePaths,
+  rotateLogFileIfNeeded,
+} from "./opld-client.mjs";
 
 export const name = "opl-framework-bridge";
 export const inject = ["oplStudioHostOptions", "oplCodexNative"];

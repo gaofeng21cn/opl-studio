@@ -236,6 +236,8 @@ export class OplHostCore extends EventEmitter {
     this.linkOptions = { env, webAuth: options.webAuth, stagedInputs: options.stagedInputs };
     this.desktopLinkManaged = env.OPL_DESKTOP_CARRIER === "1"
       && env.OPL_DISABLE_DESKTOP_EMBEDDED_LINK_INTERNET === "1";
+    this.linkOwnershipActiveMs = options.linkOwnershipActiveMs ?? 3_000;
+    this.linkOwnershipIdleMs = options.linkOwnershipIdleMs ?? 15_000;
     this.linkHostClient = options.linkHostClient ?? createLinkHostClient({
       env: this.linkOptions.env,
       platformBridge: this.platform
@@ -359,13 +361,37 @@ export class OplHostCore extends EventEmitter {
         await this.linkInternet?.close?.().catch(() => {});
         this.linkInternet = undefined;
       }
-      // Also observe Link started externally while Settings is closed.
-      this.linkOwnershipTimer = setInterval(() => {
-        if (!this.linkOperation) void this.runLinkOperation(() => this.resolveActiveStandaloneLink()).catch(() => {});
-      }, 3_000);
-      this.linkOwnershipTimer.unref();
+      // Also observe Link started externally while Settings is closed, slowing down when desktop/standalone owns Link.
+      this.scheduleLinkOwnershipPoll();
     }
     return this.capabilities();
+  }
+
+  currentLinkOwnershipPollMs() {
+    return (this.desktopLinkManaged || this.standaloneLinkHost)
+      ? this.linkOwnershipIdleMs
+      : this.linkOwnershipActiveMs;
+  }
+
+  scheduleLinkOwnershipPoll() {
+    clearTimeout(this.linkOwnershipTimer);
+    this.linkOwnershipTimer = undefined;
+    if (this.closePromise || !this.started || !this.hostContext?.get("webServer")) return;
+    const delayMs = this.currentLinkOwnershipPollMs();
+    this.linkOwnershipTimer = setTimeout(async () => {
+      this.linkOwnershipTimer = undefined;
+      if (this.closePromise) return;
+      try {
+        if (!this.linkOperation) {
+          await this.runLinkOperation(() => this.resolveActiveStandaloneLink());
+        }
+      } catch {
+        // Ignore background probe failures; next adaptive tick will re-evaluate.
+      } finally {
+        if (!this.closePromise) this.scheduleLinkOwnershipPoll();
+      }
+    }, delayMs);
+    this.linkOwnershipTimer.unref?.();
   }
 
   warmStartupState() {
@@ -489,7 +515,7 @@ export class OplHostCore extends EventEmitter {
     if (enabled && this.desktopLinkManaged && !installation.fleetBridge?.installed
       && typeof this.platform.installFleetBridge === "function") {
       await this.platform.installFleetBridge();
-      installation = await this.linkHostClient.detectInstallation();
+      installation = await this.linkHostClient.detectInstallation({ forceRefresh: true });
     }
     const fleetBridge = installation.fleetBridge?.installed;
     const standalone = await this.linkHostClient.probeStatus();
@@ -1289,7 +1315,8 @@ export class OplHostCore extends EventEmitter {
       this.framework.off?.("event", this.onFrameworkEvent);
       this.codex.off?.("event", this.onCodexEvent);
       this.agy?.off?.("event", this.onAgyEvent);
-      clearInterval(this.linkOwnershipTimer);
+      clearTimeout(this.linkOwnershipTimer);
+      this.linkOwnershipTimer = undefined;
       this.disposeLinkRoutes?.();
       await this.linkOperation?.catch(() => {});
       await this.stopEmbeddedLinkInternet();
