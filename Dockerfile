@@ -241,7 +241,7 @@ LABEL org.opencontainers.image.title="One Person Lab" \
   org.opencontainers.image.revision="${OPL_SOURCE_REVISION}"
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git gosu ripgrep fd-find jq \
+  && apt-get install -y --no-install-recommends ca-certificates curl git gosu ripgrep fd-find jq python3 \
   && rm -rf /var/lib/apt/lists/* \
   && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
   && mkdir -p /data/codex /data/inputs /projects \
@@ -266,9 +266,10 @@ COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
 ARG OPL_FRAMEWORK_REF=b0a340b8850f36bfcdb881b1e4ec706bef3fe69b
 ARG OPL_APP_REF=6c611eea7ef5f016322680cd625a924700ca7909
+ARG OPL_APP_VERSION=""
 ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
-RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
+RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_APP_VERSION="${OPL_APP_VERSION}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
   && rm /tmp/image-manifest.mjs
 COPY --from=production-dependencies --chown=node:node /app/package.json ./package.json
 COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules

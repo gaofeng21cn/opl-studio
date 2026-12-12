@@ -227,21 +227,64 @@ export function computeStageProgress(item: WorkItemRuntimeItem): ComputedStagePr
   };
 }
 
-export function deriveEffectiveAgents(projection: WorkItemRuntimeProjection | undefined): Array<{ id: string; label: string }> {
+const AGENT_DISPLAY_LABELS: Readonly<Record<string, [string, string]>> = {
+  mas: ["医学科研", "Med Auto Science"],
+  "med-autoscience": ["医学科研", "Med Auto Science"],
+  "med-auto-science": ["医学科研", "Med Auto Science"],
+  map: ["临床诊疗", "Med Auto Practice"],
+  "med-autopractice": ["临床诊疗", "Med Auto Practice"],
+  "med-auto-practice": ["临床诊疗", "Med Auto Practice"],
+  mag: ["医学基金", "Med Auto Grant"],
+  "med-autogrant": ["医学基金", "Med Auto Grant"],
+  "med-auto-grant": ["医学基金", "Med Auto Grant"],
+  "med-autocast": ["医学科普视频", "Med Auto Cast"],
+  "med-auto-cast": ["医学科普视频", "Med Auto Cast"],
+  rca: ["汇报展示", "Presentation"],
+  obf: ["书籍写作", "Book Forge"],
+  oma: ["智能演进", "Self-Evolving"],
+  occ: ["资本配置", "Capital"],
+  research: ["学术研究", "Research"],
+  slides: ["演示文稿", "Slides"],
+  grant: ["基金申报", "Grant Proposal"],
+  workspace: ["当前工作区", "Workspace"]
+};
+
+export function localizeAgentDisplayName(
+  agentId: string,
+  rawDisplayName: string | undefined,
+  locale: RuntimeLocale = "zh"
+): string {
+  const raw = rawDisplayName?.trim();
+  const idKey = agentId.trim().toLowerCase();
+  const rawKey = raw?.toLowerCase();
+  const mapped = AGENT_DISPLAY_LABELS[idKey] ?? (rawKey ? AGENT_DISPLAY_LABELS[rawKey] : undefined);
+  if (locale === "zh") {
+    if (raw && /[\u4e00-\u9fff]/.test(raw)) return raw;
+    if (mapped) return mapped[0];
+    return raw || agentId;
+  }
+  if (raw && raw.toLowerCase() !== idKey && !/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(raw)) return raw;
+  return mapped?.[1] ?? raw ?? agentId;
+}
+
+export function deriveEffectiveAgents(
+  projection: WorkItemRuntimeProjection | undefined,
+  locale: RuntimeLocale = "zh"
+): Array<{ id: string; label: string }> {
   if (!projection) return [];
   const map = new Map<string, string>();
   for (const agent of projection.agents) {
-    if (agent.id) map.set(agent.id, agent.label || agent.id);
+    if (agent.id) map.set(agent.id, localizeAgentDisplayName(agent.id, agent.label, locale));
   }
   for (const project of projection.projects) {
     if (project.agentId && project.agentId !== "unknown" && !map.has(project.agentId)) {
       const matchingItem = projection.items.find((item) => item.agentId === project.agentId);
-      map.set(project.agentId, matchingItem?.agentDisplayName ?? project.agentId);
+      map.set(project.agentId, localizeAgentDisplayName(project.agentId, matchingItem?.agentDisplayName, locale));
     }
   }
   for (const item of projection.items) {
     if (item.agentId && !map.has(item.agentId)) {
-      map.set(item.agentId, item.agentDisplayName || item.agentId);
+      map.set(item.agentId, localizeAgentDisplayName(item.agentId, item.agentDisplayName, locale));
     }
   }
   return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
@@ -260,7 +303,8 @@ export type GroupedRuntimeProject = {
 
 export function groupRuntimeItemsByProject(
   items: readonly WorkItemRuntimeItem[],
-  projects: WorkItemRuntimeProjection["projects"]
+  projects: WorkItemRuntimeProjection["projects"],
+  locale: RuntimeLocale = "zh"
 ): GroupedRuntimeProject[] {
   const projectMap = new Map(projects.map((p) => [p.id, p]));
   const groups = new Map<string, GroupedRuntimeProject>();
@@ -277,7 +321,7 @@ export function groupRuntimeItemsByProject(
       projectId: item.projectId,
       projectLabel: item.projectDisplayName || meta?.label || item.projectId,
       agentId: item.agentId,
-      agentLabel: item.agentDisplayName || item.agentId,
+      agentLabel: localizeAgentDisplayName(item.agentId, item.agentDisplayName, locale),
       workspacePath: item.workspacePath ?? meta?.workspacePath,
       runningCount: isActivelyRunningItem(item) ? 1 : 0,
       attentionCount: isAttentionStatus(item.status) ? 1 : 0,

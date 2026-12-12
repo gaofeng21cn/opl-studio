@@ -315,7 +315,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
       const appGroup = <ManagedUpdateGroup
         component={component("opl_app")?.component}
         nativeUpdate={nativeAppUpdate}
-        fallbackLabel={softwareCenterMode ? (desktopUpdateActionable ? "One Person Lab" : (zh ? "当前桌面宿主" : "Current desktop host")) : "One Person Lab"}
+        fallbackLabel={softwareCenterMode ? (desktopUpdateActionable ? "One Person Lab" : (zh ? "当前运行宿主" : "Current host")) : "One Person Lab"}
         actions={component("opl_app")?.actions ?? []}
         locale={settings.locale}
         busyKey={actionBusyKey}

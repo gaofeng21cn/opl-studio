@@ -20,11 +20,12 @@ function harnessGroupKey(item: LinkHarnessStatus): string {
   return item.id;
 }
 
-function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean): UnifiedLinkHarnessRow[] {
+function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean, dockerWebui = false): UnifiedLinkHarnessRow[] {
   const order: string[] = [];
   const grouped = new Map<string, LinkHarnessStatus[]>();
   for (const item of harnesses) {
     const key = harnessGroupKey(item);
+    if (dockerWebui && (key === "antigravity" || key === "dsh")) continue;
     if (!grouped.has(key)) {
       order.push(key);
       grouped.set(key, []);
@@ -41,7 +42,7 @@ function displayLinkHarnesses(harnesses: LinkHarnessStatus[], zh: boolean): Unif
     const online = onlineItems.length > 0;
     const readOnly = online && onlineItems.every(item => item.mode === "readonly");
     const title = key === "codex"
-      ? "Codex"
+      ? (dockerWebui ? (zh ? "云端对话助手" : "Cloud assistant") : "Codex")
       : key === "antigravity"
         ? "Antigravity"
         : key === "dsh"
@@ -73,7 +74,7 @@ function needsRecovery(internet: LinkDeviceReadback["internet"]) {
   return internet?.enabled !== false && internet?.reasonCode !== "CONNECTION_REPLACED" && (internet?.status === "error" || internet?.status === "reconnecting");
 }
 
-export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" | "en"; onOpenAccount?: () => void }) {
+export function LinkCompanionSection({ locale, dockerWebui = false, onOpenAccount }: { locale: "zh" | "en"; dockerWebui?: boolean; onOpenAccount?: () => void }) {
   const zh = locale === "zh";
   const studio = typeof window === "undefined" ? undefined : window.oplStudio;
   const bridge = studio?.linkCompanion;
@@ -209,17 +210,19 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     Boolean((window as Window & { __OPL_ANDROID_HOST__?: boolean }).__OPL_ANDROID_HOST__) ||
     (typeof navigator !== "undefined" && /OPLAndroidHost\//i.test(navigator.userAgent))
   );
-  const showBackgroundControls = Boolean(!isAndroidHost && state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
+  const showBackgroundControls = Boolean(!dockerWebui && !isAndroidHost && state && (standaloneActive || state.standaloneAvailable || bridge.setBackgroundService));
   const statusText = connectionReplaced
     ? (zh ? "当前设备连接已被替换" : "This device’s connection was replaced")
     : connection
     ? ({ disabled: zh ? "跨设备访问已关闭" : "Remote access is off", account_required: zh ? "请先登录 OPL Cloud 账号" : "Sign in to your OPL Cloud account", connecting: zh ? "正在连接" : "Connecting", reconnecting: zh ? "正在自动恢复" : "Automatically recovering", ready: zh ? "跨设备访问已就绪" : "Remote access is ready", error: zh ? "正在自动恢复" : "Automatically recovering" })[connection]
     : (zh ? "正在读取连接状态" : "Reading connection status");
-  const primaryDetail = standaloneActive
-    ? (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。当前由独立后台托管，退出 OPL App 后仍可保持在线。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Managed by the standalone background host so remote access stays online after OPL App closes.")
-    : (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。设备需保持联网并运行 OPL App。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Keep this device online with OPL App running.");
+  const primaryDetail = dockerWebui
+    ? (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接当前云端工作区。" : "Sign in to the same OPL Cloud account to connect to this cloud workspace from OPL Link across phone, tablet, or Web.")
+    : standaloneActive
+      ? (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。当前由独立后台托管，退出 OPL App 后仍可保持在线。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Managed by the standalone background host so remote access stays online after OPL App closes.")
+      : (zh ? "登录同一个 OPL Cloud 账号，即可在手机、平板或网页版 OPL Link 中连接这台设备。设备需保持联网并运行 OPL App。" : "Sign in to the same OPL Cloud account to connect to this device in OPL Link across phone, tablet, or Web. Keep this device online with OPL App running.");
   const fleetBridge = state?.fleetBridge;
-  const showFleetBridge = Boolean(!isAndroidHost && fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
+  const showFleetBridge = Boolean(!dockerWebui && !isAndroidHost && fleetBridge && (fleetBridge.installed || state?.desktopLinkManaged));
   const fleetBridgeStatus = !fleetBridge?.installed
     ? (zh ? "舰桥未安装" : "Fleet Bridge is missing")
     : !fleetBridge.fleetLinkEnabled
@@ -273,7 +276,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         void run(async () => { updateState(await bridge.setBackgroundService!({ enabled: next })); });
       }} />
     </SettingRow> : null}
-    {!showFleetBridge && standaloneActive && (bridge.setPreferences || (bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active))) ? <SettingRow label={zh ? "右上角状态栏协同" : "Menu bar icon cooperation"} detail={state?.menuBar?.active ? (zh ? "已与 OPL Link 合并为单个右上角状态栏图标；关闭共用或隐藏菜单栏时将自动恢复 OPL 托盘。" : "Sharing one status bar icon with OPL Link; OPL App tray restores automatically if hidden or stopped.") : (zh ? "打开原生菜单栏助手，可直接切换开关、弹出扫码与快捷操控 OPL App。" : "Open the native menu bar assistant to toggle access, show pairing QR, or control OPL App.")}>
+    {!dockerWebui && !showFleetBridge && standaloneActive && (bridge.setPreferences || (bridge.openMenuBar && (state?.menuBar?.installed || state?.menuBar?.active))) ? <SettingRow label={zh ? "右上角状态栏协同" : "Menu bar icon cooperation"} detail={state?.menuBar?.active ? (zh ? "已与 OPL Link 合并为单个右上角状态栏图标；关闭共用或隐藏菜单栏时将自动恢复 OPL 托盘。" : "Sharing one status bar icon with OPL Link; OPL App tray restores automatically if hidden or stopped.") : (zh ? "打开原生菜单栏助手，可直接切换开关、弹出扫码与快捷操控 OPL App。" : "Open the native menu bar assistant to toggle access, show pairing QR, or control OPL App.")}>
       <span className="runtime-setting-control">
         {bridge.setPreferences ? <Switch label={zh ? "共用单个状态栏图标" : "Single shared menu bar icon"} checked={state?.menuBar?.singleIconCooperation ?? true} disabled={busy} onChange={next => {
           void run(async () => {
@@ -313,8 +316,11 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
     {error ? <p className="settings-inline-note" role="alert">{error}</p> : null}
     <a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/opl-link.md">{zh ? "连接指南" : "Connection guide"}</a>
   </SettingsGroup>
-  {(standaloneActive || state?.hostMode === "embedded") && (state?.harnesses?.length || bridge.setPreferences) ? <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
-    {state?.harnesses?.length ? displayLinkHarnesses(state.harnesses, zh).map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
+  {(standaloneActive || state?.hostMode === "embedded") && (state?.harnesses?.length || bridge.setPreferences) ? (() => {
+    const visibleHarnesses = state?.harnesses?.length ? displayLinkHarnesses(state.harnesses, zh, dockerWebui) : [];
+    if (dockerWebui && !visibleHarnesses.length && !bridge.setPreferences) return null;
+    return <SettingsGroup title={zh ? "可远程访问的工具" : "Remote AI harnesses"}>
+    {visibleHarnesses.map(row => <SettingRow key={row.key} label={row.title} detail={row.detail}>
       <Switch label={row.title} checked={row.enabled} disabled={busy || !bridge.setHarnesses} onChange={enabled => {
         if (!bridge.setHarnesses) return;
         const toggleIds = new Set(row.harnessIDs);
@@ -327,7 +333,7 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
           await refresh();
         });
       }} />
-    </SettingRow>) : null}
+    </SettingRow>)}
     {bridge.setPreferences ? <SettingRow
       label={zh ? "远程执行审批策略" : "Remote approval policy"}
       detail={zh ? "控制来自手机、平板或网页端 OPL Link 的命令和文件修改是否需要人工逐条审批。" : "Control whether commands and file changes from remote OPL Link clients run automatically or require manual approval."}
@@ -349,6 +355,6 @@ export function LinkCompanionSection({ locale, onOpenAccount }: { locale: "zh" |
         <option value="manual">{zh ? "OPL Link 确认" : "Require OPL Link confirmation"}</option>
       </select>
     </SettingRow> : null}
-  </SettingsGroup> : null}
+  </SettingsGroup>; })() : null}
   </>;
 }

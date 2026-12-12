@@ -7,13 +7,30 @@ import { useStudio } from "./studioContext";
 function firstRunItemLabel(itemId: string, fallback: string | undefined, locale: "zh" | "en"): string {
   const labels: Record<string, [string, string]> = {
     workspace_root: ["工作目录", "Working directory"],
-    codex: ["本机助手", "Local assistant"],
-    codex_cli: ["本机助手", "Local assistant"],
+    codex: ["运行环境", "Execution runtime"],
+    codex_cli: ["运行环境", "Execution runtime"],
     codex_config: ["模型访问", "Model access"],
     domain_modules: ["专业能力", "Professional capabilities"],
     family_runtime_provider: ["后台任务服务", "Background task service"]
   };
   return labels[itemId]?.[locale === "zh" ? 0 : 1] ?? fallback ?? itemId;
+}
+
+function firstRunStepDetail(itemId: string, nextVisibleStep: string | undefined, zh: boolean): string {
+  if (!zh) return nextVisibleStep ?? "Setup required";
+  const trimmed = nextVisibleStep?.trim();
+  if (trimmed && /[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
+  if (trimmed === "Sign in or configure a model provider." || itemId === "codex_config") {
+    return "请登录账户或配置模型访问密钥。";
+  }
+  const localizedById: Record<string, string> = {
+    workspace_root: "请选择并确认可写的工作目录。",
+    codex: "请检查并完成运行环境安装或修复。",
+    codex_cli: "请检查并完成运行环境安装或修复。",
+    domain_modules: "专业能力组件正在完成初始化。",
+    family_runtime_provider: "请启动并连接后台任务服务。"
+  };
+  return localizedById[itemId] ?? "需要在设置中完成配置";
 }
 
 export function FirstRunSidebarEntry({ wide }: { wide: boolean }) {
@@ -84,7 +101,7 @@ export function FirstRunOnboardingSlot({ complete }: { complete(): void }) {
           const ready = !item.blocking;
           return <div key={item.itemId} data-ready={ready}>
             <StateDot state={ready ? 'done' : 'warning'} appearance="step" size={18} />
-            <span><strong>{firstRunItemLabel(item.itemId, item.label, studio.locale)}</strong><small>{ready ? (zh ? '已就绪' : 'Ready') : item.nextVisibleStep ?? (zh ? '需要设置' : 'Setup required')}</small></span>
+            <span><strong>{firstRunItemLabel(item.itemId, item.label, studio.locale)}</strong><small>{ready ? (zh ? '已就绪' : 'Ready') : firstRunStepDetail(item.itemId, item.nextVisibleStep, zh)}</small></span>
           </div>;
         })}
       </div> : null}

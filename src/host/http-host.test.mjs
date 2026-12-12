@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -744,4 +745,72 @@ test("trusted path entry keeps renderer boot, login, session and SSE in the same
   });
   assert.equal(logout.status, 200);
   assert.ok(logout.headers.get("set-cookie").includes(`; Path=${prefix}/;`));
+});
+
+test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=false session, and /proxy/teams forwards authenticated frames", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "opl-webui-proxy-"));
+  await writeFile(path.join(directory, "index.html"), "<!doctype html><html><head></head><body>ok</body></html>");
+  const seenEmbedHeaders = [];
+  const upstream = http.createServer((req, res) => {
+    seenEmbedHeaders.push(req.headers["x-opl-workbench-embed"] ?? null);
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "upstream=should-not-leak; Path=/"
+    });
+    res.end("<!doctype html><html><head><title>Team</title></head><body>team-ok</body></html>");
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const address = upstream.address();
+  const upstreamOrigin = `http://127.0.0.1:${address.port}`;
+
+  const transport = new CodexAppServerTransport({
+    command: process.execPath, args: [fixture], cwd: directory, env: process.env,
+    requestTimeoutMs: 2_000, turnTimeoutMs: 2_000
+  });
+  const host = await createWebUiHost({
+    transport,
+    webRoot: directory,
+    opl: { readState: async () => ({ profile: "fast" }) },
+    env: {
+      ...process.env,
+      OPL_DATA_DIR: directory,
+      OPL_WEBUI_DEPLOYMENT_MODE: "cloud",
+      OPL_WEBUI_PASSWORD: "cloud-password",
+      OPL_WEBUI_SESSION_SECRET: "0123456789abcdef0123456789abcdef"
+    }
+  });
+  const realTeamBots = host.context.get("oplTeamBots");
+  realTeamBots.embedTarget = () => ({ origin: upstreamOrigin, embedSecret: "secret-embed-token-012345" });
+  t.after(async () => {
+    await host.close();
+    await new Promise((resolve) => upstream.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const loginRes = await fetch(`${host.url}/login`);
+  assert.equal(loginRes.status, 200);
+  const csp = loginRes.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /https:\/\/static\.cloudflareinsights\.com/);
+  assert.match(csp, /https:\/\/cloudflareinsights\.com/);
+
+  assert.equal((await fetch(`${host.url}/proxy/teams/`, { redirect: "manual" })).status, 401);
+
+  const loginSessionRes = await fetch(`${host.url}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "opl", password: "cloud-password", remember: false })
+  });
+  assert.equal(loginSessionRes.status, 200);
+  const cookieHeader = loginSessionRes.headers.get("set-cookie");
+  assert.doesNotMatch(cookieHeader, /Max-Age=/);
+
+  const proxyRes = await fetch(`${host.url}/proxy/teams/`, {
+    headers: { cookie: cookieHeader.split(";")[0] }
+  });
+  assert.equal(proxyRes.status, 200);
+  assert.equal(proxyRes.headers.get("set-cookie"), null);
+  const proxyHtml = await proxyRes.text();
+  assert.match(proxyHtml, /<base href="\/proxy\/teams\/">/);
+  assert.match(proxyHtml, /team-ok/);
+  assert.deepEqual(seenEmbedHeaders, ["secret-embed-token-012345"]);
 });

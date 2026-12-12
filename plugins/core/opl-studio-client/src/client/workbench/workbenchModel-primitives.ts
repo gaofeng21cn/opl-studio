@@ -117,6 +117,38 @@ export function parseDomainDetailViewDescriptors(value: unknown, itemId: string)
   });
 }
 
+const KNOWN_AGENT_SLUG_LABELS: Readonly<Record<string, string>> = {
+  mas: "医学科研",
+  "med-autoscience": "医学科研",
+  "med-auto-science": "医学科研",
+  map: "临床诊疗",
+  "med-autopractice": "临床诊疗",
+  "med-auto-practice": "临床诊疗",
+  mag: "医学基金",
+  "med-autogrant": "医学基金",
+  "med-auto-grant": "医学基金",
+  "med-autocast": "医学科普视频",
+  "med-auto-cast": "医学科普视频",
+  rca: "汇报展示",
+  obf: "书籍写作",
+  oma: "智能演进",
+  occ: "资本配置",
+  research: "学术研究",
+  slides: "演示文稿",
+  grant: "基金申报"
+};
+
+function normalizeAgentDisplayName(agentId: string, rawDisplayName: string | null | undefined): string {
+  const trimmed = rawDisplayName?.trim();
+  if (trimmed && /[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
+  const idMatch = KNOWN_AGENT_SLUG_LABELS[agentId.trim().toLowerCase()];
+  if (idMatch && (!trimmed || trimmed.toLowerCase() === agentId.trim().toLowerCase() || /^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(trimmed))) {
+    return idMatch;
+  }
+  const rawMatch = trimmed ? KNOWN_AGENT_SLUG_LABELS[trimmed.toLowerCase()] : undefined;
+  return rawMatch ?? (trimmed || agentId);
+}
+
 function readWorkItemRuntimeProjection(value: unknown): WorkItemRuntimeProjection | undefined {
   const projection = asRecord(value);
   if (!projection || asString(projection.schema_version) !== "work-item-projection.v2") return undefined;
@@ -126,14 +158,14 @@ function readWorkItemRuntimeProjection(value: unknown): WorkItemRuntimeProjectio
   for (const agent of asRecordArray(projection?.agent_catalog)) {
     const id = asString(agent.agent_id);
     if (!id) continue;
-    agentMap.set(id, asString(agent.display_name) ?? id);
+    agentMap.set(id, normalizeAgentDisplayName(id, asString(agent.display_name)));
   }
   const projects = asRecordArray(projection?.project_catalog).flatMap((project) => {
     const id = asString(project.project_id);
     if (!id) return [];
     const agentId = asString(project.agent_id) ?? "unknown";
     if (!agentMap.has(agentId) && agentId !== "unknown") {
-      agentMap.set(agentId, asString(project.agent_display_name) ?? agentId);
+      agentMap.set(agentId, normalizeAgentDisplayName(agentId, asString(project.agent_display_name)));
     }
     return [{
       id,
@@ -173,7 +205,7 @@ function readWorkItemRuntimeProjection(value: unknown): WorkItemRuntimeProjectio
     const title = asString(identity?.work_item_display_name);
     if (!id || !agentId || !projectId || !workItemId || !title) return [];
     if (!agentMap.has(agentId)) {
-      agentMap.set(agentId, asString(identity?.agent_display_name) ?? agentId);
+      agentMap.set(agentId, normalizeAgentDisplayName(agentId, asString(identity?.agent_display_name)));
     }
     const domainDetailViews = parseDomainDetailViewDescriptors(item.domain_detail_views, id);
     const status = asString(lifecycle?.primary_state) ?? asString(lifecycle?.business_state) ?? "unknown";
@@ -197,7 +229,7 @@ function readWorkItemRuntimeProjection(value: unknown): WorkItemRuntimeProjectio
     return [{
       id,
       agentId,
-      agentDisplayName: asString(identity?.agent_display_name) ?? agentId,
+      agentDisplayName: normalizeAgentDisplayName(agentId, asString(identity?.agent_display_name)),
       ...(domainId ? { domainId } : {}),
       projectId,
       projectDisplayName: asString(identity?.project_display_name) ?? projectId,

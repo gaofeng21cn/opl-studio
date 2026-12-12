@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   createNativeAppUpdater,
@@ -138,4 +141,35 @@ test("an unconfigured WebUI host remains truthfully unsupported", async () => {
     reasonCode: "native_host_required",
     ownerFallback: "one-person-lab-app"
   });
+});
+
+test("docker_webui resolves currentVersion from OPL_APP_VERSION or image manifest", async (t) => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "opl-updater-docker-"));
+  t.after(() => rm(tmpDir, { recursive: true, force: true }));
+  const manifestPath = path.join(tmpDir, "manifest.json");
+  await writeFile(manifestPath, JSON.stringify({ app_version: "1.0.4", image_flavor: "full" }));
+
+  const manifestUpdater = createNativeAppUpdaterFromEnvironment({
+    env: {
+      HOME: "/data",
+      OPL_DATA_DIR: "/data",
+      OPL_WORKSPACE_ROOT: "/projects",
+      OPL_IMAGE_MANIFEST_PATH: manifestPath
+    }
+  });
+  const manifestState = await manifestUpdater.perform("check");
+  assert.equal(manifestState.carrierAdapter, "docker_webui");
+  assert.equal(manifestState.currentVersion, "1.0.4");
+
+  const envUpdater = createNativeAppUpdaterFromEnvironment({
+    env: {
+      HOME: "/data",
+      OPL_DATA_DIR: "/data",
+      OPL_WORKSPACE_ROOT: "/projects",
+      OPL_APP_VERSION: "v1.0.5",
+      OPL_IMAGE_MANIFEST_PATH: manifestPath
+    }
+  });
+  const envState = await envUpdater.perform("check");
+  assert.equal(envState.currentVersion, "1.0.5");
 });

@@ -547,3 +547,39 @@ test("Clicking a work item opens local WorkItemDetailDrawer without an active th
   expect(materialJumps).toHaveLength(1);
   expect(materialJumps[0]?.projectId).toBe("mas:dm");
 });
+
+test("RuntimeStatusPanel and localizeAgentDisplayName replace raw agent slugs like med-autogrant with localized display names", async () => {
+  const { localizeAgentDisplayName } = await import("../../plugins/extensions/opl-runtime-status/src/client/runtimeStatusHelpers");
+  expect(localizeAgentDisplayName("med-autogrant", "med-autogrant", "zh")).toBe("医学基金");
+  expect(localizeAgentDisplayName("med-autoscience", undefined, "zh")).toBe("医学科研");
+
+  const grantItem = buildWorkItem({
+    id: "mag:proj::w1",
+    agentId: "med-autogrant",
+    agentDisplayName: "med-autogrant",
+    projectId: "mag:proj",
+    projectDisplayName: "NSFC 2026"
+  });
+  const projection = buildProjection([grantItem]);
+  projection.agents = [{ id: "med-autogrant", label: "med-autogrant" }];
+  projection.projects = [{ id: "mag:proj", agentId: "med-autogrant", label: "NSFC 2026" }];
+
+  await act(async () => {
+    root.render(
+      <RuntimeStatusPanel
+        locale="zh"
+        projection={projection}
+        stateStatus="ready"
+        snapshotSource="live"
+        autoRefresh={false}
+        onRefresh={() => {}}
+        onOpenMaintenance={() => {}}
+      />
+    );
+  });
+
+  const agentSelect = document.body.querySelector<HTMLSelectElement>(".runtime-scope-band select");
+  const optionLabels = Array.from(agentSelect?.querySelectorAll("option") ?? []).map((opt) => opt.textContent);
+  expect(optionLabels).toContain("医学基金");
+  expect(optionLabels).not.toContain("med-autogrant");
+});

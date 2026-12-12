@@ -4,6 +4,146 @@ import path from "node:path";
 import { resolveEffectiveStateDir, resolveOplCoreStateDir } from "./host-mcp-topology.mjs";
 
 const LEGACY_OPL_GATEWAY_HOSTS = new Set(["gateway.medopl.com", "gflabtoken.cn"]);
+const DEFAULT_OPL_GATEWAY_BASE_URL = "https://gateway.medopl.com/v1";
+const DEFAULT_GATEWAY_SECRET_PATH = "/run/secrets/opl_gateway_api_key";
+
+function readSecretFileSafe(filePath) {
+  if (!filePath) return null;
+  try {
+    return nonEmpty(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function readManagedGatewayConfig({ env = process.env } = {}) {
+  const explicitKey = nonEmpty(env.OPL_GATEWAY_API_KEY);
+  const secretFile = nonEmpty(env.OPL_GATEWAY_API_KEY_FILE)
+    || (env.OPL_DATA_DIR?.trim() === "/data" || fs.existsSync(DEFAULT_GATEWAY_SECRET_PATH) ? DEFAULT_GATEWAY_SECRET_PATH : null);
+  const fileKey = explicitKey ? null : readSecretFileSafe(secretFile);
+  const apiKey = explicitKey || fileKey;
+  const baseUrl = (nonEmpty(env.OPL_GATEWAY_BASE_URL) || nonEmpty(env.OPL_CODEX_BASE_URL) || DEFAULT_OPL_GATEWAY_BASE_URL).replace(/\/+$/, "");
+  return {
+    apiKey,
+    baseUrl,
+    hasManagedSecret: Boolean(apiKey)
+  };
+}
+
+function upsertManagedGatewayToml(tomlText, { baseUrl, apiKey, setDefaultProvider }) {
+  const lines = tomlText ? tomlText.split(/\r?\n/) : [];
+  const firstTableIdx = lines.findIndex((line) => stripTomlComment(line).trim().startsWith("["));
+  const rootEnd = firstTableIdx === -1 ? lines.length : firstTableIdx;
+  const rootLines = lines.slice(0, rootEnd);
+  const hasRootProvider = rootLines.some((line) => {
+    const clean = stripTomlComment(line).trim();
+    const eq = clean.indexOf("=");
+    return eq > 0 && parseTomlKey(clean.slice(0, eq)) === "model_provider";
+  });
+  if (setDefaultProvider && !hasRootProvider) {
+    rootLines.unshift(`model_provider = "oplgateway"`);
+  }
+
+  const tailLines = lines.slice(rootEnd);
+  let sectionStart = -1;
+  let sectionEnd = tailLines.length;
+  for (let i = 0; i < tailLines.length; i += 1) {
+    const clean = stripTomlComment(tailLines[i]).trim();
+    if (!clean.startsWith("[")) continue;
+    const match = /^\[\s*model_providers\.(.+)\s*\]$/.exec(clean);
+    if (match && parseTomlKey(match[1]) === "oplgateway") {
+      sectionStart = i;
+      for (let j = i + 1; j < tailLines.length; j += 1) {
+        if (stripTomlComment(tailLines[j]).trim().startsWith("[")) {
+          sectionEnd = j;
+          break;
+        }
+      }
+      break;
+    }
+  }
+
+  const wanted = {
+    name: "OPL Gateway",
+    base_url: baseUrl,
+    experimental_bearer_token: apiKey
+  };
+  if (sectionStart === -1) {
+    const next = [...rootLines];
+    if (next.length && next.at(-1) !== "") next.push("");
+    next.push(...tailLines);
+    if (next.length && next.at(-1) !== "") next.push("");
+    next.push(
+      "[model_providers.oplgateway]",
+      `name = ${JSON.stringify(wanted.name)}`,
+      `base_url = ${JSON.stringify(wanted.base_url)}`,
+      `experimental_bearer_token = ${JSON.stringify(wanted.experimental_bearer_token)}`
+    );
+    return `${next.join("\n").replace(/\n+$/, "")}\n`;
+  }
+
+  const section = tailLines.slice(sectionStart, sectionEnd);
+  const seen = new Set();
+  const updatedSection = section.map((line, idx) => {
+    if (idx === 0) return line;
+    const clean = stripTomlComment(line).trim();
+    const eq = clean.indexOf("=");
+    if (eq <= 0) return line;
+    const key = parseTomlKey(clean.slice(0, eq));
+    if (!key || !Object.hasOwn(wanted, key)) return line;
+    seen.add(key);
+    return `${key} = ${JSON.stringify(wanted[key])}`;
+  });
+  for (const key of ["name", "base_url", "experimental_bearer_token"]) {
+    if (!seen.has(key)) updatedSection.push(`${key} = ${JSON.stringify(wanted[key])}`);
+  }
+  const combined = [...rootLines, ...tailLines.slice(0, sectionStart), ...updatedSection, ...tailLines.slice(sectionEnd)];
+  return `${combined.join("\n").replace(/\n+$/, "")}\n`;
+}
+
+export function ensureManagedGatewayCodexConfig({ env = process.env } = {}) {
+  const managed = readManagedGatewayConfig({ env });
+  if (!managed.hasManagedSecret || !managed.apiKey) {
+    return { configured: false, reason: "managed_secret_absent" };
+  }
+  const codexHome = resolveCodexHome(env);
+  const configPath = path.join(codexHome, "config.toml");
+  let before = "";
+  try {
+    before = fs.readFileSync(configPath, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  const parsed = parseCodexConfigMinimal(before);
+  const setDefaultProvider = !nonEmpty(parsed.model_provider);
+  const currentOplGateway = parsed.model_providers?.oplgateway;
+  if (
+    (parsed.model_provider === "oplgateway" || !setDefaultProvider)
+    && currentOplGateway?.base_url?.replace(/\/+$/, "") === managed.baseUrl
+    && currentOplGateway?.experimental_bearer_token === managed.apiKey
+    && currentOplGateway?.name
+  ) {
+    return { configured: true, updated: false, providerId: "oplgateway", baseUrl: managed.baseUrl, configPath };
+  }
+  const next = upsertManagedGatewayToml(before, {
+    baseUrl: managed.baseUrl,
+    apiKey: managed.apiKey,
+    setDefaultProvider
+  });
+  fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+  const tmpPath = path.join(codexHome, `.config.toml.tmp-${process.pid}-${Date.now()}`);
+  try {
+    fs.writeFileSync(tmpPath, next, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmpPath, configPath);
+  } finally {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore temporary cleanup failures after atomic rename.
+    }
+  }
+  return { configured: true, updated: true, providerId: "oplgateway", baseUrl: managed.baseUrl, configPath };
+}
 
 function stripTomlComment(line) {
   let quote = null;
@@ -198,9 +338,11 @@ export function resolveCodexModelAccess({ env = process.env, stateDir } = {}) {
     && !["disconnect_pending", "reauth_required"].includes(String(gatewayAccount.status ?? ""))
   );
 
+  const managedGateway = readManagedGatewayConfig({ env });
   const envApiKey = nonEmpty(env.OPL_CODEX_API_KEY)
     || nonEmpty(env.CODEX_API_KEY)
-    || nonEmpty(env.OPENAI_API_KEY);
+    || nonEmpty(env.OPENAI_API_KEY)
+    || managedGateway.apiKey;
   const authChatGpt = auth?.auth_mode === "chatgpt" && Boolean(auth.tokens);
   const authApiKey = nonEmpty(auth?.OPENAI_API_KEY);
 
@@ -280,12 +422,22 @@ export function resolveCodexModelAccess({ env = process.env, stateDir } = {}) {
   }
 
   if (authApiKey || envApiKey) {
+    const resolvedKey = authApiKey || envApiKey;
+    if (managedGateway.hasManagedSecret && resolvedKey === managedGateway.apiKey) {
+      return {
+        ready: true,
+        source: "opl_gateway",
+        isOplGateway: true,
+        discoveryBaseUrl: managedGateway.baseUrl,
+        apiKey: resolvedKey
+      };
+    }
     return {
       ready: true,
       source: "openai_api_key",
       isOplGateway: false,
       discoveryBaseUrl: null,
-      apiKey: authApiKey || envApiKey
+      apiKey: resolvedKey
     };
   }
 

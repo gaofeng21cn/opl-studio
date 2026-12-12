@@ -33,27 +33,27 @@ export function presentWorkbenchError(error: unknown, locale: 'zh' | 'en'): Work
   if (/export is unavailable|update Framework/i.test(raw)) {
     return {
       title: zh ? '基础服务版本需要更新' : 'Base services need an update',
-      detail: zh ? '计划任务、记忆管理和日志清理由 OPL Framework 提供，当前载体没有可用的工作台服务接口。普通 Codex 对话仍可继续。' : 'Scheduled tasks, memory management, and log cleanup are provided by OPL Framework. The active carrier does not expose the workbench service interface. Ordinary Codex conversations remain available.',
-      nextStep: zh ? '在“更新与修复”中更新基础服务，重启 App 后再刷新。' : 'Update Base services in Runtime & Maintenance, restart the App, then refresh.'
+      detail: zh ? '计划任务、记忆管理和日志清理由后台基础服务提供，当前运行环境没有可用的服务接口。普通对话仍可继续。' : 'Scheduled tasks, memory management, and log cleanup are provided by OPL Base services. The active carrier does not expose the workbench service interface. Ordinary conversations remain available.',
+      nextStep: zh ? '在“更新与修复”中更新基础服务，重启应用后再刷新。' : 'Update Base services in Runtime & Maintenance, restart the App, then refresh.'
     };
   }
   if (/workbench services are unavailable|workbench services have not initialized/i.test(raw)) {
     return {
       title: zh ? '基础服务暂不可用' : 'Base services are temporarily unavailable',
-      detail: zh ? '计划任务、记忆管理和日志清理尚未连接到 OPL Framework。普通 Codex 对话不受影响。' : 'Scheduled tasks, memory management, and log cleanup are not connected to OPL Framework. Ordinary Codex conversations are unaffected.',
+      detail: zh ? '计划任务、记忆管理和日志清理尚未连接到后台基础服务。普通对话不受影响。' : 'Scheduled tasks, memory management, and log cleanup are not connected to OPL Base services. Ordinary conversations are unaffected.',
       nextStep: zh ? '先检查“更新与修复”，完成更新并重启后重新读取。' : 'Check Runtime & Maintenance, finish the update, restart, and read again.'
     };
   }
   if (/unsupported workbench schema|schema/i.test(raw)) {
     return {
       title: zh ? '基础服务接口版本不匹配' : 'Base service interface is incompatible',
-      detail: zh ? 'App 与 OPL Framework 的工作台接口版本不同，因此暂时无法读取此页面。普通 Codex 对话仍可继续。' : 'The App and OPL Framework expose different workbench interface versions, so this page cannot be read yet. Ordinary Codex conversations remain available.',
-      nextStep: zh ? '更新基础服务并重启 App。' : 'Update Base services and restart the App.'
+      detail: zh ? '当前界面与后台基础服务的接口版本不同，因此暂时无法读取此页面。普通对话仍可继续。' : 'The App and Base services expose different interface versions, so this page cannot be read yet. Ordinary conversations remain available.',
+      nextStep: zh ? '更新基础服务并重启应用。' : 'Update Base services and restart the App.'
     };
   }
   return {
     title: zh ? '读取失败' : 'Could not refresh this page',
-    detail: zh ? '此页面暂时无法取得最新状态，已有的普通 Codex 对话不受影响。' : 'This page did not receive the latest service state. Existing ordinary Codex conversations are unaffected.',
+    detail: zh ? '此页面暂时无法取得最新状态，已有的普通对话不受影响。' : 'This page did not receive the latest service state. Existing ordinary conversations are unaffected.',
     nextStep: zh ? '刷新一次；如果仍然失败，请在“更新与修复”中检查基础服务。' : 'Refresh once. If it still fails, check Base services in Runtime & Maintenance.'
   };
 }
@@ -109,8 +109,8 @@ function categoryMeta(category: Record<string, any>, zh: boolean): { title: stri
     return {
       title: zh ? '旧版引擎与临时文件' : 'Old engine versions & staging',
       description: zh
-        ? '非当前使用的旧版 Codex / AGY 槽位（含可提前释放的回滚备份）及残留安装暂存目录；正在运行会话的槽位受 PID 租约自动跳过保护。'
-        : 'Inactive Codex / AGY version slots (including rollback backups) and orphan staging files. Active sessions remain protected by PID leases.'
+        ? '非当前使用的旧版助手引擎槽位（含可提前释放的回滚备份）及残留安装暂存目录；运行中会话的槽位受自动保护。'
+        : 'Inactive engine version slots (including rollback backups) and orphan staging files. Active sessions remain protected.'
     };
   }
   if (id === 'package_cache') {
@@ -139,10 +139,10 @@ function categoryMeta(category: Record<string, any>, zh: boolean): { title: stri
   }
   if (id === 'codex_logs') {
     return {
-      title: zh ? 'Codex 运行日志' : 'Codex runtime logs',
+      title: zh ? '执行引擎运行日志' : 'Engine runtime logs',
       description: zh
         ? '非当前活跃写入的历史运行日志，清理不影响对话记录。'
-        : 'Historical Codex runtime logs not currently in active use.'
+        : 'Historical engine runtime logs not currently in active use.'
     };
   }
   if (id === 'app_logs') {
@@ -253,7 +253,7 @@ function OplTaskHistory({ client, locale, onOpened, taskId }: { client: Workbenc
   }, [refresh]);
   const zh = locale === 'zh';
   return <section className="opl-dsh-schedule-history" aria-label={zh ? 'OPL 执行历史' : 'OPL execution history'}>
-    <div className="opl-dsh-schedule-history-heading"><h3>{zh ? (taskId ? '此任务的 Codex 执行历史' : 'Codex 执行历史') : (taskId ? 'Codex runs for this task' : 'Codex execution history')}</h3>
+    <div className="opl-dsh-schedule-history-heading"><h3>{zh ? (taskId ? '此任务的自动执行历史' : '自动执行历史') : (taskId ? 'Automated runs for this task' : 'Automated execution history')}</h3>
       <Button variant="ghost" size="sm" type="button" disabled={state.status === 'loading'} onClick={() => void refresh()}>{zh ? '刷新' : 'Refresh'}</Button></div>
     {state.status === 'loading' && <p role="status">{zh ? '正在读取…' : 'Loading…'}</p>}
     {state.status === 'error' && <div role="alert"><p>{state.error}</p><Button variant="outline" size="sm" onClick={() => void refresh()}>{zh ? '重试' : 'Retry'}</Button></div>}
@@ -261,7 +261,7 @@ function OplTaskHistory({ client, locale, onOpened, taskId }: { client: Workbenc
     {state.items.map(run => <article key={`${run.workflowId}:${run.runId}`}>
       <div><strong>{run.title ?? run.taskId}</strong><small>{run.startTime ? new Date(run.startTime).toLocaleString(zh ? 'zh-CN' : 'en-US') : ''} · {scheduleRunStatus(run.result?.status, zh)}</small>
         {(run.result?.reason || run.result?.summary) && <p>{run.result.reason ?? run.result.summary}</p>}</div>
-      {run.result?.threadId && <Button variant="ghost" size="sm" onClick={async () => { try { const error = await client.openThread(run.result.threadId); setOpenError(error ?? ''); if (!error) onOpened?.(); } catch (error) { setOpenError(String(error)); } }}>{zh ? '打开 Codex 结果' : 'Open Codex result'}</Button>}
+      {run.result?.threadId && <Button variant="ghost" size="sm" onClick={async () => { try { const error = await client.openThread(run.result.threadId); setOpenError(error ?? ''); if (!error) onOpened?.(); } catch (error) { setOpenError(String(error)); } }}>{zh ? '查看执行结果' : 'Open result'}</Button>}
     </article>)}
     {openError && <p role="alert">{zh ? '无法打开执行结果，请刷新后重试。' : 'Could not open this execution. Refresh and try again.'}</p>}
   </section>;
@@ -295,7 +295,7 @@ export function DshScheduledTasksPanel(props: Props) {
       </select></label>
       <label>{locale === 'zh' ? '超时（分钟）' : 'Timeout (minutes)'}<input type="number" min={1} step={1} required disabled={disabled}
         value={Number(values.timeoutMinutes ?? 30)} onChange={event => onChange({ ...values, timeoutMinutes: Number(event.target.value) })} /></label>
-      <p>{locale === 'zh' ? '每次运行创建独立对话，使用 Codex 默认模型。App 保持运行时才能按计划执行。' : 'Each run creates a separate conversation with the default Codex model. Keep the App running for scheduled executions.'}</p>
+      <p>{locale === 'zh' ? '每次运行创建独立对话，使用默认对话模型。后台服务保持运行时将按计划自动执行。' : 'Each run creates a separate conversation with the default model. Keep the service running for scheduled executions.'}</p>
     </div>,
     renderHistory: (entry: any) => <OplTaskHistory client={props.client} locale={locale} onOpened={props.onOpened} taskId={entry.id} />,
   }), [controller, locale, props.client, props.onOpened]);
@@ -316,7 +316,7 @@ export function DshScheduledTasksPanel(props: Props) {
     manualCreateOnly: true,
     allowClearEnded: false,
     catalogFooter: <details className="opl-dsh-schedule-global-history" open={historyExpanded} onToggle={event => setHistoryExpanded(event.currentTarget.open)}>
-      <summary>{locale === 'zh' ? 'Codex 执行历史（含已删除任务）' : 'Codex execution history, including deleted tasks'}</summary>{history}</details>,
+      <summary>{locale === 'zh' ? '自动执行历史（含已删除任务）' : 'Execution history, including deleted tasks'}</summary>{history}</details>,
     onRetry: controller.onRetry,
     onDelete: controller.catalog.onDelete,
     onCreateTask: controller.create,
@@ -343,9 +343,9 @@ export function MemoryManagerPanel(props: Props) {
   useEffect(() => { serial.current++; setSelected(null); if (revision?.split(':')[0]) setCorrection(''); }, [revision?.split(':')[0]]);
   async function open(id: string) { const seq = ++serial.current; setError(''); setSelected(null); try { const value = record(await client.read('memory_read', { id })); if (seq === serial.current) { setSelected(value); setContent(value.content); } } catch (error) { if (seq === serial.current) setError(String(error)); } }
   return <section className="feature-status-panel workbench-services" data-testid="opl-memory-manager">
-    <p>{zh ? '查看现有 Codex 记忆。纠错会提交到记忆系统的用户建议目录，由记忆系统后续处理；提交不表示主记忆已被改写。' : 'Read existing Codex memory. Corrections become user notes for the memory owner to process; submission does not rewrite canonical memory.'}</p>
+    <p>{zh ? '查看现有对话记忆。纠错会提交到记忆系统的用户建议目录，由记忆系统后续处理；提交不表示主记忆已被改写。' : 'Read existing assistant memory. Corrections become user notes for the memory service to process; submission does not rewrite canonical memory.'}</p>
     <ReadStatus value={list} zh={zh} />
-    {list.data && !rows(list.data.items).length && <p>{zh ? '此 Codex home 尚无记忆文件。' : 'No memory files in this Codex home yet.'}</p>}
+    {list.data && !rows(list.data.items).length && <p>{zh ? '当前尚无记忆文件。' : 'No memory files yet.'}</p>}
     <label className="settings-search-field"><input aria-label={zh ? '搜索记忆文件' : 'Search memory files'} placeholder={zh ? '搜索记忆文件' : 'Search memory files'} value={query} onChange={event => setQuery(event.target.value)} /></label>
     <div className="memory-file-list">{rows(list.data?.items).filter(item => !item.editable && (showHistory || query || !item.name?.includes("/")) && item.name?.toLowerCase().includes(query.toLowerCase())).map(item => <button className="memory-file-row" type="button" key={item.id} aria-pressed={selected?.id === item.id} onClick={() => void open(item.id)}><span>{item.name}</span><small>{zh ? '查看' : 'View'}</small></button>)}</div>
     <Button variant="ghost" size="sm" type="button" onClick={() => setShowHistory(value => !value)}>{showHistory ? (zh ? '只看主要记忆' : 'Show main memory') : (zh ? '查看历史记录与其他文件' : 'Show history and other files')}</Button>

@@ -28,6 +28,32 @@ export const codexWorkbenchStyleApplicationManagement = `  .opl-app-management {
     max-width: 1120px;
   }
 
+  .opl-dsh-plugin-manager.opl-software-center [data-plugin-bar] > header {
+    gap: 12px 16px;
+    align-items: center;
+  }
+
+  .opl-software-center [data-plugin-toolbar] {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 10px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .opl-software-center [data-plugin-toolbar] > button,
+  .opl-software-center [data-plugin-toolbar] > a {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .opl-dsh-plugin-manager.opl-software-center [data-plugin-bar][data-natural] [data-plugin-header-part="toolbar"] {
+    min-width: max-content;
+    max-width: 100%;
+    overflow: visible;
+  }
+
   /* Frosted Liquid Glass Overview Bar */
   .opl-app-management-summary,
   .opl-app-management-content,

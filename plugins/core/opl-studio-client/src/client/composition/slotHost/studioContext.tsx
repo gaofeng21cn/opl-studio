@@ -214,7 +214,11 @@ export function translate(locale: "zh" | "en", key: string, params?: Record<stri
     "queue.save": ["保存", "Save"], "queue.cancelEdit": ["取消编辑", "Cancel editing"], "queue.remove": ["删除排队消息", "Remove queued message"],
     "queue.steer": ["插话发送", "Steer queued message"], "queue.steer.unavailable": ["仅运行中可插话发送", "Steering is available only while the agent is running"],
     "queue.editFailed": ["编辑失败，请重试。", "Editing failed. Try again."], "queue.removeFailed": ["删除失败，请重试。", "Removal failed. Try again."],
-    "queue.steerFailed": ["插话发送失败，请重试。", "Steering failed. Try again."]
+    "queue.steerFailed": ["插话发送失败，请重试。", "Steering failed. Try again."],
+    "sectionIntro": ["选择智能体的工具与工作方式。日常任务可使用「标准模式」，扩展能力可使用「创造模式」。", "Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to OPL."],
+    "presetCordisDescription": ["通过对话定制扩展：让智能体编写扩展插件、添加新功能或界面，或组合工具与提示词创建专属模式。", "Customize OPL through conversation. Let the agent write extensions that add features or UI, or combine tools and prompts to create your own mode."],
+    "createPluginDescription": ["进入创造模式，制作你的专属扩展能力", "Enter Creator mode and create your own extension"],
+    "error.sessionInUse": ["当前会话正被其他运行中的实例占用，请关闭或释放后再重试。", "This session is already in use by another running instance. Close it and try again."]
   };
   const dshDictionary = locale === "zh"
     ? { ...sidebarZh, ...conversationZh, ...workspaceZh, ...modelZh, ...agentZh, ...settingsZh }

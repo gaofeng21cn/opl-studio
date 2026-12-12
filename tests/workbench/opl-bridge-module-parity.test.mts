@@ -166,3 +166,30 @@ test("WebUI transport resolves API, upload, download, SSE and login against its 
     }
   }
 });
+
+test("WebUI transport surfaces structured WebTransportError on non-JSON 502 HTML responses", async () => {
+  const originals = new Map(["document", "window", "location", "fetch"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  try {
+    Object.assign(globalThis, {
+      window: { setTimeout() {} },
+      location: { replace() {} },
+      document: { baseURI: "https://workspace.example/" },
+      fetch: async (url: string) => {
+        if (url.includes("/auth/user")) return Response.json({ csrfToken: "test-csrf" });
+        return new Response("<!doctype html><html><body>502 Bad Gateway</body></html>", {
+          status: 502,
+          headers: { "content-type": "text/html" }
+        });
+      }
+    });
+    const { installWebTransport } = await import("../../src/bridge/webTransport");
+    installWebTransport();
+    await expect(window.oplStudio!.readContribution({ packageId: "opl-flow", ref: "workbench#overview" }))
+      .rejects.toMatchObject({ code: "web_transport_invalid_response", message: "Web transport failed with HTTP 502" });
+  } finally {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});

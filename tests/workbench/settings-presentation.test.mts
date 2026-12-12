@@ -41,7 +41,7 @@ test("startup blockers and maintenance project specific reasons and setting dest
   const view = startupCheckPresentation(input, "ready", true);
   assert.equal(view.status, "attention_needed");
   assert.equal(view.issues[0].destination, "services");
-  assert.match(view.detail, /Runway.*定时任务/);
+  assert.match(view.detail, /后台.*定时任务/);
   assert.match(view.detail, /3 \/ 3/);
   assert.equal(startupCheckPresentation(input, "error", true).status, "error");
   const unknownReason = startupCheckPresentation(normalizeInitializeReadback({system_initialize: {setup_flow: {ready_to_launch: false}}}), "ready", true);
@@ -257,7 +257,7 @@ test("workbench service errors explain the affected surface without exposing Ele
     "zh"
   );
   assert.equal(error.title, "基础服务版本需要更新");
-  assert.match(error.detail, /普通 Codex 对话/);
+  assert.match(error.detail, /普通对话/);
   assert.match(error.nextStep, /更新基础服务/);
   assert.doesNotMatch(error.detail, /remote method|opl:invoke/);
 });
@@ -1876,5 +1876,145 @@ test("DshPluginManagerOwner unifies external scope without jargon groups and ope
     } finally {
       (window as unknown as { oplStudio?: unknown }).oplStudio = previousBridge;
     }
+  });
+});
+
+test("Wave 2 UI fixes: deduplicates model access issue cards and adapts docker_webui controls cleanly", async () => {
+  const { createElement } = await import("react");
+  const { ShortcutSettings } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/ShortcutSettings.tsx");
+  const { CapabilitiesSettingsPage } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/pages/CapabilitiesSettingsPage.tsx");
+  const { OverviewSettingsPage } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/pages/OverviewSettingsPage.tsx");
+  const { useSettingsPageContext } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/useSettingsPageContext.tsx");
+  const { deriveWorkbenchModelFromState } = await import("../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
+  const { settingsDefaults } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settingsModel.ts");
+  const { normalizeInitializeReadback } = await import("../../plugins/core/opl-studio-client/src/client/bridge/oplBridge.ts");
+
+  await withSettingsTestDom(async ({ container, render }) => {
+    render(createElement(ShortcutSettings, { zh: true, dockerWebui: true }));
+    assert.ok(!container.textContent?.includes("⌘"), "docker_webui shortcuts should not hardcode macOS ⌘");
+    assert.match(container.textContent ?? "", /Ctrl/);
+
+    render(createElement(CapabilitiesSettingsPage, {
+      model: deriveWorkbenchModelFromState({ app_state: {} }),
+      capabilityCatalog: { source: "bridge", skills: [], plugins: [], apps: [], errors: [] },
+      capabilityStatus: "ready",
+      settings: { ...settingsDefaults, locale: "zh" },
+      onRefreshCapabilities() {},
+      navigate() {},
+      onOpenSchedules() {},
+      actionBusyKey: null,
+      onAction() {},
+      carrierDiagnostics: {
+        schema: "opl_app_carrier_diagnostics.v1",
+        owner: "one-person-lab-app_native_host",
+        carrier: "docker_webui",
+        status: "available",
+        application: { systemInfo: { logDir: "/data/opl/state/logs", platform: "linux", arch: "x64" } },
+        setLogDirectorySupported: false
+      }
+    }));
+    assert.doesNotMatch(container.textContent ?? "", /仅支持 macOS|桌面操控/);
+
+    const managedModel = deriveWorkbenchModelFromState({
+      app_state: {
+        settings_control_center: {
+          app_settings_read_model: {
+            codex_model_policy: { model_access_source: "opl_gateway", provider_name: "OPL Gateway" },
+            opl_gateway_account: { connection_mode: "manual_key", status: "not_connected" }
+          }
+        }
+      }
+    });
+    render(createElement(OverviewSettingsPage, {
+      zh: true,
+      issueList: createElement("div"),
+      gateway: null,
+      gatewayConnectionState: "manual_key",
+      gatewayUnavailableDetail: "",
+      navigate() {},
+      displayedModelId: "gpt-5.4",
+      modelOptions: [],
+      settings: { ...settingsDefaults, locale: "zh" },
+      projection: managedModel.settingsProjection,
+      statePlaceholder: "--",
+      initializationDetail: "就绪",
+      initializationPresentationStatus: "ready",
+      initializationStatus: "ready",
+      onRefreshInitialization() {},
+      copy: presentation.navigationCopy.zh.destinations
+    }));
+    assert.match(container.textContent ?? "", /OPL Gateway · 已连接/);
+
+    const attentionModel = deriveWorkbenchModelFromState({
+      app_state: {
+        codex_model_policy: { model_access_status: "setup_required" },
+        settings_control_center: {
+          app_settings_read_model: { opl_gateway_account: { connection_mode: "none", status: "not_connected" } }
+        }
+      }
+    });
+    const initReadback = normalizeInitializeReadback({
+      system_initialize: {
+        setup_flow: { ready_to_launch: false, blocking_items: ["codex_config"], progress: { required_completed_count: 1, required_total_count: 2 } },
+        checklist: [{ item_id: "codex_config", blocking: true, next_visible_step: "Sign in or configure a model provider." }]
+      }
+    });
+    let issueCount = 0;
+    function Harness() {
+      const ctx = useSettingsPageContext({
+        model: attentionModel,
+        managedUpdate: null,
+        actionViewModel: { actionsById: new Map(), groups: [], managedUpdates: [], gatewayActions: [], setupActions: [] } as never,
+        settings: { ...settingsDefaults, locale: "zh" },
+        modelOptions: [],
+        resolvedModel: "gpt-5.4",
+        resolvedReasoning: "high",
+        resolvedReasoningOptions: [],
+        stateStatus: "ready",
+        carrierDiagnostics: {
+          schema: "opl_app_carrier_diagnostics.v1",
+          owner: "one-person-lab-app_native_host",
+          carrier: "docker_webui",
+          status: "available",
+          application: { systemInfo: { logDir: "/data/opl/state/logs", platform: "linux", arch: "arm64" } },
+          setLogDirectorySupported: false
+        },
+        initializationStatus: "ready",
+        initialization: initReadback,
+        nativeAppUpdate: null,
+        maintenanceStatus: "idle",
+        maintenanceError: "",
+        dockerDiagnostic: null,
+        capabilityCatalog: { source: "bridge", skills: [], plugins: [], apps: [], errors: [] },
+        capabilityStatus: "ready",
+        activeDestination: "overview",
+        onRefresh() {},
+        onRefreshCapabilities() {},
+        onRefreshInitialization() {},
+        setupCapabilities: { workspaceRoot: false, codexInstall: false, modelAccessSecretInput: true, openLogDirectory: false, changeLogDirectory: false },
+        computerUse: null,
+        onSettingChange() {},
+        onReasoningChange() {},
+        additionalConversationInstructions: "",
+        onAdditionalConversationInstructionsChange() {},
+        onAction() {},
+        onHostAction: async () => undefined,
+        onGatewayLogin: async () => false,
+        onApproveConnectionAccess: async () => false,
+        onInstallCodex: async () => ({ status: "error" as const }),
+        onConfigureCodexApiKey: async () => false,
+        onChooseWorkspaceRoot: async () => ({ status: "error" as const }),
+        actionBusyKey: null,
+        actionFeedback: null,
+        actionReceipt: null,
+        pendingConfirmation: null,
+        onConfirmAction() {},
+        onCancelAction() {}
+      } as never);
+      issueCount = ctx.issues.filter((item) => item.destination === "account").length;
+      return createElement("div", { "data-count": issueCount }, ctx.issueList);
+    }
+    render(createElement(Harness));
+    assert.equal(issueCount, 1);
   });
 });

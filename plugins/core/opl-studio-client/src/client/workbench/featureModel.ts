@@ -21,14 +21,14 @@ export const featureCatalog = [
   ['R1-01', 'Gateway 账户', 'Gateway account', 'account', 'framework', `${settings}.opl_gateway_account`],
   ['R1-02', '模型与用量', 'Models and usage', 'models', 'framework', `${settings}.opl_gateway_account`],
   ['R1-03', '首次启动', 'First run', 'overview', 'studio', 'readInitialize / chat-first'],
-  ['R1-04', 'Agents 与能力', 'Agents and capabilities', 'agents', 'framework', 'agent_packages'],
+  ['R1-04', '智能体与能力', 'Agents and capabilities', 'agents', 'framework', 'agent_packages'],
   ['R1-05', '控制中心', 'Control center', 'overview', 'framework', settings],
   ['R1-06', '版本与支持', 'Version and support', 'about', 'studio', 'carrier diagnostics / native updater'],
-  ['U1-01', 'Package 目录与入口', 'Package directory and entries', 'agents', 'framework', 'agent_packages'],
-  ['U1-02', 'Agent 上下文', 'Active Agent context', 'agents', 'framework', 'agent_packages'],
+  ['U1-01', '能力扩展目录与入口', 'Capability catalog and entries', 'agents', 'framework', 'agent_packages'],
+  ['U1-02', '当前智能体上下文', 'Active Agent context', 'agents', 'framework', 'agent_packages'],
   ['U1-03', '运行与结果', 'Runtime and results', 'services', 'framework', runtime],
-  ['U1-04', 'App / Base / Packages 更新', 'App / Base / Packages lifecycle', 'updates', 'framework', 'managed_update'],
-  ['U1-05', 'WebUI 同语义', 'WebUI parity', 'about', 'studio', 'shared renderer / carrier capabilities'],
+  ['U1-04', '应用、基座与扩展更新', 'App, Base, and Extensions updates', 'updates', 'framework', 'managed_update'],
+  ['U1-05', '网页端一致体验', 'WebUI parity', 'about', 'studio', 'shared renderer / carrier capabilities'],
   ['U1-06', '数据与安全清理', 'Data and cleanup', 'storage', 'framework', `${settings}.storage_lifecycle`],
   ['U1-07', '动态 Runtime 与视图', 'Dynamic runtime and views', 'capabilities', 'framework', 'ui_contributions'],
 ] as const;
@@ -66,8 +66,8 @@ export function deriveFeatureRefs(state: unknown, actions: WorkbenchActionRef[] 
     const feature: WorkbenchFeatureRef = {
       featureId, label, labelEn, destination, owner, sourceRef: pluginSource ? `workbench_services.${pluginKey}` : sourceRef, actions: refs,
       state: authority === 'studio' ? 'available' : authority === 'codex' ? 'degraded' : ['available', 'ready', 'current', 'connected', 'healthy', 'running'].includes(status ?? '') ? 'available' : source !== undefined && source !== null ? 'degraded' : 'owner_action_required',
-      summary: authority === 'codex' ? '等待 Codex App Server 状态。' : source === undefined && authority === 'framework' ? 'Owner 尚未投影此功能，不能在此执行。' : '入口已提供；状态以当前 owner 回读为准。',
-      nextStep: authority === 'codex' ? '新建或打开任务；连接失败时重试。' : authority === 'studio' ? '打开对应页面。' : '刷新状态；如仍未提供，请在所属 owner 配置此能力。',
+      summary: authority === 'codex' ? '等待助手运行状态。' : source === undefined && authority === 'framework' ? '所属后台服务尚未提供此能力，无法在此直接执行。' : '入口已提供；状态以所属服务实时回读为准。',
+      nextStep: authority === 'codex' ? '新建或打开任务；连接异常时请重试。' : authority === 'studio' ? '打开对应页面。' : '刷新状态；如仍未提供，请在对应功能页完成配置。',
       affectsCodex: authority === 'codex',
     };
     if (projection?.stale === true || freshness?.stale === true || ['stale', 'cached', 'partial', 'degraded', 'attention_needed'].includes(status ?? '')) feature.state = 'degraded';
@@ -80,7 +80,7 @@ export function deriveFeatureRefs(state: unknown, actions: WorkbenchActionRef[] 
     if (featureId === 'B0-12' && !pluginSource && status === 'running') {
       if (record(projection?.schedule_runner)?.running === true) {
         feature.state = 'owner_action_required';
-        feature.summary = 'Runway 已运行。计划任务操作以所属服务提供的入口为准。';
+        feature.summary = '后台调度服务已运行。计划任务操作请以所属服务页面入口为准。';
       } else {
         feature.state = 'degraded';
       }

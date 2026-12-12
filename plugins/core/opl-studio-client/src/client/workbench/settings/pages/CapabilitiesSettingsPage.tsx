@@ -5,7 +5,8 @@ import { ManagedCompanionsGroup } from "../actions";
 import { ComputerUseSettingsSection } from "../../../composition/computerUseSettingsSlot";
 import type { SettingsPageContext } from "../useSettingsPageContext";
 
-export function CapabilitiesSettingsPage({ model, capabilityCatalog, capabilityStatus, capabilityError, settings, onRefreshCapabilities, navigate, onOpenSchedules, actionBusyKey, onAction, computerUse, onOpenSoftwareCenter, onOpenAppWorkspace, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "model" | "capabilityCatalog" | "capabilityStatus" | "capabilityError" | "settings" | "onRefreshCapabilities" | "navigate" | "onOpenSchedules" | "actionBusyKey" | "onAction" | "computerUse" | "onOpenSoftwareCenter" | "onOpenAppWorkspace" | "renderSettingsContributions" | "renderSettingsGroupSlot">) {
+export function CapabilitiesSettingsPage({ model, capabilityCatalog, capabilityStatus, capabilityError, settings, onRefreshCapabilities, navigate, onOpenSchedules, actionBusyKey, onAction, computerUse, carrierDiagnostics, onOpenSoftwareCenter, onOpenAppWorkspace, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "model" | "capabilityCatalog" | "capabilityStatus" | "capabilityError" | "settings" | "onRefreshCapabilities" | "navigate" | "onOpenSchedules" | "actionBusyKey" | "onAction" | "computerUse" | "onOpenSoftwareCenter" | "onOpenAppWorkspace" | "renderSettingsContributions" | "renderSettingsGroupSlot"> & { carrierDiagnostics?: SettingsPageContext["carrierDiagnostics"] }) {
+  const dockerWebui = carrierDiagnostics?.carrier === "docker_webui";
   return <>
     {model.managedCompanions.length ? <ManagedCompanionsGroup companions={model.managedCompanions} locale={settings.locale} busyKey={actionBusyKey} onAction={onAction} /> : null}
     <SettingsGroup title={settings.locale === "zh" ? "应用工作台" : "App workspace"}>
@@ -14,9 +15,11 @@ export function CapabilitiesSettingsPage({ model, capabilityCatalog, capabilityS
       </SettingRow>
     </SettingsGroup>
     {renderSettingsContributions?.("capabilities")}
-    {renderSettingsGroupSlot
-      ? renderSettingsGroupSlot("capabilities")
-      : <SettingsGroup title={settings.locale === "zh" ? "桌面操控（Computer Use）" : "Computer Use"}><ComputerUseSettingsSection zh={settings.locale === "zh"} locale={settings.locale} bridge={computerUse} /></SettingsGroup>}
+    {!dockerWebui
+      ? (renderSettingsGroupSlot
+        ? renderSettingsGroupSlot("capabilities")
+        : <SettingsGroup title={settings.locale === "zh" ? "桌面操控（Computer Use）" : "Computer Use"}><ComputerUseSettingsSection zh={settings.locale === "zh"} locale={settings.locale} bridge={computerUse} /></SettingsGroup>)
+      : null}
     <SoftwareCenterSettingsLink locale={settings.locale} onOpen={onOpenSoftwareCenter} />
     <details className="settings-secondary-details">
       <summary>{settings.locale === "zh" ? "查看提供的技能与连接能力" : "Explore skills and connected capabilities"}</summary>
