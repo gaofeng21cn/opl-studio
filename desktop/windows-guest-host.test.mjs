@@ -135,7 +135,7 @@ test("guest payload admission validates exact files and bytes before launching L
   await assert.rejects(verifyGuestPayloadFiles(root, manifest), /bytes differ/);
 });
 
-test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-listing archives safely", context => {
+test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-listing archives safely", async context => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-wsl-stage-test-"));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const src = path.join(root, "src");
@@ -170,10 +170,10 @@ test("stageWindowsGuestHost cleans corrupted cache directory and extracts large-
   fs.mkdirSync(cachedRoot, { recursive: true });
   fs.writeFileSync(path.join(cachedRoot, "windows-guest-host.mjs"), "corrupted");
 
-  const first = stageWindowsGuestHost(src, expectedDigest, cache);
+  const first = await stageWindowsGuestHost(src, expectedDigest, cache);
   assert.equal(first.reused, false);
   assert.equal(fs.readFileSync(first.entry, "utf8"), entryBody);
-  const second = stageWindowsGuestHost(src, expectedDigest, cache);
+  const second = await stageWindowsGuestHost(src, expectedDigest, cache);
   assert.equal(second.reused, true);
 });
 

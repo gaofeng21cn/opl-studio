@@ -1,17 +1,82 @@
-import fs from "node:fs";
+import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const digest = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 const archiveName = "guest-host.tar.gz";
 
+// This file also runs directly from the mounted payload, before the Host or
+// node_modules exist. Keep the runner self-contained and use WSL process groups.
+async function runTar({ tarCommand, deadline, signal }, phase, args, onLine) {
+  signal?.throwIfAborted();
+  const remaining = deadline - performance.now();
+  const timedOut = () => new Error(`Guest Host archive ${phase} timed out`);
+  if (remaining <= 0) throw timedOut();
+  const grouped = process.platform !== "win32";
+  const child = spawn(tarCommand, args, {
+    detached: grouped, stdio: ["ignore", onLine ? "pipe" : "ignore", "pipe"]
+  });
+  let failure, escalation, stderr = "";
+  function kill(sig) {
+    if (!child.pid) return;
+    try {
+      if (grouped) process.kill(-child.pid, sig);
+      else child.kill(sig);
+    } catch (error) {
+      if (error.code !== "ESRCH") child.kill(sig);
+    }
+  }
+  function stop(error) {
+    if (failure) return;
+    failure = error;
+    kill("SIGTERM");
+    // gzip may keep the pipes open after tar itself exits.
+    escalation = setTimeout(() => {
+      kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr.destroy();
+    }, 500);
+  }
+  const cancel = () => stop(signal.reason);
+  const timer = setTimeout(() => stop(timedOut()), remaining);
+  signal?.addEventListener("abort", cancel, { once: true });
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-4096); });
+  child.stderr.on("error", stop);
+  if (onLine) {
+    let size = 0;
+    child.stdout.on("data", chunk => {
+      size += chunk.length;
+      if (size > 128 * 1024 * 1024) stop(new Error("Guest Host archive listing too large"));
+    });
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on("error", stop);
+    lines.on("line", line => {
+      if (failure) return;
+      try { onLine(line); } catch (error) { stop(error); }
+    });
+  }
+  child.on("error", stop);
+  const [code, sig] = await new Promise(resolve => child.once("close", (...args) => resolve(args)));
+  clearTimeout(timer);
+  signal?.removeEventListener("abort", cancel);
+  if (escalation) {
+    clearTimeout(escalation);
+    if (grouped) kill("SIGKILL");
+  }
+  if (failure) throw failure;
+  if (code !== 0) throw new Error(`Guest Host archive ${phase} failed (${sig ?? code}): ${stderr.trim()}`);
+}
+
 // NTFS is the immutable package source. Execute the verified Host closure on
 // ext4: importing thousands of modules through WSL's mounted drive can exceed
 // the RPC deadline even when the native package and managed runtime are healthy.
-export function stageWindowsGuestHost(source, expectedDigest, cacheRoot = "/home/opl/.opl/studio-host") {
-  const bytes = fs.readFileSync(path.join(source, "manifest.json"));
+export async function stageWindowsGuestHost(source, expectedDigest, cacheRoot = "/home/opl/.opl/studio-host",
+  { tarCommand = "tar", timeoutMs = 120_000, signal } = {}) {
+  const bytes = await fs.readFile(path.join(source, "manifest.json"), { signal });
   if (!/^[0-9a-f]{64}$/.test(expectedDigest) || digest(bytes) !== expectedDigest) throw new Error("Guest Host manifest digest mismatch");
   const manifest = JSON.parse(bytes);
   const archive = manifest.files?.find(item => item.path === archiveName);
@@ -20,73 +85,70 @@ export function stageWindowsGuestHost(source, expectedDigest, cacheRoot = "/home
     || files.some(item => typeof item.path !== "string" || item.path.startsWith("/") || item.path.split("/").some(part => !part || part === "." || part === "..")
       || /[\r\n\0]/.test(item.path) || !/^[0-9a-f]{64}$/.test(item.sha256))) throw new Error("Invalid guest Host staging manifest");
   const target = path.join(cacheRoot, expectedDigest, "opl-wsl-host");
-  const verify = root => {
+  const verify = async root => {
     const actual = [];
-    const visit = relative => {
-      for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true })) {
+    const visit = async relative => {
+      signal?.throwIfAborted();
+      for (const entry of await fs.readdir(path.join(root, relative), { withFileTypes: true })) {
         const name = path.posix.join(relative, entry.name);
         if (entry.isSymbolicLink()) throw new Error("Guest Host cache contains a symbolic link");
-        if (entry.isDirectory()) visit(name);
+        if (entry.isDirectory()) await visit(name);
         else if (entry.isFile() && name !== "manifest.json") actual.push(name);
         else if (!entry.isFile()) throw new Error("Guest Host cache contains a special file");
       }
     };
-    visit("");
+    await visit("");
     if (JSON.stringify(actual.sort()) !== JSON.stringify(files.map(item => item.path).sort())) throw new Error("Guest Host cache inventory mismatch");
-    if (digest(fs.readFileSync(path.join(root, "manifest.json"))) !== expectedDigest
-      || files.some(item => digest(fs.readFileSync(path.join(root, item.path))) !== item.sha256)) throw new Error("Guest Host cache byte mismatch");
+    for (const item of [{ path: "manifest.json", sha256: expectedDigest }, ...files]) {
+      if (digest(await fs.readFile(path.join(root, item.path), { signal })) !== item.sha256) throw new Error("Guest Host cache byte mismatch");
+    }
   };
-  if (fs.existsSync(target)) {
-    if (!fs.existsSync(path.join(target, "manifest.json"))) {
-      fs.rmSync(target, { recursive: true, force: true });
-    } else {
-      verify(target);
+  const exists = file => fs.lstat(file).then(() => true, error => {
+    if (error.code !== "ENOENT") throw error;
+    return false;
+  });
+  if (await exists(target)) {
+    if (await exists(path.join(target, "manifest.json"))) {
+      await verify(target);
       return { entry: path.join(target, manifest.entry), reused: true };
     }
+    await fs.rm(target, { recursive: true, force: true });
   }
   const archivePath = path.join(source, archiveName);
-  const hashArchive = (file) => {
-    const hash = crypto.createHash("sha256");
-    const fd = fs.openSync(file, "r");
-    const buf = Buffer.allocUnsafe(1024 * 1024);
-    try {
-      let bytesRead = 0;
-      while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
-        hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
-      }
-      return hash.digest("hex");
-    } finally {
-      fs.closeSync(fd);
-    }
-  };
-  if (hashArchive(archivePath) !== archive.sha256) throw new Error("Guest Host archive digest mismatch");
-  const tarMaxBuffer = 128 * 1024 * 1024;
-  const listing = spawnSync("tar", ["-tzf", archivePath], { encoding: "utf8", maxBuffer: tarMaxBuffer });
-  if (listing.status !== 0) {
-    throw new Error(`Guest Host archive listing failed (${listing.error?.code ?? listing.status ?? listing.signal}): ${String(listing.stderr ?? "").trim()}`);
-  }
-  if (JSON.stringify(listing.stdout.trimEnd().split("\n").sort()) !== JSON.stringify(files.map(item => item.path).sort())) {
-    throw new Error("Guest Host archive inventory mismatch");
-  }
-  const types = spawnSync("tar", ["-tvzf", archivePath], { encoding: "utf8", maxBuffer: tarMaxBuffer });
-  if (types.status !== 0) {
-    throw new Error(`Guest Host archive inspect failed (${types.error?.code ?? types.status ?? types.signal}): ${String(types.stderr ?? "").trim()}`);
-  }
-  if (types.stdout.trimEnd().split("\n").some(line => !line.startsWith("-"))) throw new Error("Guest Host archive contains nonregular files");
-  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-  const temporary = fs.mkdtempSync(path.join(path.dirname(target), ".staging-"));
+  const hash = crypto.createHash("sha256");
+  for await (const chunk of createReadStream(archivePath, { highWaterMark: 1024 * 1024, signal })) hash.update(chunk);
+  if (hash.digest("hex") !== archive.sha256) throw new Error("Guest Host archive digest mismatch");
+  const tar = { tarCommand, signal, deadline: performance.now() + timeoutMs };
+  const pending = new Set(files.map(item => item.path));
+  if (pending.size !== files.length) throw new Error("Guest Host archive inventory mismatch");
+  await runTar(tar, "listing", ["-tzf", archivePath], name => {
+    if (!pending.delete(name)) throw new Error("Guest Host archive inventory mismatch");
+  });
+  if (pending.size) throw new Error("Guest Host archive inventory mismatch");
+  await runTar(tar, "inspect", ["-tvzf", archivePath], line => {
+    if (!line.startsWith("-")) throw new Error("Guest Host archive contains nonregular files");
+  });
+  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  const temporary = await fs.mkdtemp(path.join(path.dirname(target), ".staging-"));
   try {
-    const extracted = spawnSync("tar", ["-xzf", archivePath, "--no-same-owner", "-C", temporary], { encoding: "utf8", timeout: 120000 });
-    if (extracted.status !== 0) throw new Error("Guest Host archive extraction failed");
-    fs.writeFileSync(path.join(temporary, "manifest.json"), bytes, { mode: 0o600 });
-    verify(temporary);
-    if (fs.existsSync(target)) verify(target);
-    else fs.renameSync(temporary, target);
+    await runTar(tar, "extraction", ["-xzf", archivePath, "--no-same-owner", "-C", temporary]);
+    await fs.writeFile(path.join(temporary, "manifest.json"), bytes, { mode: 0o600, signal });
+    await verify(temporary);
+    try {
+      await fs.rename(temporary, target);
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
+      await verify(target);
+      return { entry: path.join(target, manifest.entry), reused: true };
+    }
     return { entry: path.join(target, manifest.entry), reused: false };
-  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+  } finally { await fs.rm(temporary, { recursive: true, force: true }); }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.platform !== "linux" || process.arch !== "x64" || !/^\/mnt\/.*\/opl-wsl-host$/.test(process.argv[2] ?? "")) throw new Error("Invalid mounted guest Host source");
-  process.stdout.write(JSON.stringify(stageWindowsGuestHost(process.argv[2], process.argv[3])) + "\n");
+  const controller = new AbortController();
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => controller.abort());
+  const staged = await stageWindowsGuestHost(process.argv[2], process.argv[3], undefined, { signal: controller.signal });
+  process.stdout.write(JSON.stringify(staged) + "\n");
 }
