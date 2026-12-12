@@ -2018,3 +2018,41 @@ test("Wave 2 UI fixes: deduplicates model access issue cards and adapts docker_w
     assert.equal(issueCount, 1);
   });
 });
+
+test("Wave 2 follow-up copy adapts docker_webui settings and localizes skill/schedule terminology", async () => {
+  const { createElement } = await import("react");
+  const { settingsPagePresentationFor } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/navigation.tsx");
+  const { SoftwareCenterSettingsLink } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/SoftwareCenterSettingsLink.tsx");
+  const { localizeSkillDescription, sanitizeUserFacingCopy } = await import("../../plugins/core/opl-studio-client/src/client/workbench/ComposerCapabilityPalette.tsx");
+  const { translatedScheduleCopy } = await import("../../plugins/core/opl-studio-client/src/client/workbench/plugins/WorkbenchServicesPanel.tsx");
+
+  const webCapabilities = settingsPagePresentationFor("capabilities", "zh", { isDockerWebUi: true });
+  assert.doesNotMatch(webCapabilities.description, /桌面操控/);
+  const desktopCapabilities = settingsPagePresentationFor("capabilities", "zh", { isDockerWebUi: false });
+  assert.match(desktopCapabilities.description, /桌面操控/);
+
+  await withSettingsTestDom(({ container, render }) => {
+    render(createElement(SoftwareCenterSettingsLink, {
+      locale: "zh",
+      section: "updates",
+      appVersion: "1.0.4",
+      updateStatus: "current",
+      isDockerWebUi: true
+    }));
+    assert.doesNotMatch(container.textContent ?? "", /桌面端/);
+    assert.match(container.textContent ?? "", /网页端版本与扩展管理/);
+  });
+
+  for (const name of ["create-statusline", "review-agent", "med-autogrant", "med-autoscience", "opl-bookforge", "opl-meta-agent", "redcube-ai", "opl-flow:work", "opl-flow:ops", "opl-flow:dev"]) {
+    const desc = localizeSkillDescription({ name, description: "English fallback description mentioning Codex and OPL DSH owner" }, "zh");
+    assert.match(desc, /[\u4e00-\u9fff]/, `${name} should localize to Chinese`);
+    assert.doesNotMatch(desc, /\b(Codex|DSH|owner)\b/i);
+  }
+  const sanitized = sanitizeUserFacingCopy("按需提供 OPL 产品运行、软件开发和 Codex 任务协调三个入口，通过 Fleet 和 Ledger 延续跨机器工作。", "zh");
+  assert.doesNotMatch(sanitized, /\bCodex\b/);
+  assert.match(sanitized, /多任务协调/);
+
+  const compatDesc = translatedScheduleCopy("zh", "recommend.pluginCompat.description");
+  assert.doesNotMatch(compatDesc, /\bDSH\b/);
+  assert.match(compatDesc, /OPL/);
+});

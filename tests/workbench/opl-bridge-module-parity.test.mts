@@ -193,3 +193,67 @@ test("WebUI transport surfaces structured WebTransportError on non-JSON 502 HTML
     }
   }
 });
+
+test("WebUI transport shares one ref-counted EventSource across concurrent subscribers and closes on last unsubscribe or pagehide", async () => {
+  const originals = new Map(["document", "window", "location", "fetch", "EventSource"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const windowListeners = new Map<string, Set<EventListener>>();
+  const instances: Array<{ url: string; closed: number; onopen?: (() => void) | null; onmessage?: ((ev: MessageEvent) => void) | null }> = [];
+  try {
+    Object.assign(globalThis, {
+      window: {
+        setTimeout() {},
+        addEventListener(type: string, fn: EventListener) {
+          if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+          windowListeners.get(type)!.add(fn);
+        },
+        removeEventListener(type: string, fn: EventListener) {
+          windowListeners.get(type)?.delete(fn);
+        }
+      },
+      location: { replace() {} },
+      document: { baseURI: "https://workspace.example/" },
+      EventSource: class {
+        url: string;
+        closed = 0;
+        onopen: (() => void) | null = null;
+        onmessage: ((ev: MessageEvent) => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(url: string) {
+          this.url = url;
+          instances.push(this);
+        }
+        close() {
+          this.closed += 1;
+        }
+      }
+    });
+    const { installWebTransport } = await import("../../src/bridge/webTransport");
+    installWebTransport();
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    const closeA = window.oplStudio!.subscribeEvents((ev) => seenA.push(ev));
+    const closeB = window.oplStudio!.subscribeEvents((ev) => seenB.push(ev));
+    expect(instances.length).toBe(1);
+    expect(instances[0]!.url).toBe("https://workspace.example/api/opl-events");
+
+    instances[0]!.onmessage?.({ data: JSON.stringify({ method: "host/ready", params: {} }) } as MessageEvent);
+    expect(seenA.length).toBe(1);
+    expect(seenB.length).toBe(1);
+
+    closeA();
+    expect(instances[0]!.closed).toBe(0);
+    closeB();
+    expect(instances[0]!.closed).toBe(1);
+
+    const closeC = window.oplStudio!.subscribeEvents(() => {});
+    expect(instances.length).toBe(2);
+    for (const fn of windowListeners.get("pagehide") ?? []) fn(new Event("pagehide"));
+    expect(instances[1]!.closed).toBe(1);
+    closeC();
+  } finally {
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});

@@ -21,19 +21,72 @@ const BUILTIN_SKILL_ZH_DESCRIPTIONS: Readonly<Record<string, string>> = {
   slides: "制作与编排演示文稿幻灯片。",
   screenshot: "截取并检查当前窗口画面以辅助诊断。",
   figma: "读取设计稿布局与组件样式，辅助前端实现。",
-  playwright: "在浏览器中自动打开页面并执行交互验证。"
+  playwright: "在浏览器中自动打开页面并执行交互验证。",
+  "create-statusline": "创建或自定义对话状态栏显示信息。",
+  "review-agent": "审阅智能体配置、代码质量与工作流可靠性。",
+  "med-autogrant": "医学科研基金申报书撰写、评审与全流程辅助。",
+  "med-auto-grant": "医学科研基金申报书撰写、评审与全流程辅助。",
+  "med-autoscience": "医学科研选题、实验设计、数据分析与论文写作辅助。",
+  "med-autocast": "医学科普内容策划、脚本撰写与视频制作辅助。",
+  "opl-bookforge": "书籍与长篇专著的大纲规划、章节撰写与审校。",
+  "opl-meta-agent": "按领域需求设计、构建与迭代自定义智能体。",
+  "redcube-ai": "肿瘤与生命科学文献检索、循证分析与科研辅助。",
+  "mac-media-assets": "整理、检索与复用本地图片及音视频素材。",
+  slideforge: "规划与制作结构化演示文稿与汇报幻灯片。",
+  "software-development": "规划并推进软件开发、多步骤实现与验收闭环。",
+  "manage-codex-tasks": "协调并发子任务、工作区隔离与进度汇总。",
+  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。"
 };
 
-function localizeSkillDescription(skill: CodexSkillCapability, locale: "zh" | "en"): string {
+const OPL_FLOW_SUBSKILL_ZH: Readonly<Record<string, string>> = {
+  work: "启动并持续跟进跨阶段复杂目标与任务进度。",
+  start: "启动并持续跟进跨阶段复杂目标与任务进度。",
+  ops: "执行产品运行排查、状态核验与维护操作。",
+  dev: "规划并推进软件开发、多步骤实现与验收闭环。",
+  "software-development": "规划并推进软件开发、多步骤实现与验收闭环。",
+  codex: "协调并发子任务、工作区隔离与进度汇总。",
+  tasks: "协调并发子任务、工作区隔离与进度汇总。",
+  "manage-codex-tasks": "协调并发子任务、工作区隔离与进度汇总。",
+  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。"
+};
+
+export function sanitizeUserFacingCopy(text: string, locale: "zh" | "en"): string {
+  const raw = text?.trim() ?? "";
+  if (!raw || locale !== "zh") return raw;
+  return raw
+    .replace(/Codex\s*任务协调/g, "多任务协调")
+    .replace(/通过\s*Fleet\s*和\s*Ledger\s*延续跨机器工作/g, "支持跨设备协作与任务进度持续追踪")
+    .replace(/\bOPL\s+DSH\b/gi, "OPL")
+    .replace(/(?<![A-Za-z0-9_-])DSH(?![A-Za-z0-9_-])/g, "OPL")
+    .replace(/(?<![A-Za-z0-9_-])Codex(?![A-Za-z0-9_-])/gi, "内置助手")
+    .replace(/(?<![A-Za-z0-9_-])Antigravity(?![A-Za-z0-9_-])/gi, "协作端")
+    .replace(/(?<![A-Za-z0-9_-])owner(?![A-Za-z0-9_-])/gi, "所属服务");
+}
+
+export function localizeSkillDescription(
+  skill: Pick<CodexSkillCapability, "name" | "description">,
+  locale: "zh" | "en"
+): string {
   const raw = skill.description?.trim() ?? "";
   if (locale !== "zh") return raw;
-  if (raw && /[\u4e00-\u9fff]/.test(raw)) return raw;
   const key = skill.name.trim().replace(/^[$@]+/, "").toLowerCase();
   if (BUILTIN_SKILL_ZH_DESCRIPTIONS[key]) return BUILTIN_SKILL_ZH_DESCRIPTIONS[key];
+  if (key.startsWith("opl-flow:") || key.startsWith("opl-flow-")) {
+    const suffix = key.slice("opl-flow:".length);
+    return OPL_FLOW_SUBSKILL_ZH[suffix] ?? "OPL Flow 跨任务进度管理与路由协调能力。";
+  }
+  if (raw && /[\u4e00-\u9fff]/.test(raw)) return sanitizeUserFacingCopy(raw, "zh");
   if (/creat(?:e|ing)\s+effective\s+skills/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-creator"];
   if (/install\s+curated\s+skills|skill-installer/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-installer"];
   if (/openai\s+(?:developer\s+)?doc/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["openai-docs"];
-  return raw;
+  if (/status\s*line|statusline/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["create-statusline"];
+  if (/review.*agent|agent.*review/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["review-agent"];
+  if (/grant/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["med-autogrant"];
+  if (/oncology|tumor|cancer|evidence/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["redcube-ai"];
+  if (/book|manuscript|chapter/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["opl-bookforge"];
+  if (/meta[- ]agent|design.*agent/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["opl-meta-agent"];
+  if (/opl[- ]flow|ledger|fleet|cross-carrier/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["opl-flow"];
+  return sanitizeUserFacingCopy(raw, "zh");
 }
 
 function focusableElements(root: HTMLElement | null): HTMLElement[] {
@@ -214,13 +267,13 @@ export function ComposerCapabilityPalette({
     });
   }, [catalog.skills, normalizedQuery]);
   const agents = useMemo(() => standardAgents.filter((agent) =>
-    [agent.name, agent.description, agent.selection.packageId, agent.selection.route?.codexVisibleEntry ?? ""]
+    [agent.name, sanitizeUserFacingCopy(agent.description, locale), agent.selection.packageId, agent.selection.route?.codexVisibleEntry ?? ""]
       .some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
-  ), [normalizedQuery, standardAgents]);
+  ), [locale, normalizedQuery, standardAgents]);
   const visibleOplCapabilities = useMemo(() => oplCapabilities.filter((capability) =>
-    [capability.name, capability.description, capability.id]
+    [capability.name, sanitizeUserFacingCopy(capability.description, locale), capability.id]
       .some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
-  ), [normalizedQuery, oplCapabilities]);
+  ), [locale, normalizedQuery, oplCapabilities]);
   const localVisible = !normalizedQuery || [copy.files, copy.filesHelp, copy.folder, copy.folderHelp]
     .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
 
@@ -268,7 +321,7 @@ export function ComposerCapabilityPalette({
               return (
                 <Button key={agent.id} variant="ghost" className="composer-palette-row" aria-pressed={selected} onClick={() => onSelectAgent(agent)}>
                   <span className="composer-palette-icon"><Bot aria-hidden="true" size={16} /></span>
-                  <span><strong>{agent.name}</strong><small>{agent.description}</small></span>
+                  <span><strong>{agent.name}</strong><small>{sanitizeUserFacingCopy(agent.description, locale)}</small></span>
                   {selected ? <Check aria-hidden="true" size={15} /> : null}
                 </Button>
               );
@@ -283,7 +336,7 @@ export function ComposerCapabilityPalette({
               return (
                 <Button key={capability.id} variant="ghost" className="composer-palette-row" aria-pressed={selected} onClick={() => onSelectOplCapability(capability)}>
                   <span className="composer-palette-icon"><Sparkles aria-hidden="true" size={16} /></span>
-                  <span><strong>{capability.name}</strong><small>{capability.description}</small></span>
+                  <span><strong>{capability.name}</strong><small>{sanitizeUserFacingCopy(capability.description, locale)}</small></span>
                   {selected ? <Check aria-hidden="true" size={15} /> : null}
                 </Button>
               );

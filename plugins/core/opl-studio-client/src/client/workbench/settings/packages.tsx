@@ -8,6 +8,7 @@ import type { AgentPackageAccessRef } from "../workbenchModel-package-contracts"
 
 import { statusTone } from "./presentation";
 import { DshPluginManagerOwner } from "../../composition/dshPluginManagerOwner";
+import { sanitizeUserFacingCopy } from "../ComposerCapabilityPalette";
 
 export function packageRoleLabel(role: string, locale: WorkbenchSettings["locale"]): string {
   const labels: Record<string, [string, string]> = {
@@ -41,15 +42,15 @@ export function localizedPackageDescription(
   const ownerLocalized = item.descriptionI18n[locale]?.trim();
   const englishFallback = item.descriptionI18n.en?.trim() || item.description.trim();
   if (locale === "zh") {
-    if (ownerLocalized && !isAsciiEnglishText(ownerLocalized)) return ownerLocalized;
+    if (ownerLocalized && !isAsciiEnglishText(ownerLocalized)) return sanitizeUserFacingCopy(ownerLocalized, "zh");
     const routingZh = item.sessionRoutingSummaryI18n?.zh?.trim();
-    if (routingZh && !isAsciiEnglishText(routingZh)) return routingZh;
+    if (routingZh && !isAsciiEnglishText(routingZh)) return sanitizeUserFacingCopy(routingZh, "zh");
     const knownZh = item.packageId ? ENTITLED_PACKAGE_ZH_DESCRIPTIONS[item.packageId] : undefined;
     if (knownZh) return knownZh;
-    if (routingZh) return routingZh;
+    if (routingZh) return sanitizeUserFacingCopy(routingZh, "zh");
   }
-  if (ownerLocalized) return ownerLocalized;
-  if (englishFallback) return englishFallback;
+  if (ownerLocalized) return sanitizeUserFacingCopy(ownerLocalized, locale);
+  if (englishFallback) return sanitizeUserFacingCopy(englishFallback, locale);
   return locale === "zh" ? "尚未提供软件说明。" : "No software description provided.";
 }
 

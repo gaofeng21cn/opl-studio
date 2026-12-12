@@ -172,14 +172,15 @@ async function stageBrowserFiles(files: readonly File[], kind: "files" | "direct
   }
 }
 
-function connectServerEvents(
-  eventSourceUrl: string,
-  onEvent: (event: OplBridgeEvent) => void
-): () => void {
-  let disposed = false;
+function createSharedServerEventSubscriber(eventSourceUrl: string): (onEvent: (event: OplBridgeEvent) => void) => () => void {
+  const listeners = new Set<(event: OplBridgeEvent) => void>();
   let source: EventSource | null = null;
+  let sourceOpen = false;
+  let pageUnloading = false;
+  let lifecycleBound = false;
 
   const closeSource = () => {
+    sourceOpen = false;
     if (!source) return;
     source.onopen = null;
     source.onmessage = null;
@@ -188,44 +189,83 @@ function connectServerEvents(
     source = null;
   };
 
+  const broadcast = (event: OplBridgeEvent) => {
+    for (const listener of [...listeners]) {
+      if (listeners.has(listener)) listener(event);
+    }
+  };
+
   const openSource = () => {
-    if (disposed || source) return;
+    if (source || pageUnloading || listeners.size === 0) return;
     const next = new EventSource(eventSourceUrl);
     next.onopen = () => {
-      if (!disposed) onEvent(normalizeBridgeEvent({ type: "bridge.ready", source: eventSourceUrl }, "web_transport_sse"));
+      sourceOpen = true;
+      broadcast(normalizeBridgeEvent({ type: "bridge.ready", source: eventSourceUrl }, "web_transport_sse"));
     };
     next.onmessage = (message) => {
-      if (!disposed) onEvent(parseEventSourceMessage(message.data, "web_transport_sse"));
+      broadcast(parseEventSourceMessage(message.data, "web_transport_sse"));
     };
     next.onerror = () => {
-      if (!disposed) onEvent(normalizeBridgeEvent({ type: "bridge.error", source: eventSourceUrl }, "web_transport_sse"));
+      sourceOpen = false;
+      broadcast(normalizeBridgeEvent({ type: "bridge.error", source: eventSourceUrl }, "web_transport_sse"));
     };
     source = next;
   };
 
-  openSource();
-  activeEventClosers.add(closeSource);
-
-  const onPageHide = () => closeSource();
-  const onBeforeUnload = () => closeSource();
-  const onPageShow = (event: PageTransitionEvent) => {
-    if (!disposed && event.persisted) openSource();
+  const onPageHide = () => {
+    pageUnloading = true;
+    closeSource();
   };
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  const onBeforeUnload = () => {
+    pageUnloading = true;
+    closeSource();
+  };
+  const onPageShow = (event: PageTransitionEvent) => {
+    pageUnloading = false;
+    if (event.persisted && listeners.size > 0) openSource();
+  };
+
+  const bindLifecycle = () => {
+    if (lifecycleBound || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("pageshow", onPageShow);
-  }
+    lifecycleBound = true;
+  };
 
-  return () => {
-    disposed = true;
-    activeEventClosers.delete(closeSource);
-    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      window.removeEventListener("pageshow", onPageShow);
-    }
+  const unbindLifecycle = () => {
+    if (!lifecycleBound || typeof window === "undefined" || typeof window.removeEventListener !== "function") return;
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("beforeunload", onBeforeUnload);
+    window.removeEventListener("pageshow", onPageShow);
+    lifecycleBound = false;
+  };
+
+  activeEventClosers.add(() => {
+    listeners.clear();
     closeSource();
+    unbindLifecycle();
+  });
+
+  return (onEvent: (event: OplBridgeEvent) => void) => {
+    listeners.add(onEvent);
+    bindLifecycle();
+    if (!source) {
+      openSource();
+    } else if (sourceOpen) {
+      queueMicrotask(() => {
+        if (listeners.has(onEvent)) {
+          onEvent(normalizeBridgeEvent({ type: "bridge.ready", source: eventSourceUrl }, "web_transport_sse"));
+        }
+      });
+    }
+    return () => {
+      listeners.delete(onEvent);
+      if (listeners.size === 0) {
+        closeSource();
+        unbindLifecycle();
+      }
+    };
   };
 }
 
@@ -262,7 +302,7 @@ async function downloadWorkspaceEndpoint(endpoint: string, request: { relativePa
 
 export function installWebTransport(): void {
   const eventSourceUrl = deploymentUrl("/api/opl-events");
-  const subscribeEvents = (onEvent: (event: OplBridgeEvent) => void) => connectServerEvents(eventSourceUrl, onEvent);
+  const subscribeEvents = createSharedServerEventSubscriber(eventSourceUrl);
   const surface: WebSurface = {
     linkCompanion: {
       readDevices: () => requestJson("/api/link-management/devices"),

@@ -751,8 +751,15 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   const directory = await mkdtemp(path.join(os.tmpdir(), "opl-webui-proxy-"));
   await writeFile(path.join(directory, "index.html"), "<!doctype html><html><head></head><body>ok</body></html>");
   const seenEmbedHeaders = [];
+  const seenUpstreamUrls = [];
   const upstream = http.createServer((req, res) => {
     seenEmbedHeaders.push(req.headers["x-opl-workbench-embed"] ?? null);
+    seenUpstreamUrls.push(req.url ?? "/");
+    if ((req.url ?? "/").startsWith("/assets/")) {
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+      res.end("console.log('asset-ok');");
+      return;
+    }
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "set-cookie": "upstream=should-not-leak; Path=/"
@@ -781,6 +788,8 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   });
   const realTeamBots = host.context.get("oplTeamBots");
   realTeamBots.embedTarget = () => ({ origin: upstreamOrigin, embedSecret: "secret-embed-token-012345" });
+  const realSuperagent = host.context.get("oplSuperagent");
+  realSuperagent.embedTarget = () => ({ origin: upstreamOrigin, embedSecret: "secret-superagent-token-0123" });
   t.after(async () => {
     await host.close();
     await new Promise((resolve) => upstream.close(resolve));
@@ -804,13 +813,44 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   const cookieHeader = loginSessionRes.headers.get("set-cookie");
   assert.doesNotMatch(cookieHeader, /Max-Age=/);
 
+  const cookie = cookieHeader.split(";")[0];
+  const redirectRes = await fetch(`${host.url}/proxy/teams`, {
+    headers: { cookie },
+    redirect: "manual"
+  });
+  assert.equal(redirectRes.status, 302);
+  assert.equal(redirectRes.headers.get("location"), "/proxy/teams/");
+
   const proxyRes = await fetch(`${host.url}/proxy/teams/`, {
-    headers: { cookie: cookieHeader.split(";")[0] }
+    headers: { cookie }
   });
   assert.equal(proxyRes.status, 200);
   assert.equal(proxyRes.headers.get("set-cookie"), null);
   const proxyHtml = await proxyRes.text();
   assert.match(proxyHtml, /<base href="\/proxy\/teams\/">/);
   assert.match(proxyHtml, /team-ok/);
-  assert.deepEqual(seenEmbedHeaders, ["secret-embed-token-012345"]);
+
+  const assetRes = await fetch(`${host.url}/proxy/teams/assets/index-DhwETCdw.js`, {
+    headers: { cookie }
+  });
+  assert.equal(assetRes.status, 200);
+  assert.match(await assetRes.text(), /asset-ok/);
+
+  const pluginsRes = await fetch(`${host.url}/proxy/teams/plugins/?scope=web`, {
+    headers: { cookie }
+  });
+  assert.equal(pluginsRes.status, 200);
+
+  const superagentAssetRes = await fetch(`${host.url}/proxy/superagent/assets/index.js`, {
+    headers: { cookie }
+  });
+  assert.equal(superagentAssetRes.status, 200);
+
+  assert.deepEqual(seenUpstreamUrls, ["/", "/assets/index-DhwETCdw.js", "/plugins/?scope=web", "/assets/index.js"]);
+  assert.deepEqual(seenEmbedHeaders, [
+    "secret-embed-token-012345",
+    "secret-embed-token-012345",
+    "secret-embed-token-012345",
+    "secret-superagent-token-0123"
+  ]);
 });

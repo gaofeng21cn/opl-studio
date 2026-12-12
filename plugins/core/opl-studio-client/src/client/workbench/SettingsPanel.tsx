@@ -121,7 +121,7 @@ case "updates": {
       : context.nativeAppUpdate?.state === "not_available"
         ? "current"
         : context.nativeAppUpdate?.state ?? appUpdate?.component?.state;
-  return <SoftwareCenterSettingsLink locale={settings.locale} section="updates" onOpen={context.onOpenSoftwareCenter} appVersion={appVersion} updateStatus={updateStatus} />;
+  return <SoftwareCenterSettingsLink locale={settings.locale} section="updates" onOpen={context.onOpenSoftwareCenter} appVersion={appVersion} updateStatus={updateStatus} isDockerWebUi={context.carrierDiagnostics?.carrier === "docker_webui"} />;
 }
 case "diagnostics": return <DiagnosticsSettingsPage {...context} />;
 case "preferences": return <PreferencesSettingsPage {...context} />;

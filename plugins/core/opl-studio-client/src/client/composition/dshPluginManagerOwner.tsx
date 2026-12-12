@@ -31,6 +31,7 @@ import { actionPayloadComplete, type SettingsActionRequest } from "../workbench/
 import type { ResourceSettingsFocus, SettingsPanelProps } from "../workbench/settings/types";
 import { knowledgeLibraryLabel } from "../workbench/knowledgeSources";
 import { catalogDisplayName } from "../workbench/SoftwareCatalogMetadata";
+import { localizeSkillDescription } from "../workbench/ComposerCapabilityPalette";
 import {
   catalogInstalledVersion,
   catalogManagerLabel,
@@ -519,14 +520,14 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
           {missingInstallSource ? <p>{isZh
             ? "软件源暂未提供可验证的安装文件。"
             : "The software source has not provided verified installation files."}</p> : null}
-          {!availableVersion && !missingInstallSource && !installAuthorizationRequired ? <p>{item.catalogOrigin === "external" && item.catalogSource?.manager === "codex_plugin_manager" ? (isZh ? "此扩展由 Codex 维护；平台未提供单独的可用版本。" : "Codex maintains this extension and has not provided a separate available version.") : (isZh ? "软件源尚未提供可验证的安装目标，可在软件源中检查。" : "The source has not provided a verified installation target. Check its software source.")}</p> : null}
+          {!availableVersion && !missingInstallSource && !installAuthorizationRequired ? <p>{item.catalogOrigin === "external" && item.catalogSource?.manager === "codex_plugin_manager" ? (isZh ? "此扩展由内置助手维护；平台未提供单独的可用版本。" : "Maintained as a built-in extension without a separate platform version.") : (isZh ? "软件源尚未提供可验证的安装目标，可在软件源中检查。" : "The source has not provided a verified installation target. Check its software source.")}</p> : null}
           {item.catalogScope === "dependency" && !missingInstallSource && !installAuthorizationRequired ? <p>{isZh ? "此组件作为软件依赖管理。" : "This component is managed as a software dependency."}</p> : null}
           {installAuthorizationRequired ? <p data-testid="opl-package-access-gate">{isZh ? "登录具有安装授权的 OPL 账号或连接对应软件源后即可一键安装。" : "Sign in to an entitled OPL account or connect a source account with installation access to install this software."}</p> : null}
           {item.access?.visibility === "authorized_only" && packageAccessNeedsAttention(item) ? <p data-testid="opl-package-access-gate">{item.access.status === "signed_out" ? (isZh ? "登录软件源账号以检查和获取更新。" : "Connect the source account to check for updates.") : item.access.reason ?? packageAccessStatusLabel(item.access, locale)}</p> : null}
           {item.requiredByPackageIds?.length ? <p>{isZh ? `此能力仍被 ${item.requiredByPackageIds.join("、")} 使用；卸载或停用前请先处理这些依赖。` : `Required by ${item.requiredByPackageIds.join(", ")}; resolve dependents before uninstalling or disabling it.`}</p> : null}
         </section>
         {supplementalSection(item)}
-        <section className="opl-dsh-owner-section"><h4>{isZh ? "软件来源" : "Software source"}</h4><dl><div><dt>{isZh ? "维护者" : "Publisher"}</dt><dd>{item.publisher}</dd></div><div><dt>{isZh ? "软件源" : "Source"}</dt><dd>{item.catalogSource?.marketplaceId ?? (item.catalogOrigin === "opl" ? "OPL" : "—")}{item.catalogSource?.delivery === "host_bundled" ? (isZh ? " · Codex 随附" : " · Bundled with Codex") : ""}</dd></div><div><dt>{isZh ? "安装器" : "Managed by"}</dt><dd>{catalogManagerLabel(item.catalogSource?.manager, locale)}</dd></div></dl>{installAuthorizationRequired ? null : buttons(item, true)}</section>
+        <section className="opl-dsh-owner-section"><h4>{isZh ? "软件来源" : "Software source"}</h4><dl><div><dt>{isZh ? "维护者" : "Publisher"}</dt><dd>{item.publisher}</dd></div><div><dt>{isZh ? "软件源" : "Source"}</dt><dd>{item.catalogSource?.marketplaceId ?? (item.catalogOrigin === "opl" ? "OPL" : "—")}{item.catalogSource?.delivery === "host_bundled" ? (isZh ? " · 内置随附" : " · Bundled built-in") : ""}</dd></div><div><dt>{isZh ? "安装器" : "Managed by"}</dt><dd>{catalogManagerLabel(item.catalogSource?.manager, locale)}</dd></div></dl>{installAuthorizationRequired ? null : buttons(item, true)}</section>
         {item.catalogScope !== "dependency" ? <section className="opl-dsh-owner-section"><h4>{isZh ? "资料与账户授权" : "Libraries & account access"}</h4>
           {model.applicationManagement?.sharedResources.filter(resource => resource.resourceKind === "connection" && resource.consumerPackageIds.includes(item.packageId)).map(resource => <p key={resource.resourceId}>{resource.labelI18n?.[locale] ?? resource.label}</p>)}
           {model.knowledgeSources?.entries.filter(source => source.connected !== false && source.consumerPackageIds.includes(item.packageId)).map(source => <p key={source.resourceId}>{model.knowledgeSources ? knowledgeLibraryLabel(source, model.knowledgeSources, locale) : source.label} · {model.knowledgeSources?.consumers.some(consumer => consumer.packageId === item.packageId && source.writeDomainIds.includes(consumer.domainId)) ? (isZh ? "可提议修改" : "Can propose changes") : (isZh ? "只读" : "Read only")}</p>)}
@@ -557,14 +558,14 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
     updatedMs: 0,
     item: {
       id: `codex-skill:${skill.path || skill.name}`, title: skill.name, icon: <SoftwareArtwork identity={skill.path || skill.name} label={skill.name} kind="skill" />,
-      description: <span className="opl-catalog-row-description">{skill.description}</span>,
+      description: <span className="opl-catalog-row-description">{localizeSkillDescription(skill, locale)}</span>,
       tags: <Tag tone="quiet">Skill</Tag>,
       status: <CatalogState state="installed" locale={locale} />,
       actions: <span className="opl-catalog-row-actions" />,
-      detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "Codex Skill" : "Codex Skill"}</h4><p>{isZh ? "独立技能由 Codex 读取，不使用 OPL 软件发布版本。" : "Codex reads this independent skill. It does not use OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>Codex</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开 Codex 能力设置" : "Open Codex capability settings"}</Button> : null}</section>
+      detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "独立技能" : "Independent Skill"}</h4><p>{isZh ? "独立技能由内置助手直接读取，不使用 OPL 软件发布版本。" : "Read directly as an independent skill without OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>{isZh ? "内置技能" : "Built-in skills"}</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开能力设置" : "Open capability settings"}</Button> : null}</section>
     }
   });
-  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${skill.description}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillSortableEntry);
+  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${localizeSkillDescription(skill, locale)}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillSortableEntry);
   const runtimeItems: SortableOwnerEntry[] = [];
   const systemTools: SortableOwnerEntry[] = [];
   if (scope === "components" && kind === "all") {
