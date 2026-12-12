@@ -53,6 +53,11 @@ export function buildGuestNetworkCommand(isolate) {
   ].join(' && ');
 }
 
+/** Whether Gatekeeper clean-VM runs should pre-admit the quarantined DMG carrier. */
+export function shouldAdmitQuarantinedDmg(options) {
+  return Boolean(options?.requireGatekeeper);
+}
+
 export function buildGuestDmgAdmissionCommand(guestDmg) {
   const dmg = shellQuote(guestDmg);
   return `/usr/bin/xattr -w com.apple.quarantine '0083;00000000;OPL-Release-Qualification;' ${dmg} && /usr/sbin/spctl --assess --type open --context context:primary-signature --verbose=2 ${dmg}`;
@@ -481,11 +486,21 @@ async function qualifyCleanGuest(options, offline = false) {
         guestRun(options, ip, buildGuestNetworkCommand(true));
         checks.offlineNetwork = { status: 'passed', policy: FULL_OFFLINE_NETWORK_POLICY, publicIpv4Probe: 'blocked' };
       }
-      if (offline && options.requireGatekeeper) {
-        // Consume the stapled DMG ticket as a downloaded disk image would.
-        // Quarantining only the copied App omits the carrier's offline ticket.
+      if (shouldAdmitQuarantinedDmg(options)) {
+        // Consume the stapled DMG ticket as a downloaded disk image would in
+        // both offline and connected guests so freshly notarized apps do not
+        // flake on Apple CloudKit online ticket propagation.
         guestRun(options, ip, buildGuestDmgAdmissionCommand(guestDmg));
-        checks.offlineDmgAdmission = { status: 'passed', network: 'public_routes_rejected', quarantinePreserved: true };
+        const admission = {
+          status: 'passed',
+          network: offline ? 'public_routes_rejected' : 'connected',
+          quarantinePreserved: true
+        };
+        if (offline) {
+          checks.offlineDmgAdmission = admission;
+        } else {
+          checks.dmgAdmission = admission;
+        }
       }
       const install = guestRun(options, ip, [
         "set -e",
