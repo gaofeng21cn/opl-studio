@@ -2,6 +2,31 @@ import path from "node:path";
 import { Peer } from "@deepseek-ai/dsh-client-connection";
 import * as frontendStatic from "@deepseek-ai/dsh-host-frontend-static";
 
+function withSafeCacheControl(response) {
+  const headers = new Headers(response.headers);
+  if (response.status >= 400) {
+    headers.set("cache-control", "no-store");
+  } else if (response.status >= 200 && response.status < 400) {
+    const raw = (headers.get("cache-control") ?? "")
+      .replace(/\bpublic\b\s*,?\s*/gi, "")
+      .trim()
+      .replace(/^,|,$/g, "")
+      .trim();
+    if (!raw) {
+      headers.set("cache-control", "private, no-cache");
+    } else if (!/\b(?:no-store|private)\b/i.test(raw)) {
+      headers.set("cache-control", `private, ${raw}`);
+    } else if (raw !== (headers.get("cache-control") ?? "").trim()) {
+      headers.set("cache-control", raw);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 // Adapt the official static plugin to Studio's existing authentication owner.
 // This isolated view provides only the plugin's index admission and rendering
 // contract; it does not activate DSH Connection, credentials, RPC, or Sessions.
@@ -52,13 +77,13 @@ export async function registerOplFrontend(ctx, { webAuth, webRoot, webHost = "12
           const pathname = decodeURIComponent(url.pathname);
           const target = path.resolve(path.normalize(path.join(distRoot, pathname)));
           if (request.method === "HEAD" || response.status !== 200 || (target !== distRoot && target !== distIndex)) {
-            return response;
+            return withSafeCacheControl(response);
           }
           // The official plugin inserts the first base tag after its index
           // render. Preserve the trusted reverse-proxy path without replacing
           // its static-file, traversal, ETag, or body lifecycle implementation.
           const html = (await response.text()).replace('<base href="./">', `<base href="${webAuth.basePath(authRequest(request))}">`);
-          return new Response(html, { status: response.status, headers: response.headers });
+          return withSafeCacheControl(new Response(html, { status: response.status, headers: response.headers }));
         }
       });
     }

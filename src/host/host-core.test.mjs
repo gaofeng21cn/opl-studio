@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import os from "node:os";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import test, { after } from "node:test";
 import { promisify } from "node:util";
@@ -1290,10 +1291,67 @@ test("ensureManagedGatewayCodexConfig wires mounted secret into CODEX_HOME confi
   assert.match(configText, /model_provider = "oplgateway"/);
   assert.match(configText, /\[model_providers\.oplgateway\]/);
   assert.match(configText, /experimental_bearer_token = "sk-managed-test-key"/);
+  assert.match(configText, /\[features\]/);
+  assert.match(configText, /remote_models = false/);
+  assert.match(configText, /api_key_model_discovery = false/);
 
   const second = ensureManagedGatewayCodexConfig({ env });
   assert.equal(second.configured, true);
   assert.equal(second.updated, false);
+  assert.equal(second.modelsCachePruned, false);
+
+  const upgradedDir = path.join(tmpDir, "upgraded-poisoned");
+  const upgradedCodexHome = path.join(upgradedDir, "codex");
+  await mkdir(upgradedCodexHome, { recursive: true });
+  await writeFile(path.join(upgradedCodexHome, "config.toml"), [
+    'model_provider = "oplgateway"',
+    "",
+    "[features]",
+    "unified_exec = true",
+    "remote_models = true",
+    "",
+    "[model_providers.oplgateway]",
+    'name = "OPL Gateway"',
+    'base_url = "https://gateway.medopl.com/v1"',
+    'experimental_bearer_token = "sk-managed-test-key"',
+    ""
+  ].join("\n"));
+  await writeFile(path.join(upgradedCodexHome, "models_cache.json"), JSON.stringify({
+    models: [
+      {
+        slug: "gpt-6.3-astra",
+        description: "Custom model routed through Sub2API.",
+        default_reasoning_level: "none",
+        supported_reasoning_levels: [{ effort: "none", description: "Default" }]
+      }
+    ]
+  }));
+  const upgradedResult = ensureManagedGatewayCodexConfig({
+    env: { ...env, HOME: upgradedDir, CODEX_HOME: upgradedCodexHome, OPL_DATA_DIR: upgradedDir }
+  });
+  assert.equal(upgradedResult.configured, true);
+  assert.equal(upgradedResult.updated, true);
+  assert.equal(upgradedResult.modelsCachePruned, true);
+  assert.equal(existsSync(path.join(upgradedCodexHome, "models_cache.json")), false);
+  const upgradedToml = await readFile(path.join(upgradedCodexHome, "config.toml"), "utf8");
+  assert.match(upgradedToml, /unified_exec = true/);
+  assert.match(upgradedToml, /remote_models = false/);
+  assert.match(upgradedToml, /api_key_model_discovery = false/);
+
+  const cleanCachePath = path.join(upgradedCodexHome, "models_cache.json");
+  await writeFile(cleanCachePath, JSON.stringify({
+    models: [{
+      slug: "gpt-6.3-astra",
+      default_reasoning_level: "high",
+      supported_reasoning_levels: [{ effort: "low" }, { effort: "max" }]
+    }]
+  }));
+  const repeatClean = ensureManagedGatewayCodexConfig({
+    env: { ...env, HOME: upgradedDir, CODEX_HOME: upgradedCodexHome, OPL_DATA_DIR: upgradedDir }
+  });
+  assert.equal(repeatClean.updated, false);
+  assert.equal(repeatClean.modelsCachePruned, false);
+  assert.equal(existsSync(cleanCachePath), true);
 
   const resolved = resolveCodexModelAccess({ env, stateDir: path.join(tmpDir, "state") });
   assert.equal(resolved.ready, true);

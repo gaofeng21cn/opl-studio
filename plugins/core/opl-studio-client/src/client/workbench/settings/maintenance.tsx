@@ -185,7 +185,8 @@ export function ManagedUpdateGroup({
   busyKey,
   onAction,
   onHostAction,
-  unavailableActionLabel
+  unavailableActionLabel,
+  isDockerWebUi = false
 }: {
   component?: ManagedUpdateComponentRef;
   nativeUpdate?: NativeAppUpdateResult | null;
@@ -196,6 +197,7 @@ export function ManagedUpdateGroup({
   onAction: (request: SettingsActionRequest) => void;
   onHostAction?: (intent: SettingsHostActionIntent) => void;
   unavailableActionLabel?: string;
+  isDockerWebUi?: boolean;
 }) {
   const unpackagedPreview = nativeUpdate?.reasonCode === "desktop_updater_requires_packaged_app";
   const version = unpackagedPreview ? (locale === "zh" ? "未发布" : "Unreleased") : nativeUpdate?.currentVersion
@@ -227,7 +229,9 @@ export function ManagedUpdateGroup({
       : nativeUpdate?.reasonCode === "desktop_update_config_unavailable"
         ? (locale === "zh" ? "当前安装包缺少更新源配置" : "The installed package has no update source configuration")
         : nativeUpdate?.reasonCode
-          ? (locale === "zh" ? "当前运行方式不支持安装包自更新" : "App shell self-updates are not enabled in this runner")
+          ? isDockerWebUi
+            ? (locale === "zh" ? "当前应用镜像由云端控制台统一升级" : "Container image upgrades are managed by the cloud console")
+            : (locale === "zh" ? "当前运行方式不支持安装包自更新" : "App shell self-updates are not enabled in this runner")
           : undefined;
   const downloadPercent = nativeUpdate?.state === "downloading" && typeof nativeUpdate.progressPercent === "number" && Number.isFinite(nativeUpdate.progressPercent)
     ? Math.max(0, Math.min(100, Math.round(nativeUpdate.progressPercent)))

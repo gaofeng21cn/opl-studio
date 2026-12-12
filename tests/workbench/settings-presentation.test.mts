@@ -2023,8 +2023,11 @@ test("Wave 2 follow-up copy adapts docker_webui settings and localizes skill/sch
   const { createElement } = await import("react");
   const { settingsPagePresentationFor } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/navigation.tsx");
   const { SoftwareCenterSettingsLink } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/SoftwareCenterSettingsLink.tsx");
-  const { localizeSkillDescription, sanitizeUserFacingCopy } = await import("../../plugins/core/opl-studio-client/src/client/workbench/ComposerCapabilityPalette.tsx");
+  const { localizeSkillDescription, localizeSkillDisplayName, sanitizeUserFacingCopy } = await import("../../plugins/core/opl-studio-client/src/client/workbench/ComposerCapabilityPalette.tsx");
   const { translatedScheduleCopy } = await import("../../plugins/core/opl-studio-client/src/client/workbench/plugins/WorkbenchServicesPanel.tsx");
+  const { deriveWorkbenchModelFromState } = await import("../../plugins/core/opl-studio-client/src/client/workbench/workbenchModel.ts");
+  const { settingsDefaults } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settingsModel.ts");
+  const { UpdatesSettingsPage } = await import("../../plugins/core/opl-studio-client/src/client/workbench/settings/pages/UpdatesSettingsPage.tsx");
 
   const webCapabilities = settingsPagePresentationFor("capabilities", "zh", { isDockerWebUi: true });
   assert.doesNotMatch(webCapabilities.description, /桌面操控/);
@@ -2043,10 +2046,84 @@ test("Wave 2 follow-up copy adapts docker_webui settings and localizes skill/sch
     assert.match(container.textContent ?? "", /网页端版本与扩展管理/);
   });
 
-  for (const name of ["create-statusline", "review-agent", "med-autogrant", "med-autoscience", "opl-bookforge", "opl-meta-agent", "redcube-ai", "opl-flow:work", "opl-flow:ops", "opl-flow:dev"]) {
-    const desc = localizeSkillDescription({ name, description: "English fallback description mentioning Codex and OPL DSH owner" }, "zh");
+  await withSettingsTestDom(({ container, render }) => {
+    const model = deriveWorkbenchModelFromState({ app_state: { agent_packages: { directory: { entries: [] } } } });
+    render(createElement(UpdatesSettingsPage, {
+      actionViewModel: { gatewayActions: [], agentLifecycle: [], managedUpdates: [], additionalMaintenanceActions: [] },
+      managedUpdate: null,
+      projection: model.settingsProjection,
+      settings: { ...settingsDefaults, locale: "zh" },
+      nativeAppUpdate: {
+        schema: "opl_native_app_updater.v1",
+        owner: "one-person-lab-app_docker_webui",
+        host: "docker",
+        operation: "status",
+        supported: false,
+        state: "unsupported",
+        reasonCode: "docker_webui_managed_externally"
+      },
+      model,
+      actionBusyKey: null,
+      onAction() {},
+      catalogOrigin: "all",
+      isDockerWebUi: true
+    }));
+    const text = container.textContent ?? "";
+    assert.doesNotMatch(text, /桌面壳|桌面宿主|安装包自更新/);
+    assert.match(text, /运行组件与扩展维护/);
+    assert.match(text, /应用镜像由云端控制台统一升级/);
+  });
+
+  const liveSkills = [
+    "mac-media-assets:mac-media-assets",
+    "med-autocast:med-autocast",
+    "med-autogrant:med-autogrant",
+    "med-autoscience:med-autoscience",
+    "opl-bookforge:opl-bookforge",
+    "opl-flow:manage-codex-tasks",
+    "opl-flow:opl-flow",
+    "opl-flow:opl-flow-dual-carrier",
+    "opl-flow:project-vision-and-gap-review",
+    "opl-flow:software-development",
+    "opl-flow:swarm-code-worker-brief",
+    "opl-flow:third-party-audit-triage",
+    "opl-meta-agent:opl-meta-agent",
+    "redcube-ai:redcube-ai",
+    "create-statusline",
+    "imagegen",
+    "openai-docs",
+    "review-agent",
+    "skill-creator",
+    "skill-installer",
+    "codex-supervisor",
+    "mac-media-assets",
+    "med-autocast",
+    "med-autogrant",
+    "med-autoscience",
+    "opl-bookforge",
+    "manage-codex-tasks",
+    "opl-flow",
+    "opl-flow-dual-carrier",
+    "project-vision-and-gap-review",
+    "software-development",
+    "swarm-code-worker-brief",
+    "third-party-audit-triage",
+    "opl-meta-agent",
+    "redcube-ai",
+    "opl-flow:work",
+    "opl-flow:ops",
+    "opl-flow:dev"
+  ];
+  const grantDesc = localizeSkillDescription({ name: "med-autogrant", description: "English fallback" }, "zh");
+  for (const name of liveSkills) {
+    const desc = localizeSkillDescription({ name, description: "English fallback description with grant proposal, Codex, DSH, owner" }, "zh");
     assert.match(desc, /[\u4e00-\u9fff]/, `${name} should localize to Chinese`);
-    assert.doesNotMatch(desc, /\b(Codex|DSH|owner)\b/i);
+    assert.doesNotMatch(desc, /\b(Codex|DSH|owner)\b/i, `${name} description should not expose internal terms`);
+    const displayName = localizeSkillDisplayName(name, "zh");
+    assert.doesNotMatch(displayName, /codex|\bdsh\b/i, `${name} display name should not expose codex/dsh`);
+    if (!name.includes("med-autogrant")) {
+      assert.notEqual(desc, grantDesc, `${name} must not misattribute to med-autogrant`);
+    }
   }
   const sanitized = sanitizeUserFacingCopy("按需提供 OPL 产品运行、软件开发和 Codex 任务协调三个入口，通过 Fleet 和 Ledger 延续跨机器工作。", "zh");
   assert.doesNotMatch(sanitized, /\bCodex\b/);

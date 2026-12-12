@@ -585,7 +585,10 @@ test("cloud-shaped HTTP host protects renderer, APIs, uploads, and SSE with the 
   const asset = await fetch(`${host.url}/workspace-note.md`, { headers: { cookie } });
   assert.equal(asset.status, 200);
   assert.equal(await asset.text(), "# Workspace note\n");
-  assert.equal(asset.headers.get("cache-control"), "no-cache");
+  assert.equal(asset.headers.get("cache-control"), "private, no-cache");
+  const missingStatic = await fetch(`${host.url}/missing-static-asset.js`, { headers: { cookie } });
+  assert.equal(missingStatic.status, 404);
+  assert.equal(missingStatic.headers.get("cache-control"), "no-store");
   const etag = asset.headers.get("etag");
   assert.ok(etag?.startsWith('W/"'));
   const cached = await fetch(`${host.url}/workspace-note.md`, { headers: { cookie, "if-none-match": etag } });
@@ -755,8 +758,13 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   const upstream = http.createServer((req, res) => {
     seenEmbedHeaders.push(req.headers["x-opl-workbench-embed"] ?? null);
     seenUpstreamUrls.push(req.url ?? "/");
+    if ((req.url ?? "/") === "/assets/missing.js") {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" });
+      res.end("not found");
+      return;
+    }
     if ((req.url ?? "/").startsWith("/assets/")) {
-      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=3600" });
       res.end("console.log('asset-ok');");
       return;
     }
@@ -826,6 +834,7 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   });
   assert.equal(proxyRes.status, 200);
   assert.equal(proxyRes.headers.get("set-cookie"), null);
+  assert.equal(proxyRes.headers.get("cache-control"), "private, no-cache");
   const proxyHtml = await proxyRes.text();
   assert.match(proxyHtml, /<base href="\/proxy\/teams\/">/);
   assert.match(proxyHtml, /team-ok/);
@@ -834,7 +843,15 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
     headers: { cookie }
   });
   assert.equal(assetRes.status, 200);
+  assert.match(assetRes.headers.get("cache-control") ?? "", /^private,/);
+  assert.doesNotMatch(assetRes.headers.get("cache-control") ?? "", /\bpublic\b/);
   assert.match(await assetRes.text(), /asset-ok/);
+
+  const missingProxyRes = await fetch(`${host.url}/proxy/teams/assets/missing.js`, {
+    headers: { cookie }
+  });
+  assert.equal(missingProxyRes.status, 404);
+  assert.equal(missingProxyRes.headers.get("cache-control"), "no-store");
 
   const pluginsRes = await fetch(`${host.url}/proxy/teams/plugins/?scope=web`, {
     headers: { cookie }
@@ -846,8 +863,9 @@ test("cloud /login CSP allows Cloudflare Insights beacon, supports remember=fals
   });
   assert.equal(superagentAssetRes.status, 200);
 
-  assert.deepEqual(seenUpstreamUrls, ["/", "/assets/index-DhwETCdw.js", "/plugins/?scope=web", "/assets/index.js"]);
+  assert.deepEqual(seenUpstreamUrls, ["/", "/assets/index-DhwETCdw.js", "/assets/missing.js", "/plugins/?scope=web", "/assets/index.js"]);
   assert.deepEqual(seenEmbedHeaders, [
+    "secret-embed-token-012345",
     "secret-embed-token-012345",
     "secret-embed-token-012345",
     "secret-embed-token-012345",
