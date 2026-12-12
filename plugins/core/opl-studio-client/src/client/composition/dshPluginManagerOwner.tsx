@@ -31,7 +31,7 @@ import { actionPayloadComplete, type SettingsActionRequest } from "../workbench/
 import type { ResourceSettingsFocus, SettingsPanelProps } from "../workbench/settings/types";
 import { knowledgeLibraryLabel } from "../workbench/knowledgeSources";
 import { catalogDisplayName } from "../workbench/SoftwareCatalogMetadata";
-import { localizeSkillDescription } from "../workbench/ComposerCapabilityPalette";
+import { localizeSkillDescription, localizeSkillDisplayName } from "../workbench/ComposerCapabilityPalette";
 import {
   catalogInstalledVersion,
   catalogManagerLabel,
@@ -552,20 +552,23 @@ export function DshPluginManagerOwner(props: DshPluginManagerOwnerProps) {
 
   // A plugin's exported skills belong to its package. Only independent Skill files are listed here.
   const looseSkills = scope === "external" && kind === "all" ? (props.capabilityCatalog?.skills ?? []).filter(skill => !isPluginSkill(skill)) : [];
-  const skillSortableEntry = (skill: CodexSkillCapability): SortableOwnerEntry => ({
-    state: "installed",
-    tierRank: 2,
-    updatedMs: 0,
-    item: {
-      id: `codex-skill:${skill.path || skill.name}`, title: skill.name, icon: <SoftwareArtwork identity={skill.path || skill.name} label={skill.name} kind="skill" />,
-      description: <span className="opl-catalog-row-description">{localizeSkillDescription(skill, locale)}</span>,
-      tags: <Tag tone="quiet">Skill</Tag>,
-      status: <CatalogState state="installed" locale={locale} />,
-      actions: <span className="opl-catalog-row-actions" />,
-      detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "独立技能" : "Independent Skill"}</h4><p>{isZh ? "独立技能由内置助手直接读取，不使用 OPL 软件发布版本。" : "Read directly as an independent skill without OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>{isZh ? "内置技能" : "Built-in skills"}</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开能力设置" : "Open capability settings"}</Button> : null}</section>
-    }
-  });
-  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${localizeSkillDescription(skill, locale)}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillSortableEntry);
+  const skillSortableEntry = (skill: CodexSkillCapability): SortableOwnerEntry => {
+    const displayName = localizeSkillDisplayName(skill.name, locale);
+    return {
+      state: "installed",
+      tierRank: 2,
+      updatedMs: 0,
+      item: {
+        id: `codex-skill:${skill.path || skill.name}`, title: displayName, icon: <SoftwareArtwork identity={skill.path || skill.name} label={displayName} kind="skill" />,
+        description: <span className="opl-catalog-row-description">{localizeSkillDescription(skill, locale)}</span>,
+        tags: <Tag tone="quiet">Skill</Tag>,
+        status: <CatalogState state="installed" locale={locale} />,
+        actions: <span className="opl-catalog-row-actions" />,
+        detail: <section className="opl-dsh-owner-section"><h4>{isZh ? "独立技能" : "Independent Skill"}</h4><p>{isZh ? "独立技能由内置助手直接读取，不使用 OPL 软件发布版本。" : "Read directly as an independent skill without OPL software release versions."}</p><dl><div><dt>{isZh ? "安装器" : "Manager"}</dt><dd>{isZh ? "内置技能" : "Built-in skills"}</dd></div><div><dt>{isZh ? "使用范围" : "Scope"}</dt><dd>{skill.scope}</dd></div><div><dt>{isZh ? "启用状态" : "Enabled"}</dt><dd>{skill.enabled ? (isZh ? "已启用" : "Enabled") : (isZh ? "已停用" : "Disabled")}</dd></div><div><dt>{isZh ? "文件位置" : "File location"}</dt><dd><code>{skill.path}</code></dd></div></dl>{props.onOpenSettings ? <Button variant="outline" size="sm" onClick={() => props.onOpenSettings?.("capabilities")}>{isZh ? "打开能力设置" : "Open capability settings"}</Button> : null}</section>
+      }
+    };
+  };
+  const skillItems = looseSkills.filter(skill => (typeFilter === "all" || typeFilter === "skill") && matchesState("installed") && (!query.trim() || `${skill.name} ${localizeSkillDisplayName(skill.name, locale)} ${localizeSkillDescription(skill, locale)}`.toLowerCase().includes(query.trim().toLowerCase()))).map(skillSortableEntry);
   const runtimeItems: SortableOwnerEntry[] = [];
   const systemTools: SortableOwnerEntry[] = [];
   if (scope === "components" && kind === "all") {

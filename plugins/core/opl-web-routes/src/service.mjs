@@ -389,8 +389,24 @@ async function proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind, prefix })
           responseHeaders[lower] = value;
         }
       }
+      const upstreamStatus = upstreamRes.statusCode ?? 200;
+      const rawCacheControl = (Array.isArray(responseHeaders["cache-control"])
+        ? responseHeaders["cache-control"].join(", ")
+        : typeof responseHeaders["cache-control"] === "string"
+          ? responseHeaders["cache-control"]
+          : "")
+        .replace(/\bpublic\b\s*,?\s*/gi, "")
+        .trim()
+        .replace(/^,|,$/g, "")
+        .trim();
       responseHeaders["x-frame-options"] = "SAMEORIGIN";
-      responseHeaders["cache-control"] = responseHeaders["cache-control"] ?? "no-store";
+      responseHeaders["cache-control"] = upstreamStatus >= 400
+        ? "no-store"
+        : !rawCacheControl
+          ? "private, no-cache"
+          : /\b(?:no-store|private)\b/i.test(rawCacheControl)
+            ? rawCacheControl
+            : `private, ${rawCacheControl}`;
       const contentType = String(upstreamRes.headers["content-type"] ?? "");
       if (contentType.includes("text/html")) {
         delete responseHeaders["content-length"];
@@ -405,7 +421,7 @@ async function proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind, prefix })
         upstreamRes.once("end", () => {
           if (res.writableEnded) { resolve(); return; }
           if (overflow) {
-            res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+            res.writeHead(502, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
             res.end("Upstream HTML response too large");
             resolve();
             return;

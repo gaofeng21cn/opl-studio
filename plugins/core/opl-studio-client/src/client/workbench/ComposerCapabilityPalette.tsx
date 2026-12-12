@@ -35,7 +35,12 @@ const BUILTIN_SKILL_ZH_DESCRIPTIONS: Readonly<Record<string, string>> = {
   slideforge: "规划与制作结构化演示文稿与汇报幻灯片。",
   "software-development": "规划并推进软件开发、多步骤实现与验收闭环。",
   "manage-codex-tasks": "协调并发子任务、工作区隔离与进度汇总。",
-  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。"
+  "codex-supervisor": "委托并监督后台工程任务执行、状态跟进与进度协调。",
+  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。",
+  "opl-flow-dual-carrier": "跨桌面与云端载体统一管理任务账本、认领分片与回报进度。",
+  "project-vision-and-gap-review": "提炼项目设计理念、评估完成度与差距并制定收敛路线图。",
+  "swarm-code-worker-brief": "编写多代理并行开发任务简报、文件边界与验收契约。",
+  "third-party-audit-triage": "逐条核验外部代码评审与审计报告并有选择地修复确认问题。"
 };
 
 const OPL_FLOW_SUBSKILL_ZH: Readonly<Record<string, string>> = {
@@ -47,8 +52,40 @@ const OPL_FLOW_SUBSKILL_ZH: Readonly<Record<string, string>> = {
   codex: "协调并发子任务、工作区隔离与进度汇总。",
   tasks: "协调并发子任务、工作区隔离与进度汇总。",
   "manage-codex-tasks": "协调并发子任务、工作区隔离与进度汇总。",
-  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。"
+  "opl-flow": "跨任务、跨设备的目标进度管理与自动路由协调。",
+  "opl-flow-dual-carrier": "跨桌面与云端载体统一管理任务账本、认领分片与回报进度。",
+  "dual-carrier": "跨桌面与云端载体统一管理任务账本、认领分片与回报进度。",
+  "project-vision-and-gap-review": "提炼项目设计理念、评估完成度与差距并制定收敛路线图。",
+  "swarm-code-worker-brief": "编写多代理并行开发任务简报、文件边界与验收契约。",
+  "third-party-audit-triage": "逐条核验外部代码评审与审计报告并有选择地修复确认问题。"
 };
+
+const SKILL_DISPLAY_NAME_ZH: Readonly<Record<string, string>> = {
+  "manage-codex-tasks": "多任务协调",
+  "opl-flow:manage-codex-tasks": "opl-flow:多任务协调",
+  "codex-supervisor": "后台任务协同",
+  "opl-flow:opl-flow-dual-carrier": "opl-flow:跨载体协同",
+  "opl-flow-dual-carrier": "跨载体协同"
+};
+
+export function localizeSkillDisplayName(name: string, locale: "zh" | "en"): string {
+  const trimmed = name.trim();
+  if (!trimmed || locale !== "zh") return trimmed;
+  const normalized = trimmed.replace(/^[$@]+/, "").toLowerCase();
+  if (SKILL_DISPLAY_NAME_ZH[normalized]) return SKILL_DISPLAY_NAME_ZH[normalized];
+  if (normalized.includes(":")) {
+    const [ns, shortKey] = normalized.split(":", 2);
+    if (shortKey && SKILL_DISPLAY_NAME_ZH[shortKey]) {
+      return `${ns}:${SKILL_DISPLAY_NAME_ZH[shortKey]}`;
+    }
+  }
+  return trimmed
+    .replace(/(?<![A-Za-z0-9_-])Codex(?![A-Za-z0-9_-])/gi, "任务")
+    .replace(/(?<![A-Za-z0-9_-])DSH(?![A-Za-z0-9_-])/g, "OPL")
+    .replace(/-codex-/gi, "-任务-")
+    .replace(/^codex-/i, "任务-")
+    .replace(/-codex$/i, "-任务");
+}
 
 export function sanitizeUserFacingCopy(text: string, locale: "zh" | "en"): string {
   const raw = text?.trim() ?? "";
@@ -70,18 +107,23 @@ export function localizeSkillDescription(
   const raw = skill.description?.trim() ?? "";
   if (locale !== "zh") return raw;
   const key = skill.name.trim().replace(/^[$@]+/, "").toLowerCase();
+  const colonIndex = key.indexOf(":");
+  const ns = colonIndex > 0 ? key.slice(0, colonIndex) : "";
+  const shortKey = colonIndex > 0 ? key.slice(colonIndex + 1) : key;
   if (BUILTIN_SKILL_ZH_DESCRIPTIONS[key]) return BUILTIN_SKILL_ZH_DESCRIPTIONS[key];
-  if (key.startsWith("opl-flow:") || key.startsWith("opl-flow-")) {
-    const suffix = key.slice("opl-flow:".length);
-    return OPL_FLOW_SUBSKILL_ZH[suffix] ?? "OPL Flow 跨任务进度管理与路由协调能力。";
+  if (BUILTIN_SKILL_ZH_DESCRIPTIONS[shortKey]) return BUILTIN_SKILL_ZH_DESCRIPTIONS[shortKey];
+  if (ns === "opl-flow" || key.startsWith("opl-flow-")) {
+    const suffix = ns === "opl-flow" ? shortKey : key.slice("opl-flow-".length);
+    return OPL_FLOW_SUBSKILL_ZH[suffix] ?? BUILTIN_SKILL_ZH_DESCRIPTIONS[suffix] ?? "OPL Flow 跨任务进度管理与路由协调能力。";
   }
+  if (ns && BUILTIN_SKILL_ZH_DESCRIPTIONS[ns]) return BUILTIN_SKILL_ZH_DESCRIPTIONS[ns];
   if (raw && /[\u4e00-\u9fff]/.test(raw)) return sanitizeUserFacingCopy(raw, "zh");
   if (/creat(?:e|ing)\s+effective\s+skills/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-creator"];
   if (/install\s+curated\s+skills|skill-installer/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-installer"];
   if (/openai\s+(?:developer\s+)?doc/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["openai-docs"];
   if (/status\s*line|statusline/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["create-statusline"];
   if (/review.*agent|agent.*review/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["review-agent"];
-  if (/grant/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["med-autogrant"];
+  if (/\b(?:funding|research)\s+grant|\bautogrant|\bgrant\s+(?:writing|proposal|review|application)/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["med-autogrant"];
   if (/oncology|tumor|cancer|evidence/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["redcube-ai"];
   if (/book|manuscript|chapter/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["opl-bookforge"];
   if (/meta[- ]agent|design.*agent/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["opl-meta-agent"];
@@ -259,8 +301,9 @@ export function ComposerCapabilityPalette({
     return catalog.skills.filter((skill) => {
       const key = skill.name.toLocaleLowerCase();
       if (!skill.enabled || seenSkillNames.has(key)) return false;
+      const displayName = localizeSkillDisplayName(skill.name, locale);
       const description = localizeSkillDescription(skill, locale);
-      const matches = [skill.name, skill.description, description]
+      const matches = [skill.name, displayName, skill.description, description]
         .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
       if (matches) seenSkillNames.add(key);
       return matches;
@@ -351,7 +394,7 @@ export function ComposerCapabilityPalette({
               return (
                 <Button key={skill.path} variant="ghost" className="composer-palette-row" aria-pressed={selected} onClick={() => onToggleSkill(skill)}>
                   <span className="composer-palette-icon"><Sparkles aria-hidden="true" size={16} /></span>
-                  <span><strong>{skill.name}</strong><small>{localizeSkillDescription(skill, locale)}</small></span>
+                  <span><strong>{localizeSkillDisplayName(skill.name, locale)}</strong><small>{localizeSkillDescription(skill, locale)}</small></span>
                   {selected ? <Check aria-hidden="true" size={15} /> : null}
                 </Button>
               );

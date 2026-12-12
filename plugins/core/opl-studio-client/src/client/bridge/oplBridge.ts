@@ -43,7 +43,13 @@ export { normalizeInitializeReadback, normalizeStateReadback, readStartupState, 
 export { normalizeCodexThread, normalizeThreadListResult } from "./oplBridge-normalizers-threads";
 export { normalizeContributionReadback, createPlaceholderDomainDetailViewReadback, normalizeDomainDetailViewReadback } from "./oplBridge-normalizers-domain";
 export { projectedActionStatus, normalizeActionReceipt } from "./oplBridge-normalizers-action";
-export { normalizeCodexModelCatalog, normalizeCodexCapabilityCatalog, normalizeCodexPermissionProfileCatalog, normalizeSendMessageResponse } from "./oplBridge-normalizers-codex";
+export {
+  extractCodexTurnErrorMessage,
+  normalizeCodexModelCatalog,
+  normalizeCodexCapabilityCatalog,
+  normalizeCodexPermissionProfileCatalog,
+  normalizeSendMessageResponse
+} from "./oplBridge-normalizers-codex";
 export { normalizeBridgeEvent, parseEventSourceMessage } from "@gaofeng21cn/opl-host-contracts/events";
 
 export function createBrowserBridge(): OplBridge {

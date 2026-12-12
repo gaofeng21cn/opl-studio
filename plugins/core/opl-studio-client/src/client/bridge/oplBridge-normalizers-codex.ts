@@ -42,6 +42,15 @@ export function normalizeCodexModelCatalog(value: unknown): CodexModelCatalog {
 
 
 
+export function extractCodexTurnErrorMessage(completed: unknown): string {
+  const completedRecord = asRecord(completed);
+  const turn = asRecord(completedRecord?.turn);
+  const status = asString(turn?.status);
+  if (status !== "failed") return "";
+  const error = asRecord(turn?.error);
+  return asString(error?.message) ?? "";
+}
+
 export function normalizeSendMessageResponse(value: unknown, request: CodexMessageRequest): CodexMessageResponse {
   const record = asRecord(value);
   const threadId = asString(record?.threadId) ?? request.threadId;
@@ -57,7 +66,9 @@ export function normalizeSendMessageResponse(value: unknown, request: CodexMessa
     transport: "stdio_json_rpc",
     threadId,
     turnId,
-    finalMessage: asString(record?.finalMessage) ?? "Preview-only browser placeholder reply. Native bridge unavailable.",
+    finalMessage: record
+      ? (typeof record.finalMessage === "string" ? record.finalMessage : "")
+      : "Preview-only browser placeholder reply. Native bridge unavailable.",
     eventCount: asNumber(record?.eventCount) ?? 0,
     completed,
     cwd: asString(record?.cwd),

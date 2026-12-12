@@ -30,7 +30,92 @@ export function readManagedGatewayConfig({ env = process.env } = {}) {
   };
 }
 
-function upsertManagedGatewayToml(tomlText, { baseUrl, apiKey, setDefaultProvider }) {
+function upsertTomlTableEntries(lines, tableName, entries) {
+  const nextLines = [...lines];
+  let sectionStart = -1;
+  let sectionEnd = nextLines.length;
+  for (let i = 0; i < nextLines.length; i += 1) {
+    const clean = stripTomlComment(nextLines[i]).trim();
+    if (!clean.startsWith("[")) continue;
+    const match = /^\[\s*([^\]]+?)\s*\]$/.exec(clean);
+    if (match && match[1].trim() === tableName) {
+      sectionStart = i;
+      for (let j = i + 1; j < nextLines.length; j += 1) {
+        if (stripTomlComment(nextLines[j]).trim().startsWith("[")) {
+          sectionEnd = j;
+          break;
+        }
+      }
+      break;
+    }
+  }
+
+  const wanted = Object.fromEntries(entries);
+  if (sectionStart === -1) {
+    if (nextLines.length && nextLines.at(-1) !== "") nextLines.push("");
+    nextLines.push(`[${tableName}]`, ...entries.map(([key, value]) => `${key} = ${JSON.stringify(value)}`));
+    return nextLines;
+  }
+
+  const section = nextLines.slice(sectionStart, sectionEnd);
+  const seen = new Set();
+  const updatedSection = section.map((line, idx) => {
+    if (idx === 0) return line;
+    const clean = stripTomlComment(line).trim();
+    const eq = clean.indexOf("=");
+    if (eq <= 0) return line;
+    const key = parseTomlKey(clean.slice(0, eq));
+    if (!key || !Object.hasOwn(wanted, key)) return line;
+    seen.add(key);
+    return `${key} = ${JSON.stringify(wanted[key])}`;
+  });
+  let insertAt = updatedSection.length;
+  while (insertAt > 1 && updatedSection[insertAt - 1].trim() === "") {
+    insertAt -= 1;
+  }
+  const missing = entries
+    .filter(([key]) => !seen.has(key))
+    .map(([key, value]) => `${key} = ${JSON.stringify(value)}`);
+  updatedSection.splice(insertAt, 0, ...missing);
+  return [...nextLines.slice(0, sectionStart), ...updatedSection, ...nextLines.slice(sectionEnd)];
+}
+
+export function isPoisonedSub2ApiModelsCache(cache) {
+  const models = Array.isArray(cache?.models) ? cache.models : [];
+  return models.some((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    if (typeof entry.description === "string" && /sub2api/i.test(entry.description)) {
+      return true;
+    }
+    if (entry.slug === "gpt-6.3-astra") {
+      if (entry.default_reasoning_level === "none") return true;
+      if (
+        Array.isArray(entry.supported_reasoning_levels)
+        && entry.supported_reasoning_levels.length > 0
+        && entry.supported_reasoning_levels.every((level) => level?.effort === "none")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+export function prunePoisonedModelsCache(codexHome) {
+  const cachePath = path.join(codexHome, "models_cache.json");
+  const parsed = readJsonSafe(cachePath);
+  if (!parsed || !isPoisonedSub2ApiModelsCache(parsed)) {
+    return { pruned: false, cachePath };
+  }
+  try {
+    fs.rmSync(cachePath, { force: true });
+    return { pruned: true, cachePath };
+  } catch {
+    return { pruned: false, cachePath };
+  }
+}
+
+function upsertManagedGatewayToml(tomlText, { baseUrl, apiKey, setDefaultProvider, disableRemoteModelDiscovery = false }) {
   const lines = tomlText ? tomlText.split(/\r?\n/) : [];
   const firstTableIdx = lines.findIndex((line) => stripTomlComment(line).trim().startsWith("["));
   const rootEnd = firstTableIdx === -1 ? lines.length : firstTableIdx;
@@ -44,60 +129,21 @@ function upsertManagedGatewayToml(tomlText, { baseUrl, apiKey, setDefaultProvide
     rootLines.unshift(`model_provider = "oplgateway"`);
   }
 
-  const tailLines = lines.slice(rootEnd);
-  let sectionStart = -1;
-  let sectionEnd = tailLines.length;
-  for (let i = 0; i < tailLines.length; i += 1) {
-    const clean = stripTomlComment(tailLines[i]).trim();
-    if (!clean.startsWith("[")) continue;
-    const match = /^\[\s*model_providers\.(.+)\s*\]$/.exec(clean);
-    if (match && parseTomlKey(match[1]) === "oplgateway") {
-      sectionStart = i;
-      for (let j = i + 1; j < tailLines.length; j += 1) {
-        if (stripTomlComment(tailLines[j]).trim().startsWith("[")) {
-          sectionEnd = j;
-          break;
-        }
-      }
-      break;
-    }
+  let tailLines = upsertTomlTableEntries(lines.slice(rootEnd), "model_providers.oplgateway", [
+    ["name", "OPL Gateway"],
+    ["base_url", baseUrl],
+    ["experimental_bearer_token", apiKey]
+  ]);
+  if (disableRemoteModelDiscovery) {
+    // Sub2API /v1/models synthesizes custom models with reasoning effort "none", which would poison built-in gpt-6.3-astra metadata.
+    tailLines = upsertTomlTableEntries(tailLines, "features", [
+      ["remote_models", false],
+      ["api_key_model_discovery", false]
+    ]);
   }
-
-  const wanted = {
-    name: "OPL Gateway",
-    base_url: baseUrl,
-    experimental_bearer_token: apiKey
-  };
-  if (sectionStart === -1) {
-    const next = [...rootLines];
-    if (next.length && next.at(-1) !== "") next.push("");
-    next.push(...tailLines);
-    if (next.length && next.at(-1) !== "") next.push("");
-    next.push(
-      "[model_providers.oplgateway]",
-      `name = ${JSON.stringify(wanted.name)}`,
-      `base_url = ${JSON.stringify(wanted.base_url)}`,
-      `experimental_bearer_token = ${JSON.stringify(wanted.experimental_bearer_token)}`
-    );
-    return `${next.join("\n").replace(/\n+$/, "")}\n`;
-  }
-
-  const section = tailLines.slice(sectionStart, sectionEnd);
-  const seen = new Set();
-  const updatedSection = section.map((line, idx) => {
-    if (idx === 0) return line;
-    const clean = stripTomlComment(line).trim();
-    const eq = clean.indexOf("=");
-    if (eq <= 0) return line;
-    const key = parseTomlKey(clean.slice(0, eq));
-    if (!key || !Object.hasOwn(wanted, key)) return line;
-    seen.add(key);
-    return `${key} = ${JSON.stringify(wanted[key])}`;
-  });
-  for (const key of ["name", "base_url", "experimental_bearer_token"]) {
-    if (!seen.has(key)) updatedSection.push(`${key} = ${JSON.stringify(wanted[key])}`);
-  }
-  const combined = [...rootLines, ...tailLines.slice(0, sectionStart), ...updatedSection, ...tailLines.slice(sectionEnd)];
+  const combined = [...rootLines];
+  if (combined.length && combined.at(-1) !== "" && tailLines.length) combined.push("");
+  combined.push(...tailLines);
   return `${combined.join("\n").replace(/\n+$/, "")}\n`;
 }
 
@@ -116,19 +162,32 @@ export function ensureManagedGatewayCodexConfig({ env = process.env } = {}) {
   }
   const parsed = parseCodexConfigMinimal(before);
   const setDefaultProvider = !nonEmpty(parsed.model_provider);
+  const disableRemoteModelDiscovery = parsed.model_provider === "oplgateway" || setDefaultProvider;
+  const cachePrune = disableRemoteModelDiscovery ? prunePoisonedModelsCache(codexHome) : { pruned: false };
   const currentOplGateway = parsed.model_providers?.oplgateway;
+  const discoveryDisabledInConfig = !disableRemoteModelDiscovery
+    || (parsed.features?.remote_models === false && parsed.features?.api_key_model_discovery === false);
   if (
     (parsed.model_provider === "oplgateway" || !setDefaultProvider)
     && currentOplGateway?.base_url?.replace(/\/+$/, "") === managed.baseUrl
     && currentOplGateway?.experimental_bearer_token === managed.apiKey
     && currentOplGateway?.name
+    && discoveryDisabledInConfig
   ) {
-    return { configured: true, updated: false, providerId: "oplgateway", baseUrl: managed.baseUrl, configPath };
+    return {
+      configured: true,
+      updated: false,
+      providerId: "oplgateway",
+      baseUrl: managed.baseUrl,
+      configPath,
+      modelsCachePruned: cachePrune.pruned
+    };
   }
   const next = upsertManagedGatewayToml(before, {
     baseUrl: managed.baseUrl,
     apiKey: managed.apiKey,
-    setDefaultProvider
+    setDefaultProvider,
+    disableRemoteModelDiscovery
   });
   fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
   const tmpPath = path.join(codexHome, `.config.toml.tmp-${process.pid}-${Date.now()}`);
@@ -142,7 +201,14 @@ export function ensureManagedGatewayCodexConfig({ env = process.env } = {}) {
       // Ignore temporary cleanup failures after atomic rename.
     }
   }
-  return { configured: true, updated: true, providerId: "oplgateway", baseUrl: managed.baseUrl, configPath };
+  return {
+    configured: true,
+    updated: true,
+    providerId: "oplgateway",
+    baseUrl: managed.baseUrl,
+    configPath,
+    modelsCachePruned: cachePrune.pruned
+  };
 }
 
 function stripTomlComment(line) {
@@ -199,11 +265,13 @@ function parseTomlKey(raw) {
 export function parseCodexConfigMinimal(tomlText) {
   const result = {
     model_provider: null,
-    model_providers: {}
+    model_providers: {},
+    features: {}
   };
   if (typeof tomlText !== "string" || !tomlText.trim()) return result;
 
   let currentProvider = null;
+  let currentTable = null;
   let inOtherTable = false;
 
   for (const rawLine of tomlText.split(/\r?\n/)) {
@@ -214,6 +282,7 @@ export function parseCodexConfigMinimal(tomlText) {
       const headerMatch = /^\[\s*([^\]]+?)\s*\]$/.exec(clean);
       if (!headerMatch) {
         currentProvider = null;
+        currentTable = null;
         inOtherTable = true;
         continue;
       }
@@ -223,12 +292,20 @@ export function parseCodexConfigMinimal(tomlText) {
         const providerId = parseTomlKey(providerMatch[1]);
         if (providerId) {
           currentProvider = providerId;
+          currentTable = null;
           inOtherTable = false;
           result.model_providers[providerId] ??= {};
           continue;
         }
       }
+      if (header === "features") {
+        currentProvider = null;
+        currentTable = "features";
+        inOtherTable = false;
+        continue;
+      }
       currentProvider = null;
+      currentTable = null;
       inOtherTable = true;
       continue;
     }
@@ -239,11 +316,17 @@ export function parseCodexConfigMinimal(tomlText) {
     if (!key) continue;
     const rawValue = clean.slice(eqIndex + 1).trim();
 
-    if (!currentProvider && !inOtherTable) {
+    if (!currentProvider && !currentTable && !inOtherTable) {
       if (key === "model_provider") {
         const str = unquoteTomlString(rawValue);
         if (str) result.model_provider = str;
       }
+      continue;
+    }
+
+    if (currentTable === "features") {
+      if (rawValue === "true") result.features[key] = true;
+      else if (rawValue === "false") result.features[key] = false;
       continue;
     }
 

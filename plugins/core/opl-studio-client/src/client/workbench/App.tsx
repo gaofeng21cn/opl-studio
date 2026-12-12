@@ -140,6 +140,8 @@ import { ConversationMessages } from "./ConversationMessages";
 import { assistantDisplayMarkdown } from "./messageDisplay";
 import {
   ComposerCapabilityPalette,
+  localizeSkillDescription,
+  localizeSkillDisplayName,
   type ComposerAgentOption,
   type ComposerOplCapabilityOption,
   type ComposerSelection
@@ -2357,9 +2359,32 @@ export function App({
         const replyTurnId = typeof reply === "object" && reply && "turnId" in reply
           ? String((reply as { turnId?: unknown }).turnId ?? "")
           : "";
-        const nextMessages = messagesRef.current.map((item) => item.id === pendingId
-          ? { id: pendingId, role: wasInterrupted ? "system" as const : "assistant" as const, text: wasInterrupted ? (item.text || (settings.locale === "zh" ? "运行已停止。" : "Run stopped.")) : finalMessage || item.text || (settings.locale === "zh" ? "已完成操作。" : "Completed.") }
-          : item);
+        const completedTurn = typeof reply === "object" && reply && "completed" in reply
+          ? (reply as { completed?: { turn?: { status?: unknown; error?: { message?: unknown } } } }).completed?.turn
+          : undefined;
+        const turnErrorMessage = typeof completedTurn?.error?.message === "string"
+          ? completedTurn.error.message.trim()
+          : "";
+        const nextMessages = messagesRef.current.map((item) => {
+          if (item.id !== pendingId) return item;
+          if (wasInterrupted) {
+            return { id: pendingId, role: "system" as const, text: item.text || (settings.locale === "zh" ? "运行已停止。" : "Run stopped.") };
+          }
+          if (!finalMessage && !item.text && completedTurn?.status === "failed") {
+            return {
+              id: pendingId,
+              role: "system" as const,
+              text: turnErrorMessage
+                ? (settings.locale === "zh" ? `模型请求失败：${turnErrorMessage}` : `Model request failed: ${turnErrorMessage}`)
+                : (settings.locale === "zh" ? "模型请求失败，请稍后重试。" : "Model request failed. Please try again.")
+            };
+          }
+          return {
+            id: pendingId,
+            role: "assistant" as const,
+            text: finalMessage || item.text || (settings.locale === "zh" ? "已完成操作。" : "Completed.")
+          };
+        });
         messagesRef.current = nextMessages;
         setMessages(nextMessages);
         const resolvedThreadId = nextThreadId || codexThreadId;
@@ -2644,8 +2669,8 @@ export function App({
       : current.concat({
         id,
         kind: "skill",
-        label: skill.name,
-        detail: skill.description,
+        label: localizeSkillDisplayName(skill.name, settings.locale),
+        detail: localizeSkillDescription(skill, settings.locale),
         input: { type: "skill", name: skill.name, path: skill.path }
       }));
   }
@@ -3182,6 +3207,7 @@ export function App({
       onTabChange={setApplicationManagementTab}
       actionFeedback={settingsActionFeedback}
       actionReceipt={settingsActionReceipt}
+      isDockerWebUi={carrierDiagnostics?.carrier === "docker_webui"}
     />,
     scheduledTasks: <>
       <DshScheduledTasksPanel client={workbenchServices} locale={settings.locale} onAction={() => undefined} busy={settingsActionBusyKey !== null} revision={settingsActionReceipt?.receiptId} cwd={selectedProject?.workspace ?? currentProject} onOpened={() => setPrimaryView("conversation")} />

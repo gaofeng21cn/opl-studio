@@ -22,7 +22,7 @@ Object.assign(globalThis, {
   }
 });
 
-const { normalizeCodexModelCatalog } = await import("../../plugins/core/opl-studio-client/src/client/bridge/oplBridge-normalizers-codex.ts");
+const { extractCodexTurnErrorMessage, normalizeCodexModelCatalog, normalizeSendMessageResponse } = await import("../../plugins/core/opl-studio-client/src/client/bridge/oplBridge-normalizers-codex.ts");
 const {
   codexModelPolicy,
   modelLabel,
@@ -334,4 +334,28 @@ test("disabling custom access preserves a fixed selection but removes its send r
   expect(disabled.effectiveSelection).toBe("custom-local");
   expect(disabled.model).toBeUndefined();
   expect(resolveCodexSelection(resolveOptions(catalog, true), "__auto", "high").model).toBeUndefined();
+});
+
+test("normalizeSendMessageResponse preserves real empty replies and extracts turn failures without preview fallback", () => {
+  const realFailed = normalizeSendMessageResponse({
+    threadId: "thr_1",
+    turnId: "turn_1",
+    finalMessage: "",
+    eventCount: 2,
+    simulated: false,
+    completed: {
+      turn: {
+        id: "turn_1",
+        status: "failed",
+        error: { message: "Unsupported reasoning effort" }
+      }
+    }
+  }, { prompt: "hello" });
+  expect(realFailed.finalMessage).toBe("");
+  expect(realFailed.simulated).toBe(false);
+  expect(extractCodexTurnErrorMessage(realFailed.completed)).toBe("Unsupported reasoning effort");
+
+  const previewOnly = normalizeSendMessageResponse(null, { prompt: "hello" });
+  expect(previewOnly.finalMessage).toBe("Preview-only browser placeholder reply. Native bridge unavailable.");
+  expect(previewOnly.simulated).toBe(true);
 });

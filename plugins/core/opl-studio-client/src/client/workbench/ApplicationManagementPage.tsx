@@ -61,9 +61,10 @@ export type ApplicationManagementPageProps = {
   dshPluginReloadReady?: boolean;
   onDshRestartRequired?: () => void;
   onDshReloadReady?: () => void;
+  isDockerWebUi?: boolean;
 };
 
-export function ApplicationManagementPage({ packageOperations, model, stateStatus = "ready", stateError, settings, managedUpdate, actionViewModel, nativeAppUpdate, actionBusyKey, onAction, onActionBatch, onHostAction, onRefresh, manifestInstallAction, onOpenSettings, initialTab = "applications", requestedFocus, onTabChange, actionFeedback, actionReceipt, capabilityCatalog, capabilityStatus, capabilityError, onRefreshCapabilities, onUseSoftware, onOpenInstallationLocation, dshPluginRestartRequired = false, dshPluginReloadReady = false, onDshRestartRequired, onDshReloadReady }: ApplicationManagementPageProps) {
+export function ApplicationManagementPage({ packageOperations, model, stateStatus = "ready", stateError, settings, managedUpdate, actionViewModel, nativeAppUpdate, actionBusyKey, onAction, onActionBatch, onHostAction, onRefresh, manifestInstallAction, onOpenSettings, initialTab = "applications", requestedFocus, onTabChange, actionFeedback, actionReceipt, capabilityCatalog, capabilityStatus, capabilityError, onRefreshCapabilities, onUseSoftware, onOpenInstallationLocation, dshPluginRestartRequired = false, dshPluginReloadReady = false, onDshRestartRequired, onDshReloadReady, isDockerWebUi = false }: ApplicationManagementPageProps) {
   const [tab, setTab] = useState<ApplicationManagementTab>(initialTab);
   useEffect(() => setTab(initialTab), [initialTab]);
   const zh = settings.locale === "zh";
@@ -161,7 +162,8 @@ export function ApplicationManagementPage({ packageOperations, model, stateStatu
     dshRestartRequired: dshPluginRestartRequired || dshCatalog?.restartRequired === true,
     dshReloadReady: dshPluginReloadReady,
     onDshRestartRequired,
-    onDshReloadReady
+    onDshReloadReady,
+    isDockerWebUi
   };
   const desktopHasUpdate = Boolean(nativeAppUpdate?.supported && ["available", "downloading", "downloaded"].includes(nativeAppUpdate.state));
   const pendingUpdatesCount = inventory.updates + dshUpdateCount + (desktopHasUpdate ? 1 : 0) + ((dshPluginRestartRequired || dshCatalog?.restartRequired) ? 1 : 0);

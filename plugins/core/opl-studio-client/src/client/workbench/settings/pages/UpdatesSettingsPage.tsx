@@ -42,7 +42,7 @@ function formatEngineBadge(
   };
 }
 
-export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, onSettingChange, catalogOrigin, onManageSources, onInspectSoftware, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
+export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection, settings, nativeAppUpdate, model, actionBusyKey, onAction, onActionBatch, onHostAction, onSettingChange, catalogOrigin, onManageSources, onInspectSoftware, onRefresh, dshCatalog, dshRestartRequired, dshReloadReady, onDshRestartRequired, onDshReloadReady, isDockerWebUi = false }: Pick<SettingsPageContext, "actionViewModel" | "managedUpdate" | "projection" | "settings" | "nativeAppUpdate" | "model" | "actionBusyKey" | "onAction" | "onHostAction"> & {
   onSettingChange?: SettingsPageContext["onSettingChange"];
   catalogOrigin?: "opl" | "all";
   onManageSources?: () => void;
@@ -54,6 +54,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
   dshReloadReady?: boolean;
   onDshRestartRequired?: () => void;
   onDshReloadReady?: () => void;
+  isDockerWebUi?: boolean;
 }) {
       const [refreshRevision, setRefreshRevision] = useState(0);
       const [checkingAll, setCheckingAll] = useState(false);
@@ -265,7 +266,9 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
             <>
               <SettingRow
                 label={zh ? "引擎后台自动追新" : "Auto-update CLI engines"}
-                detail={zh ? "不受桌面壳周度门禁阻塞，启动后及每 6 小时静默拉取最新稳定版，健康确认后自动清理旧槽位（常态仅留 1 份）。" : "Decoupled from weekly shell gates; checks on launch and every 6h, automatically pruning previous slots once healthy."}
+                detail={isDockerWebUi
+                  ? (zh ? "启动后及每 6 小时静默检查最新稳定版，健康确认后自动清理旧槽位（常态仅留 1 份）。" : "Checks on launch and every 6h independently of image releases, automatically pruning previous slots once healthy.")
+                  : (zh ? "不受桌面壳周度门禁阻塞，启动后及每 6 小时静默拉取最新稳定版，健康确认后自动清理旧槽位（常态仅留 1 份）。" : "Decoupled from weekly shell gates; checks on launch and every 6h, automatically pruning previous slots once healthy.")}
               >
                 <Switch
                   label={zh ? "引擎后台自动追新" : "Auto-update CLI engines"}
@@ -315,13 +318,14 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
       const appGroup = <ManagedUpdateGroup
         component={component("opl_app")?.component}
         nativeUpdate={nativeAppUpdate}
-        fallbackLabel={softwareCenterMode ? (desktopUpdateActionable ? "One Person Lab" : (zh ? "当前运行宿主" : "Current host")) : "One Person Lab"}
+        fallbackLabel={softwareCenterMode ? (desktopUpdateActionable ? "One Person Lab" : isDockerWebUi ? (zh ? "当前运行容器" : "Current runtime") : (zh ? "当前运行宿主" : "Current host")) : "One Person Lab"}
         actions={component("opl_app")?.actions ?? []}
         locale={settings.locale}
         busyKey={actionBusyKey}
         onAction={onAction}
         onHostAction={onHostAction}
         unavailableActionLabel={zh ? "暂不可用" : "Unavailable"}
+        isDockerWebUi={isDockerWebUi}
       />;
       const baseGroup = <ManagedUpdateGroup
         component={component("opl_base")?.component}
@@ -332,12 +336,17 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
         onAction={onAction}
         onHostAction={onHostAction}
         unavailableActionLabel={zh ? "暂不可用" : "Unavailable"}
+        isDockerWebUi={isDockerWebUi}
       />;
       const hostMaintenance = <>{appGroup}{baseGroup}{enginesGroup}</>;
       return (
         <>
           <div className="settings-page-summary">
-            <span>{softwareCenterMode ? (zh ? "四轨独立在线更新：智能体能力包、界面与宿主插件、OPL 底座按需热更新，桌面壳层仅在内核变更时差分升级。" : "Four-lane online updates: capability packages, UI & host plugins, and OPL Base update in place; the desktop shell upgrades differentially only when core inputs change.") : (zh ? "检查应用、后台服务与智能体能力的更新状态" : "Check update status for the app, background services, and agent capabilities")}</span>
+            <span>{softwareCenterMode
+              ? isDockerWebUi
+                ? (zh ? "在线热更新：智能体能力包、界面与宿主插件、OPL 底座可按需更新；应用镜像由云端控制台统一升级。" : "Online updates: capability packages, UI & host plugins, and OPL Base update in place; the app image is upgraded from the cloud console.")
+                : (zh ? "四轨独立在线更新：智能体能力包、界面与宿主插件、OPL 底座按需热更新，桌面壳层仅在内核变更时差分升级。" : "Four-lane online updates: capability packages, UI & host plugins, and OPL Base update in place; the desktop shell upgrades differentially only when core inputs change.")
+              : (zh ? "检查应用、后台服务与智能体能力的更新状态" : "Check update status for the app, background services, and agent capabilities")}</span>
             {!softwareCenterMode ? <span>{zh ? nativeAppUpdate?.buildKind === "local-development" ? "本地开发版：应用本身不接收公开更新，软件包与扩展按各自策略维护。" : `更新通道：${formatUpdateChannel(updateChannel, settings.locale)}。软件包与扩展按各自策略更新。` : nativeAppUpdate?.buildKind === "local-development" ? "Local development build: public app updates are disabled; packages and extensions follow their own policies." : `Channel: ${formatUpdateChannel(updateChannel, settings.locale)}. Packages and extensions follow their own update policies.`}</span> : null}
             <span>{zh ? `状态刷新于 ${formatDate(model.stateGeneratedAt, settings.locale)}` : `Status refreshed ${formatDate(model.stateGeneratedAt, settings.locale)}`}</span>
             {onSettingChange ? (
@@ -381,7 +390,7 @@ export function UpdatesSettingsPage({ actionViewModel, managedUpdate, projection
             unavailableActionLabel={zh ? "暂不可用" : "Unavailable"}
           />}
           {softwareCenterMode ? <details className="settings-advanced-actions" data-testid="opl-runtime-maintenance-details">
-            <summary>{zh ? "桌面宿主与运行组件维护" : "Desktop host and runtime maintenance"}<ChevronDown aria-hidden="true" size={14} /></summary>
+            <summary>{isDockerWebUi ? (zh ? "运行组件与扩展维护" : "Runtime and component maintenance") : (zh ? "桌面宿主与运行组件维护" : "Desktop host and runtime maintenance")}<ChevronDown aria-hidden="true" size={14} /></summary>
             {desktopUpdateActionable ? <>{baseGroup}{enginesGroup}</> : hostMaintenance}
           </details> : null}
           {!softwareCenterMode && actionViewModel.additionalMaintenanceActions.some((intent) => (
