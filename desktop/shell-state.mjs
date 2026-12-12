@@ -25,7 +25,7 @@ function drafts(value) {
 export function normalizeSettings(value) {
   const v = record(value);
   const enums = {
-    locale: ['zh','en'], theme: ['system','light','dark'], reasoningLevel: ['none','minimal','low','medium','high','xhigh','max','ultra'],
+    locale: ['zh','en'], theme: ['system','light','dark'], reasoningLevel: ['none','minimal','low','medium','high','xhigh','max','ultra','persistent'],
     agentPermissions: [':danger-full-access',':workspace',':read-only'], defaultWorkspace: ['opl_app'], runtimeProfile: ['fast','full'],
     artifactPreviewMode: ['rich_refs_only'], professionalStarterDefaults: ['research_grant_presentation'], fontSize: [12,13,14,15,16,17]
   };

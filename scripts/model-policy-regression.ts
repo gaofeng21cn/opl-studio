@@ -53,6 +53,10 @@ assert.equal(runtimeAuto.model.id, "codex-future-secondary");
 assert.equal(runtimeAuto.reasoningEffort, "high");
 assert.equal(reasoningLabel("max", "zh"), "推理最大");
 assert.equal(reasoningLabel("max", "en", true), "Max");
+assert.equal(reasoningLabel("persistent", "zh"), "推理持久");
+assert.equal(reasoningLabel("persistent", "zh", true), "持久");
+assert.equal(reasoningLabel("persistent", "en"), "Persistent reasoning");
+assert.equal(reasoningLabel("persistent", "en", true), "Persistent");
 assert.equal(runtimeAuto.effectiveSelection, "__auto");
 assert.equal(autoModelLabel("zh"), "自动（推荐）");
 assert.equal(autoModelLabel("en"), "Auto (recommended)");
@@ -196,6 +200,9 @@ assert.throws(() => createCodexModelPolicy(missingDefaultEffort), /default reaso
 
 const { readStudioRuntimeProfile } = await import("./client-runtime-policy.mjs");
 const liveStudioPolicy = createCodexModelPolicy(readStudioRuntimeProfile());
+assert.equal(liveStudioPolicy.defaultModel, "gpt-6.3-astra");
+assert.equal(liveStudioPolicy.defaultReasoningEffort, "max");
+assert.equal(liveStudioPolicy.reasoningEfforts.includes("persistent"), true);
 assert.equal(liveStudioPolicy.knownModelReasoningEffortOverrides["gemini-4-neon"], "xhigh");
 assert.equal(
   liveStudioPolicy.visibleModels.some((item) => /^gemini(?:-|$)/i.test(item.id)),
