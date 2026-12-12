@@ -377,7 +377,8 @@ export function reasoningLabel(effort: CodexReasoningEffort, locale: WorkbenchLo
       high: compact ? "高" : "推理高",
       xhigh: compact ? "超高" : "推理超高",
       max: compact ? "最大" : "推理最大",
-      ultra: compact ? "极高" : "推理极高"
+      ultra: compact ? "极高" : "推理极高",
+      persistent: compact ? "持久" : "推理持久"
     },
     en: {
       low: compact ? "Low" : "Low reasoning",
@@ -385,7 +386,8 @@ export function reasoningLabel(effort: CodexReasoningEffort, locale: WorkbenchLo
       high: compact ? "High" : "High reasoning",
       xhigh: compact ? "Extra high" : "Extra high reasoning",
       max: compact ? "Max" : "Maximum reasoning",
-      ultra: compact ? "Ultra" : "Ultra reasoning"
+      ultra: compact ? "Ultra" : "Ultra reasoning",
+      persistent: compact ? "Persistent" : "Persistent reasoning"
     }
   } as const;
   return labels[locale][effort as keyof (typeof labels)[typeof locale]] ?? effort;
