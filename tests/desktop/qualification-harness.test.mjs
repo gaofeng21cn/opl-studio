@@ -9,6 +9,7 @@ import { verifyPreviewIdentity } from "../../scripts/desktop/preview-smoke.mjs";
 import {
   waitForVmIp,
   buildGuestNetworkCommand,
+  shouldAdmitQuarantinedDmg,
   buildGuestDmgAdmissionCommand,
   buildGuestLaunchCommand,
   buildGuestProcessStopCommand,
@@ -183,7 +184,11 @@ test("Full qualifies offline relaunch and online first install from independent 
   }
 });
 
-test('Full offline installation consumes the quarantined DMG notarization ticket', () => {
+test('Gatekeeper clean-VM runs consume the quarantined DMG notarization ticket when required', () => {
+  assert.equal(shouldAdmitQuarantinedDmg({ requireGatekeeper: true }), true);
+  assert.equal(shouldAdmitQuarantinedDmg({ requireGatekeeper: false }), false);
+  assert.equal(shouldAdmitQuarantinedDmg({}), false);
+
   const command = buildGuestDmgAdmissionCommand('/tmp/Full package.dmg');
   assert.match(command, /xattr -w com.apple.quarantine/);
   assert.match(command, /spctl --assess --type open --context context:primary-signature/);
