@@ -2,6 +2,7 @@ import { OfficePreviewEngineService } from "./office-preview-engine.mjs";
 import { createWorkspacePreviewService, previewResult } from "./workspace-preview-service.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ensureManagedGatewayCodexConfig } from "@gaofeng21cn/opl-host-kit/codex-model-access";
 import { checkRegistryUpdates, manageExternalNpmDshPlugin, updateRegistryPlugins } from "@gaofeng21cn/opl-host-kit/profile-plugin-updates";
 import { clearProfileBootRecovery, readProfileBootRecovery } from "@gaofeng21cn/opl-host-kit/profile-boot-recovery";
 import {
@@ -92,6 +93,13 @@ function dockerCarrierConfirmed(env) {
     && env.OPL_WORKSPACE_ROOT === "/projects";
 }
 
+function resolveDockerLogDir(env) {
+  const explicitStateDir = env.OPL_STATE_DIR?.trim();
+  if (explicitStateDir) return path.join(path.resolve(explicitStateDir), "logs");
+  const dataDir = env.OPL_DATA_DIR?.trim() || "/data";
+  return path.join(path.resolve(dataDir), "opl", "state", "logs");
+}
+
 function defaultCarrierDiagnostics(env) {
   if (dockerCarrierConfirmed(env)) {
     return {
@@ -100,9 +108,14 @@ function defaultCarrierDiagnostics(env) {
         owner: "one-person-lab-app_native_host",
         carrier: "docker_webui",
         status: "available",
-        application: { systemInfo: { logDir: "/data/logs" } },
-        setLogDirectorySupported: false,
-        reasonCode: "docker_log_directory_is_read_only"
+        application: {
+          systemInfo: {
+            logDir: resolveDockerLogDir(env),
+            platform: process.platform,
+            arch: process.arch
+          }
+        },
+        setLogDirectorySupported: false
       }),
       setLogDirectory: async () => unsupportedLogDirectoryUpdate("docker_log_directory_is_read_only")
     };
@@ -187,6 +200,7 @@ export class OplHostCore extends EventEmitter {
     this.codex = codex;
     this.agy = agy;
     this.framework = framework;
+    this.env = env;
     this.transport = this.codex.transport;
     this.mcpApps = mcpApps;
     this.threads = this.codex.threads;
@@ -302,6 +316,11 @@ export class OplHostCore extends EventEmitter {
 
   async start() {
     this.started = true;
+    try {
+      ensureManagedGatewayCodexConfig({ env: this.env });
+    } catch {
+      // Fail open so manually managed Codex configs or read-only test homes still boot.
+    }
     await this.codex.start();
     await this.agy?.start?.();
     const studioWeixin = this.hostContext?.get("oplWeixinChannel");
@@ -1141,6 +1160,10 @@ export class OplHostCore extends EventEmitter {
         this.hostContext?.get("oplTeamBots")?.embedTarget?.(),
         this.hostContext?.get("oplSuperagent")?.embedTarget?.()
       ].filter(Boolean);
+      case "readWorkbenchEmbedTarget": {
+        const key = payload?.kind === "superagent" ? "oplSuperagent" : "oplTeamBots";
+        return this.hostContext?.get(key)?.embedTarget?.() ?? null;
+      }
       case "readState": {
         const profile = payload.profile ?? "fast";
         const includeSetup = payload.includeSetup === true;

@@ -42,7 +42,7 @@ export function startupCheckPresentation(initialization: OplInitializeReadback |
     workspace_root: ['工作目录', 'Workspace', 'workspace', '检查目录是否存在且可写，或选择其他目录。', 'Check that the directory exists and is writable, or choose another directory.'],
     codex: ['本机助手', 'Local assistant', 'updates', '检查本机助手的安装状态并完成更新或修复。', 'Check the local assistant installation and update or repair it.'],
     codex_config: ['模型访问', 'Model access', 'account', '连接账户或配置模型服务密钥。', 'Connect your account or configure a model API key.'],
-    family_runtime_provider: ['后台任务服务', 'Background task service', 'services', '在服务状态中检查 Runway 和定时任务。', 'Check Runway and scheduled tasks in Service status.'],
+    family_runtime_provider: ['后台任务服务', 'Background task service', 'services', '在服务状态中检查后台调度和定时任务。', 'Check background scheduling and scheduled tasks in Service status.'],
     domain_modules: ['智能体', 'Agents', 'agents', '检查智能体的依赖和可用性，安装或修复缺失能力。', 'Check agent dependencies and availability; install or repair missing capabilities.'],
     gui_shell: ['应用安装', 'App installation', 'updates', '检查应用版本与安装状态。', 'Check the app version and installation.'],
   };

@@ -252,6 +252,39 @@ export function createMaterialsSpaceService({
     const workbench = asRecord(operator?.workbench);
     const projection = asRecord(workbench?.work_item_projection_v2) ?? {};
 
+const KNOWN_AGENT_SLUG_LABELS = {
+  mas: "医学科研",
+  "med-autoscience": "医学科研",
+  "med-auto-science": "医学科研",
+  map: "临床诊疗",
+  "med-autopractice": "临床诊疗",
+  "med-auto-practice": "临床诊疗",
+  mag: "医学基金",
+  "med-autogrant": "医学基金",
+  "med-auto-grant": "医学基金",
+  "med-autocast": "医学科普视频",
+  "med-auto-cast": "医学科普视频",
+  rca: "汇报展示",
+  obf: "书籍写作",
+  oma: "智能演进",
+  occ: "资本配置",
+  research: "学术研究",
+  slides: "演示文稿",
+  grant: "基金申报"
+};
+
+function resolveHumanAgentName(agentId, rawDisplayName) {
+  const trimmed = typeof rawDisplayName === "string" ? rawDisplayName.trim() : "";
+  if (trimmed && /[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
+  const idKey = String(agentId ?? "").trim().toLowerCase();
+  const mappedById = KNOWN_AGENT_SLUG_LABELS[idKey];
+  if (mappedById && (!trimmed || trimmed.toLowerCase() === idKey || /^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(trimmed))) {
+    return mappedById;
+  }
+  const mappedByRaw = trimmed ? KNOWN_AGENT_SLUG_LABELS[trimmed.toLowerCase()] : undefined;
+  return mappedByRaw ?? (trimmed || agentId);
+}
+
     const agentMap = new Map();
     const catalogAgents = Array.isArray(projection.agent_catalog) ? projection.agent_catalog : [];
     for (const candidate of catalogAgents) {
@@ -260,7 +293,7 @@ export function createMaterialsSpaceService({
       if (!id) continue;
       agentMap.set(id, {
         id,
-        displayName: asString(a?.display_name) ?? id,
+        displayName: resolveHumanAgentName(id, asString(a?.display_name)),
         ...(asString(a?.short_label) ? { shortLabel: asString(a?.short_label) } : {}),
         ...(asString(a?.domain_id) ? { domainId: asString(a?.domain_id) } : {}),
         projectCount: 0
@@ -283,7 +316,7 @@ export function createMaterialsSpaceService({
       if (aid && !agentMap.has(aid)) {
         agentMap.set(aid, {
           id: aid,
-          displayName: asString(ident?.agent_display_name) ?? aid,
+          displayName: resolveHumanAgentName(aid, asString(ident?.agent_display_name)),
           ...(asString(ident?.domain_id) ? { domainId: asString(ident?.domain_id) } : {}),
           projectCount: 0
         });
@@ -312,7 +345,7 @@ export function createMaterialsSpaceService({
       if (agentId !== "unknown" && !agentMap.has(agentId)) {
         agentMap.set(agentId, {
           id: agentId,
-          displayName: asString(p?.agent_display_name) ?? agentId,
+          displayName: resolveHumanAgentName(agentId, asString(p?.agent_display_name)),
           ...(asString(p?.domain_id) ? { domainId: asString(p?.domain_id) } : {}),
           projectCount: 0
         });

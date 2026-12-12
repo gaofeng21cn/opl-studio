@@ -8,6 +8,7 @@ import { createManagedUpdateMaintenance } from "../../src/host/managed-update-ma
 import { unsupportedNativeAppUpdate } from "../../plugins/core/opl-host-core/src/native-app-updater.mjs";
 
 import { resolveAgyManagedHomeDir } from "../../packages/host-kit/host-mcp-topology.mjs";
+import { ensureManagedGatewayCodexConfig } from "../../packages/host-kit/codex-model-access.mjs";
 
 export const HEADLESS_CANDIDATE_ACTION_ALLOWLIST = Object.freeze([
   "workspace_root_set",
@@ -108,6 +109,11 @@ export async function startHeadlessHost({
   onRequestRestart
 } = {}) {
   await access(path.join(config.webRoot, "index.html"));
+  try {
+    ensureManagedGatewayCodexConfig({ env });
+  } catch (error) {
+    process.stderr.write(`[OPL:gateway-secret] ${error?.code ?? error?.message ?? String(error)}\n`);
+  }
   let official;
   const resourcesPath = env.OPL_OFFICIAL_PROFILE_RESOURCES;
   if (resourcesPath) {

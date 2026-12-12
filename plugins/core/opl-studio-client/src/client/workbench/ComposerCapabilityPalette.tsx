@@ -8,6 +8,34 @@ import type {
 } from "../bridge/oplBridge";
 import type { AgentPackageSelectionIntent } from "./workbenchModel";
 
+const BUILTIN_SKILL_ZH_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  "skill-creator": "引导创建与规范化自定义技能包，沉淀可复用工作流。",
+  "skill-installer": "从受信任来源发现、校验并安装新的技能扩展。",
+  "openai-docs": "检索与查阅最新官方开发者文档与接口规范。",
+  imagegen: "根据描述生成或编辑图像素材。",
+  doc: "读取、整理并输出结构化文档。",
+  docs: "读取、整理并输出结构化文档。",
+  pdf: "提取、审阅并排版 PDF 文档内容。",
+  spreadsheet: "读取、统计与生成电子表格文件。",
+  spreadsheets: "读取、统计与生成电子表格文件。",
+  slides: "制作与编排演示文稿幻灯片。",
+  screenshot: "截取并检查当前窗口画面以辅助诊断。",
+  figma: "读取设计稿布局与组件样式，辅助前端实现。",
+  playwright: "在浏览器中自动打开页面并执行交互验证。"
+};
+
+function localizeSkillDescription(skill: CodexSkillCapability, locale: "zh" | "en"): string {
+  const raw = skill.description?.trim() ?? "";
+  if (locale !== "zh") return raw;
+  if (raw && /[\u4e00-\u9fff]/.test(raw)) return raw;
+  const key = skill.name.trim().replace(/^[$@]+/, "").toLowerCase();
+  if (BUILTIN_SKILL_ZH_DESCRIPTIONS[key]) return BUILTIN_SKILL_ZH_DESCRIPTIONS[key];
+  if (/creat(?:e|ing)\s+effective\s+skills/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-creator"];
+  if (/install\s+curated\s+skills|skill-installer/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["skill-installer"];
+  if (/openai\s+(?:developer\s+)?doc/i.test(raw)) return BUILTIN_SKILL_ZH_DESCRIPTIONS["openai-docs"];
+  return raw;
+}
+
 function focusableElements(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
   return Array.from(root.querySelectorAll<HTMLElement>(
@@ -178,7 +206,8 @@ export function ComposerCapabilityPalette({
     return catalog.skills.filter((skill) => {
       const key = skill.name.toLocaleLowerCase();
       if (!skill.enabled || seenSkillNames.has(key)) return false;
-      const matches = [skill.name, skill.description]
+      const description = localizeSkillDescription(skill, locale);
+      const matches = [skill.name, skill.description, description]
         .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
       if (matches) seenSkillNames.add(key);
       return matches;
@@ -269,7 +298,7 @@ export function ComposerCapabilityPalette({
               return (
                 <Button key={skill.path} variant="ghost" className="composer-palette-row" aria-pressed={selected} onClick={() => onToggleSkill(skill)}>
                   <span className="composer-palette-icon"><Sparkles aria-hidden="true" size={16} /></span>
-                  <span><strong>{skill.name}</strong><small>{skill.description}</small></span>
+                  <span><strong>{skill.name}</strong><small>{localizeSkillDescription(skill, locale)}</small></span>
                   {selected ? <Check aria-hidden="true" size={15} /> : null}
                 </Button>
               );

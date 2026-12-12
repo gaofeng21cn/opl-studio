@@ -1,3 +1,5 @@
+import http from "node:http";
+import net from "node:net";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
 import { pipeline } from "node:stream/promises";
 
@@ -324,6 +326,162 @@ function parseForwardedWorkspaceId(headers) {
   return trimmed;
 }
 
+function buildProxyUpstreamHeaders(reqHeaders, targetHost, embedSecret) {
+  const headers = {};
+  for (const [key, value] of Object.entries(reqHeaders ?? {})) {
+    const lower = key.toLowerCase();
+    if (
+      value === undefined
+      || ["host", "cookie", "authorization", "x-csrf-token", "origin", "referer", "connection", "accept-encoding"].includes(lower)
+      || lower.startsWith("sec-fetch-")
+    ) {
+      continue;
+    }
+    headers[lower] = value;
+  }
+  headers.host = targetHost;
+  headers["x-opl-workbench-embed"] = embedSecret;
+  headers["accept-encoding"] = "identity";
+  headers["sec-fetch-site"] = "same-origin";
+  return headers;
+}
+
+async function resolveEmbedTarget(hostCore, kind) {
+  const target = await hostCore.invoke("readWorkbenchEmbedTarget", { kind }).catch(() => null);
+  if (!target?.origin || !target?.embedSecret) return null;
+  try {
+    return { url: new URL(target.origin), embedSecret: target.embedSecret };
+  } catch {
+    return null;
+  }
+}
+
+async function proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind, prefix }) {
+  const auth = webAuth.requireSession(req);
+  if (!auth.ok) return authError(res, auth);
+  const resolved = await resolveEmbedTarget(hostCore, kind);
+  if (!resolved) {
+    res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    res.end("<!doctype html><html><body style=\"font-family:system-ui,sans-serif;padding:24px\">工作台尚未启动或暂不可用，请稍后重试。</body></html>");
+    return;
+  }
+  const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+  const stripped = reqUrl.pathname.slice(prefix.length);
+  const upstreamPath = `${stripped.startsWith("/") ? stripped : `/${stripped}`}${reqUrl.search}`;
+  const baseHref = `${webAuth.basePath(req)}proxy/${kind}/`;
+  const headers = buildProxyUpstreamHeaders(req.headers, resolved.url.host, resolved.embedSecret);
+
+  await new Promise((resolve) => {
+    const upstreamReq = http.request({
+      hostname: resolved.url.hostname,
+      port: Number(resolved.url.port),
+      path: upstreamPath,
+      method: req.method,
+      headers
+    }, (upstreamRes) => {
+      const responseHeaders = {};
+      for (const [key, value] of Object.entries(upstreamRes.headers)) {
+        const lower = key.toLowerCase();
+        if (value === undefined || ["content-security-policy", "x-frame-options", "transfer-encoding", "set-cookie"].includes(lower)) continue;
+        if (lower === "location" && typeof value === "string" && value.startsWith("/")) {
+          responseHeaders[lower] = `${baseHref}${value.slice(1)}`;
+        } else {
+          responseHeaders[lower] = value;
+        }
+      }
+      responseHeaders["x-frame-options"] = "SAMEORIGIN";
+      responseHeaders["cache-control"] = responseHeaders["cache-control"] ?? "no-store";
+      const contentType = String(upstreamRes.headers["content-type"] ?? "");
+      if (contentType.includes("text/html")) {
+        delete responseHeaders["content-length"];
+        const chunks = [];
+        let total = 0;
+        let overflow = false;
+        upstreamRes.on("data", (chunk) => {
+          total += chunk.length;
+          if (total <= 8 * 1024 * 1024) chunks.push(chunk);
+          else overflow = true;
+        });
+        upstreamRes.once("end", () => {
+          if (res.writableEnded) { resolve(); return; }
+          if (overflow) {
+            res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+            res.end("Upstream HTML response too large");
+            resolve();
+            return;
+          }
+          let html = Buffer.concat(chunks).toString("utf8");
+          if (/<base\s+href=/i.test(html)) {
+            html = html.replace(/<base\s+href=["'][^"']*["']\s*>/i, `<base href="${baseHref}">`);
+          } else {
+            html = html.replace(/<head(?:\s[^>]*)?>/i, (open) => `${open}<base href="${baseHref}">`);
+          }
+          res.writeHead(upstreamRes.statusCode ?? 200, responseHeaders);
+          res.end(html);
+          resolve();
+        });
+        return;
+      }
+      res.writeHead(upstreamRes.statusCode ?? 200, responseHeaders);
+      upstreamRes.pipe(res);
+      upstreamRes.once("end", resolve);
+    });
+    upstreamReq.on("error", () => {
+      if (!res.headersSent) json(res, 502, { error: { code: "workbench_proxy_unavailable", message: "Embedded workbench is unreachable", details: {} } });
+      else res.destroy();
+      resolve();
+    });
+    req.once("aborted", () => { upstreamReq.destroy(); resolve(); });
+    req.pipe(upstreamReq);
+  });
+}
+
+function registerWorkbenchUpgradeProxy(webServer, { hostCore, webAuth, kind, externalPath, upstreamPath }) {
+  if (typeof webServer.registerUpgrade !== "function") return null;
+  return webServer.registerUpgrade({
+    path: externalPath,
+    auth: "anonymous",
+    async handler(req, socket, head) {
+      const auth = webAuth.requireSession(req);
+      if (!auth.ok) {
+        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      const resolved = await resolveEmbedTarget(hostCore, kind);
+      if (!resolved) {
+        socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      const upstream = net.connect(Number(resolved.url.port), resolved.url.hostname);
+      const cleanup = () => {
+        if (!socket.destroyed) socket.destroy();
+        if (!upstream.destroyed) upstream.destroy();
+      };
+      socket.on("error", cleanup);
+      upstream.on("error", cleanup);
+      upstream.once("connect", () => {
+        const lines = [
+          `GET ${upstreamPath} HTTP/1.1`,
+          `Host: ${resolved.url.host}`,
+          "Connection: Upgrade",
+          "Upgrade: websocket",
+          `x-opl-workbench-embed: ${resolved.embedSecret}`
+        ];
+        for (const [key, value] of Object.entries(req.headers ?? {})) {
+          const lower = key.toLowerCase();
+          if ((lower.startsWith("sec-websocket-") || lower === "sec-websocket-protocol") && value !== undefined) {
+            lines.push(`${key}: ${Array.isArray(value) ? value.join(", ") : value}`);
+          }
+        }
+        upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+        if (head?.length) upstream.write(head);
+        upstream.pipe(socket);
+        socket.pipe(upstream);
+      });
+    }
+  });
+}
+
 export function registerOplHttpRoutes(webServer, hostCore, {
   webAuth,
   stagedInputs,
@@ -339,7 +497,63 @@ export function registerOplHttpRoutes(webServer, hostCore, {
   };
   hostCore.on("event", emitEvent);
 
+  const loginCsp = webAuth.deploymentMode === "cloud"
+    ? "default-src 'none'; script-src 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'unsafe-inline'; connect-src 'self' https://cloudflareinsights.com; form-action 'self'; frame-ancestors 'none'"
+    : "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
+
   const disposers = [
+    webServer.register({
+      kind: "exact",
+      path: "/proxy/teams",
+      auth: "anonymous",
+      handler(req, res) {
+        const auth = webAuth.requireSession(req);
+        if (!auth.ok) return authError(res, auth);
+        res.writeHead(302, { location: `${webAuth.basePath(req)}proxy/teams/`, "cache-control": "no-store" });
+        res.end();
+      }
+    }),
+    webServer.register({
+      kind: "prefix",
+      path: "/proxy/teams/",
+      auth: "anonymous",
+      handler(req, res) {
+        return proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind: "teams", prefix: "/proxy/teams" });
+      }
+    }),
+    webServer.register({
+      kind: "exact",
+      path: "/proxy/superagent",
+      auth: "anonymous",
+      handler(req, res) {
+        const auth = webAuth.requireSession(req);
+        if (!auth.ok) return authError(res, auth);
+        res.writeHead(302, { location: `${webAuth.basePath(req)}proxy/superagent/`, "cache-control": "no-store" });
+        res.end();
+      }
+    }),
+    webServer.register({
+      kind: "prefix",
+      path: "/proxy/superagent/",
+      auth: "anonymous",
+      handler(req, res) {
+        return proxyWorkbenchHttp(req, res, { hostCore, webAuth, kind: "superagent", prefix: "/proxy/superagent" });
+      }
+    }),
+    registerWorkbenchUpgradeProxy(webServer, {
+      hostCore,
+      webAuth,
+      kind: "teams",
+      externalPath: "/proxy/teams/api/remote.mux",
+      upstreamPath: "/api/remote.mux"
+    }),
+    registerWorkbenchUpgradeProxy(webServer, {
+      hostCore,
+      webAuth,
+      kind: "superagent",
+      externalPath: "/proxy/superagent/api/remote.mux",
+      upstreamPath: "/api/remote.mux"
+    }),
     webServer.register({
       kind: "exact",
       path: "/healthz",
@@ -373,7 +587,7 @@ export function registerOplHttpRoutes(webServer, hostCore, {
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
-          "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
+          "content-security-policy": loginCsp
         });
         res.end(webAuth.loginHtml());
       }
@@ -393,7 +607,7 @@ export function registerOplHttpRoutes(webServer, hostCore, {
           }
           const result = webAuth.checkLogin(req, value.username, value.password);
           if (!result.ok) return authError(res, result);
-          json(res, 200, { authenticated: true, ...webAuth.issueSession(res, req) });
+          json(res, 200, { authenticated: true, ...webAuth.issueSession(res, req, { remember: value.remember !== false }) });
         } catch (error) {
           errorResponse(res, error);
         }
@@ -493,7 +707,7 @@ export function registerOplHttpRoutes(webServer, hostCore, {
   return async () => {
     closing = true;
     hostCore.off("event", emitEvent);
-    for (const dispose of disposers.reverse()) dispose();
+    for (const dispose of disposers.filter(Boolean).reverse()) dispose();
     for (const [client, heartbeat] of eventClients) {
       clearInterval(heartbeat);
       client.end();

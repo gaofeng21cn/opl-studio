@@ -56,8 +56,8 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
       en: "Multi-agent collaborative conversations and shared task workbench."
     },
     permissionsI18n: {
-      zh: ["复用当前 Codex 会话与线程", "向侧边栏与设置「扩展与能力」注册独立卡片"],
-      en: ["Reuses active Codex conversations and threads", "Registers sidebar and Capabilities settings slots"]
+      zh: ["复用当前对话线程", "向侧边栏与设置「扩展与能力」注册独立卡片"],
+      en: ["Reuses active conversations and threads", "Registers sidebar and Capabilities settings slots"]
     }
   },
   {
@@ -73,7 +73,7 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     labelI18n: { zh: "Superagent 工单台", en: "Superagent Tickets" },
     descriptionI18n: {
       zh: "面向外部 GitHub / 飞书来单的无人值守工单台与自治工作流。",
-      en: "Unattended external ticket intake and autonomous Codex engineering workflows."
+      en: "Unattended external ticket intake and autonomous engineering workflows."
     },
     permissionsI18n: {
       zh: ["读写选定工作区目录中的项目文件", "运行本地自治任务编排 Web 服务"],
@@ -95,8 +95,8 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
       en: "Runs domain mini-apps and review boards inside sandboxed interactive frames."
     },
     permissionsI18n: {
-      zh: ["在沙箱 iframe 中渲染领域界面并同步主题/字号", "复用当前线程的 Codex 工具授权流"],
-      en: ["Renders domain UI inside sandboxed iframe with theme sync", "Shares active thread tool authorization approvals"]
+      zh: ["在安全隔离窗口中渲染领域界面并同步主题/字号", "复用当前对话的工具授权流"],
+      en: ["Renders domain UI inside an isolated frame with theme sync", "Shares active thread tool authorization approvals"]
     }
   },
   {
@@ -108,13 +108,13 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canToggle: true,
     canInstall: false,
     canUninstall: false,
-    labelI18n: { zh: "素材空间", en: "Materials Space" },
+    labelI18n: { zh: "资料空间", en: "Materials Space" },
     descriptionI18n: {
-      zh: "按项目工作区浏览与预览标准智能体产出的 deliverables 与文件。",
+      zh: "按项目工作区浏览与预览智能体产出的交付成果与文件。",
       en: "Browse and preview user-facing deliverables across registered project workspaces."
     },
     permissionsI18n: {
-      zh: ["只读扫描与预览已注册项目工作区产物", "向左侧导航注入独立「素材空间」工作区视图"],
+      zh: ["只读扫描与预览已注册项目工作区成果", "向左侧导航注入独立「资料空间」工作区视图"],
       en: ["Reads registered project workspace deliverables", "Registers the dedicated Materials Space navigation view"]
     }
   },
@@ -148,12 +148,12 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canUninstall: false,
     labelI18n: { zh: "OPL Flow 总控", en: "OPL Flow Control Tower" },
     descriptionI18n: {
-      zh: "个人跨 Codex / AntiGravity / OPL DSH 与多机器 Beads/Dolt 长期目标总账与自动路由控制塔（仅在已启用 opl-flow Package 时条件挂载）。",
-      en: "Cross-carrier personal Beads/Dolt objective ledger and zero-token auto-router control tower (conditionally mounted when opl-flow is enabled)."
+      zh: "跨端与多环境共享的长期目标总账与自动路由控制塔（启用对应目标管理扩展后显示）。",
+      en: "Cross-carrier personal objective ledger and auto-router control tower (shown when OPL Flow is enabled)."
     },
     permissionsI18n: {
-      zh: ["通过 Framework 公开 RPC 读取 opl-flow 决策看板并执行审批/投递/路由控制", "按 jump_mode 切换或拉起宿主原生会话，不自建第二套聊天框"],
-      en: ["Reads opl-flow decision dashboard and executes actions via Framework RPC", "Switches to or launches native host threads per jump_mode"]
+      zh: ["通过后台服务读取 OPL Flow 决策看板并执行审批/投递/路由控制", "按路由模式切换或拉起对应会话，不自建第二套聊天框"],
+      en: ["Reads OPL Flow decision dashboard and executes actions via host RPC", "Switches to or launches native threads per route mode"]
     }
   },
   {
@@ -172,8 +172,8 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
       en: "Connect Weixin to the current OPL App conversation."
     },
     permissionsI18n: {
-      zh: ["经扫码授权后收发微信消息", "将微信会话绑定到当前设备的 Codex 线程"],
-      en: ["Send and receive Weixin messages after QR authorization", "Bind Weixin conversations to this device’s Codex threads"]
+      zh: ["经扫码授权后收发微信消息", "将微信会话绑定到当前设备的对话线程"],
+      en: ["Send and receive Weixin messages after QR authorization", "Bind Weixin conversations to this device’s conversation threads"]
     }
   },
   {
@@ -223,10 +223,10 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canToggle: false,
     canInstall: false,
     canUninstall: false,
-    labelI18n: { zh: "Codex 原生执行桥", en: "Codex Native Bridge" },
+    labelI18n: { zh: "对话执行桥", en: "Assistant Execution Bridge" },
     descriptionI18n: {
-      zh: "连接本机 Codex App Server 与模型、会话及 MCP 通道。",
-      en: "Connects local Codex App Server for models, threads, and MCP tools."
+      zh: "连接执行引擎与模型、会话及工具通道。",
+      en: "Connects execution runtime for models, threads, and MCP tools."
     },
     permissionsI18n: {
       zh: ["必需运行时核心，随 OPL 自动维护"],
@@ -299,10 +299,10 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canToggle: false,
     canInstall: false,
     canUninstall: false,
-    labelI18n: { zh: "DSH 工具代理 MCP", en: "DSH Tool MCP" },
+    labelI18n: { zh: "工作台工具协议扩展", en: "Workbench Tool MCP" },
     descriptionI18n: {
-      zh: "向 Codex 暴露授权后的 DSH 与领域工作区工具。",
-      en: "Exposes authorized DSH and workspace tools to Codex."
+      zh: "向对话助手开放已授权的工作台与领域工作区工具。",
+      en: "Exposes authorized workbench and workspace tools to the assistant."
     },
     permissionsI18n: {
       zh: ["必需工具协议核心，随 OPL 自动维护"],
@@ -337,10 +337,10 @@ export const DSH_PLUGIN_DESCRIPTORS = Object.freeze([
     canToggle: false,
     canInstall: false,
     canUninstall: false,
-    labelI18n: { zh: "Codex 工作台托管基座", en: "Codex Workbench Runtime" },
+    labelI18n: { zh: "子工作台托管基座", en: "Child Workbench Runtime" },
     descriptionI18n: {
-      zh: "为自治/协作子工作台提供统一的 Codex 进程与认证托管。",
-      en: "Hosts shared Codex child-workbench lifecycle and auth bridging."
+      zh: "为协作与自治子工作台提供统一的进程与认证托管。",
+      en: "Hosts shared child-workbench lifecycle and auth bridging."
     },
     permissionsI18n: {
       zh: ["必需运行时共享包，随 OPL 自动维护"],

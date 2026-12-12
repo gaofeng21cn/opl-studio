@@ -10,9 +10,10 @@ import { SettingRow, SettingsGroup, StatusValue } from "../primitives";
 import { RuntimeActionButton } from "../actions";
 
 import type { SettingsPageContext } from "../useSettingsPageContext";
-export function ResourcesSettingsPage({ model, resourceFocus, onPickKnowledgeDirectory, onRefresh, projection, actionBusyKey, dockerDiagnostic, settings, zh, capabilityCatalog, capabilityStatus, onAction, onApproveConnectionAccess, onOpenSoftwareCenter, navigate, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "model" | "resourceFocus" | "onPickKnowledgeDirectory" | "onRefresh" | "projection" | "actionBusyKey" | "dockerDiagnostic" | "settings" | "zh" | "capabilityCatalog" | "capabilityStatus" | "onAction" | "onApproveConnectionAccess" | "onOpenSoftwareCenter" | "navigate" | "renderSettingsContributions" | "renderSettingsGroupSlot">) {
+export function ResourcesSettingsPage({ model, resourceFocus, onPickKnowledgeDirectory, onRefresh, projection, actionBusyKey, dockerDiagnostic, carrierDiagnostics, settings, zh, capabilityCatalog, capabilityStatus, onAction, onApproveConnectionAccess, onOpenSoftwareCenter, navigate, renderSettingsContributions, renderSettingsGroupSlot }: Pick<SettingsPageContext, "model" | "resourceFocus" | "onPickKnowledgeDirectory" | "onRefresh" | "projection" | "actionBusyKey" | "dockerDiagnostic" | "settings" | "zh" | "capabilityCatalog" | "capabilityStatus" | "onAction" | "onApproveConnectionAccess" | "onOpenSoftwareCenter" | "navigate" | "renderSettingsContributions" | "renderSettingsGroupSlot"> & { carrierDiagnostics?: SettingsPageContext["carrierDiagnostics"] }) {
 
       const [section, setSection] = useState<"libraries" | "remote">(resourceFocus?.section ?? "libraries");
+      const dockerWebui = carrierDiagnostics?.carrier === "docker_webui";
       const remoteConnections = renderSettingsContributions?.("resources");
       const dockerActions = projection?.dockerWebui.actions ?? [];
       const diagnoseAction = dockerActions.find((action) => action.actionId === "settings_diagnose_docker_webui");
@@ -44,9 +45,11 @@ export function ResourcesSettingsPage({ model, resourceFocus, onPickKnowledgeDir
             </SettingRow>}
           </SettingsGroup>
           {renderSettingsGroupSlot?.("resources")}
-          <LinkCompanionSection locale={settings.locale} onOpenAccount={() => navigate("account")} />
+          <LinkCompanionSection locale={settings.locale} dockerWebui={dockerWebui} onOpenAccount={() => navigate("account")} />
           <SettingsGroup title={settings.locale === "zh" ? "网页访问" : "Web access"}>
-            <SettingRow label={zh ? "部署网页端" : "Deploy WebUI"} detail={zh ? "网页端独立部署。指南包含安装、访问认证、数据目录和启动步骤。" : "WebUI is a separate deployment. The guide covers installation, authentication, data directories and startup."}><a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/oci-distribution.md">{zh ? "配置指南" : "Setup guide"}</a></SettingRow>
+            {dockerWebui
+              ? <SettingRow label={zh ? "当前运行模式" : "Active runtime mode"} detail={zh ? "当前工作区运行于容器化网页端，已内置会话鉴权与持久化存储。" : "This workspace is running in managed WebUI container mode with built-in authentication and persistent storage."}><StatusValue status="ready" locale={settings.locale} /></SettingRow>
+              : <SettingRow label={zh ? "部署网页端" : "Deploy WebUI"} detail={zh ? "网页端独立部署。指南包含安装、访问认证、数据目录和启动步骤。" : "WebUI is a separate deployment. The guide covers installation, authentication, data directories and startup."}><a className="settings-support-link" target="_blank" rel="noreferrer" href="https://github.com/gaofeng21cn/opl-studio/blob/main/docs/oci-distribution.md">{zh ? "配置指南" : "Setup guide"}</a></SettingRow>}
             <SettingRow label={settings.locale === "zh" ? "运行检查" : "Runtime check"} detail={diagnosticStatus === "checking"
               ? (settings.locale === "zh" ? "正在读取运行环境" : "Reading the runtime")
               : dockerPresentation.detail}>

@@ -25,9 +25,18 @@ function deploymentUrl(path: string): string {
   return new URL(`.${path}`, document.baseURI).href;
 }
 
+const activeEventClosers = new Set<() => void>();
+
+function closeAllActiveServerEvents(): void {
+  for (const close of [...activeEventClosers]) {
+    close();
+  }
+}
+
 function requireAuthentication(response: Response): void {
   if (response.status !== 401) return;
   csrfTokenPromise = undefined;
+  closeAllActiveServerEvents();
   globalThis.location?.replace(deploymentUrl("/login"));
   throw new WebTransportError("authentication_required", "Authentication required");
 }
@@ -67,9 +76,27 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     });
   }
   requireAuthentication(response);
-  const value = await response.json() as T & {
-    error?: { code?: string; message?: string; details?: Record<string, unknown> };
-  };
+  const rawText = await response.text();
+  let parsed: unknown = null;
+  if (rawText.trim()) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  } else if (response.ok) {
+    parsed = {};
+  }
+  const value = parsed && typeof parsed === "object"
+    ? parsed as T & { error?: { code?: string; message?: string; details?: Record<string, unknown> } }
+    : null;
+  if (!value) {
+    throw new WebTransportError(
+      "web_transport_invalid_response",
+      `Web transport failed with HTTP ${response.status}`,
+      { status: response.status, preview: rawText.slice(0, 200) }
+    );
+  }
   const previewResult = url.startsWith("/api/workspace/preview/") && "ok" in value;
   if (!response.ok || (value.error && !previewResult)) {
     throw new WebTransportError(
@@ -149,11 +176,57 @@ function connectServerEvents(
   eventSourceUrl: string,
   onEvent: (event: OplBridgeEvent) => void
 ): () => void {
-  const source = new EventSource(eventSourceUrl);
-  source.onopen = () => onEvent(normalizeBridgeEvent({ type: "bridge.ready", source: eventSourceUrl }, "web_transport_sse"));
-  source.onmessage = (message) => onEvent(parseEventSourceMessage(message.data, "web_transport_sse"));
-  source.onerror = () => onEvent(normalizeBridgeEvent({ type: "bridge.error", source: eventSourceUrl }, "web_transport_sse"));
-  return () => source.close();
+  let disposed = false;
+  let source: EventSource | null = null;
+
+  const closeSource = () => {
+    if (!source) return;
+    source.onopen = null;
+    source.onmessage = null;
+    source.onerror = null;
+    source.close();
+    source = null;
+  };
+
+  const openSource = () => {
+    if (disposed || source) return;
+    const next = new EventSource(eventSourceUrl);
+    next.onopen = () => {
+      if (!disposed) onEvent(normalizeBridgeEvent({ type: "bridge.ready", source: eventSourceUrl }, "web_transport_sse"));
+    };
+    next.onmessage = (message) => {
+      if (!disposed) onEvent(parseEventSourceMessage(message.data, "web_transport_sse"));
+    };
+    next.onerror = () => {
+      if (!disposed) onEvent(normalizeBridgeEvent({ type: "bridge.error", source: eventSourceUrl }, "web_transport_sse"));
+    };
+    source = next;
+  };
+
+  openSource();
+  activeEventClosers.add(closeSource);
+
+  const onPageHide = () => closeSource();
+  const onBeforeUnload = () => closeSource();
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (!disposed && event.persisted) openSource();
+  };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pageshow", onPageShow);
+  }
+
+  return () => {
+    disposed = true;
+    activeEventClosers.delete(closeSource);
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pageshow", onPageShow);
+    }
+    closeSource();
+  };
 }
 
 async function downloadWorkspaceEndpoint(endpoint: string, request: { relativePath?: string; action: string }) {
@@ -167,8 +240,14 @@ async function downloadWorkspaceEndpoint(endpoint: string, request: { relativePa
   }));
   requireAuthentication(response);
   if (!response.ok) {
-    const value = await response.json();
-    throw new WebTransportError(value.error?.code ?? "workspace_download_failed", value.error?.message ?? "Unable to download workspace file");
+    const rawText = await response.text();
+    let value: { error?: { code?: string; message?: string } } | null = null;
+    try {
+      value = rawText.trim() ? JSON.parse(rawText) : null;
+    } catch {
+      value = null;
+    }
+    throw new WebTransportError(value?.error?.code ?? "workspace_download_failed", value?.error?.message ?? "Unable to download workspace file");
   }
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");

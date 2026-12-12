@@ -46,6 +46,7 @@ export function writeWebUiImageManifests(env = process.env) {
     base_image_family: 'node:26-bookworm-slim',
     webui_package: { name: 'opl-studio', source_commit: env.OPL_SOURCE_REVISION },
     app_source_commit: env.OPL_APP_REF,
+    ...(env.OPL_APP_VERSION?.trim() ? { app_version: env.OPL_APP_VERSION.trim() } : {}),
     data_dir: '/data', projects_dir: '/projects', seed_dir: `${containerRoot}/seed`,
     seed_metadata: `${containerRoot}/seed/metadata.json`, seed_strategy: 'payload_preheated',
     official_profile_resources: `${containerRoot}/resources/opl-official-profile`,

@@ -203,7 +203,10 @@ export function useSettingsPageContext({
   const zh = settings.locale === "zh";
   const issues: Array<{ id: string; title: string; detail: string; destination: SettingsDestinationId }> = mergeBackgroundTaskIssue(startupCheck.issues, runtime?.runway, zh);
   if (stateFailed) issues.push({ id: "state", title: zh ? "状态刷新失败" : "Status refresh failed", detail: zh ? "显示上次成功读取的结果，请重试。" : "Showing the last successful read. Please retry.", destination: "diagnostics" });
-  if (projection?.codex.accessStatus && statusTone(projection.codex.accessStatus) === "attention") issues.push({ id: "access", title: zh ? "模型访问需要处理" : "Model access needs attention", detail: zh ? "检查账户连接与模型来源。" : "Check your account and model source.", destination: "account" });
+  const hasAccessIssue = issues.some((issue) => issue.destination === "account" || issue.id === "startup:codex_config" || issue.id === "access");
+  if (!hasAccessIssue && projection?.codex.accessStatus && statusTone(projection.codex.accessStatus) === "attention") {
+    issues.push({ id: "access", title: zh ? "模型访问需要处理" : "Model access needs attention", detail: zh ? "检查账户连接与模型来源。" : "Check your account and model source.", destination: "account" });
+  }
   for (const carrier of runtime?.carriers.items ?? []) {
     if (statusTone(carrier.status) === "attention") issues.push({ id: `runtime:${carrier.packageId}`, title: carrier.label, detail: zh ? "运行环境检查需要处理，可能影响此能力的任务执行。" : "Runtime checks need attention and may affect this capability.", destination: "services" });
   }

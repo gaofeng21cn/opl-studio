@@ -56,7 +56,7 @@ export function FeatureStatusPanel({ features, locale, destination, onNavigate, 
       <p>{zh ? feature.nextStep : 'Open the related page for results, configuration, and actions.'}</p>
       {!feature.affectsCodex && <small>{zh ? '此功能的异常不会阻塞普通对话。' : 'Failure of this feature does not block ordinary conversations.'}</small>}
       {destination !== feature.destination && <p><button type="button" onClick={() => onNavigate(feature.destination)}>{zh ? '打开功能页面' : 'Open feature page'}</button></p>}
-      <details className="feature-status-source"><summary>{zh ? '状态来源' : 'State source'}</summary><dl><dt>Owner</dt><dd>{feature.owner}</dd><dt>Source</dt><dd>{feature.sourceRef}</dd><dt>ID</dt><dd>{feature.featureId}</dd></dl></details>
+      <details className="feature-status-source"><summary>{zh ? '状态来源' : 'State source'}</summary><dl><dt>{zh ? '负责模块' : 'Owner'}</dt><dd>{feature.owner}</dd><dt>{zh ? '来源路径' : 'Source'}</dt><dd>{feature.sourceRef}</dd><dt>ID</dt><dd>{feature.featureId}</dd></dl></details>
       {destination !== 'overview' && feature.featureId === 'B0-12' && !feature.sourceRef.startsWith('workbench_services.') && feature.actions.map(action => <FeatureAction key={action.id} action={action} feature={feature} locale={locale} onAction={onAction} busy={busy} />)}
       {!feature.actions.length && !feature.sourceRef.startsWith('workbench_services.') && feature.owner !== 'OPL Studio' && !feature.affectsCodex && <p>{zh ? '当前没有可直接执行的操作；刷新后仍不可用时，请在对应页面完成配置。' : 'No executable action is projected. Refresh or configure the service on its page.'}</p>}
     </details>)}

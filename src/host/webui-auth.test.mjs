@@ -181,3 +181,25 @@ test("Workspace sessions take precedence over a retained root cookie without aut
   const invalidSpecific = request({ cookie: `${auth.cookieName}=invalid-specific-session; ${cookie}` });
   assert.equal(auth.requireSession(invalidSpecific).status, 401);
 });
+
+test("login page includes 30-day persistence checkbox, mobile box-sizing, and non-remember session cookies omit Max-Age", async () => {
+  const auth = await createWebUiAuth({
+    env: {
+      OPL_WEBUI_DEPLOYMENT_MODE: "cloud",
+      OPL_WEBUI_PASSWORD: "correct",
+      OPL_WEBUI_SESSION_SECRET: "0123456789abcdef0123456789abcdef"
+    }
+  });
+  const html = auth.loginHtml();
+  assert.match(html, /box-sizing:\s*border-box/);
+  assert.match(html, /name="remember"/);
+  assert.match(html, /保持登录 30 天/);
+
+  const persistentRes = response();
+  auth.issueSession(persistentRes, request(), { remember: true });
+  assert.match(persistentRes.headers.get("set-cookie"), /Max-Age=2592000/);
+
+  const ephemeralRes = response();
+  auth.issueSession(ephemeralRes, request(), { remember: false });
+  assert.doesNotMatch(ephemeralRes.headers.get("set-cookie"), /Max-Age=/);
+});

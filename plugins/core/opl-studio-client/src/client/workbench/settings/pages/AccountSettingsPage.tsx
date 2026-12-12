@@ -30,8 +30,12 @@ export function AccountSettingsPage({ gatewayAction, actionViewModel, onGatewayL
         || editingAccess;
       const showAccountDetails = gatewayAccountReady && !editingAccess;
       const showManualKeySummary = gatewayConnectionState === "manual_key" && !editingAccess;
+      const isManagedGatewayKey = gatewayConnectionState === "manual_key" && (
+        projection?.codex.modelAccessSource === "opl_gateway"
+        || /gateway/i.test(projection?.codex.providerName ?? "")
+      );
       const accessModeLabel = gatewayConnectionState === "manual_key"
-        ? (settings.locale === "zh" ? "API Key" : "API Key")
+        ? (isManagedGatewayKey ? (settings.locale === "zh" ? "OPL Gateway（托管密钥）" : "OPL Gateway (managed key)") : "API Key")
         : (settings.locale === "zh" ? "OPL Gateway 账户" : "OPL Gateway account");
       return (
         <>

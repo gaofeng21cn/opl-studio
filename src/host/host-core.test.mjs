@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { CodexAppServerTransport, threadPermissionOverrides, turnPermissionOverrides } from "../../plugins/core/opl-codex-native/src/app-server-transport.mjs";
 import { ChannelBindingStore } from "@gaofeng21cn/opl-host-kit/channel-bindings";
+import { ensureManagedGatewayCodexConfig, resolveCodexModelAccess } from "@gaofeng21cn/opl-host-kit/codex-model-access";
 import { startFakeOpld } from "./fixtures/fake-opld.mjs";
 import { OplHostCore } from "../../plugins/core/opl-host-core/src/service.mjs";
 import { createLinkHostClient, findOplBinary, resolveOplStateDir } from "../../plugins/core/opl-host-core/src/link-host-client.mjs";
@@ -1007,9 +1008,14 @@ test("Docker projects application.systemInfo.logDir as read-only /data/logs", as
     owner: "one-person-lab-app_native_host",
     carrier: "docker_webui",
     status: "available",
-    application: { systemInfo: { logDir: "/data/logs" } },
-    setLogDirectorySupported: false,
-    reasonCode: "docker_log_directory_is_read_only"
+    application: {
+      systemInfo: {
+        logDir: "/data/opl/state/logs",
+        platform: process.platform,
+        arch: process.arch
+      }
+    },
+    setLogDirectorySupported: false
   });
 });
 
@@ -1260,4 +1266,58 @@ test("OpldClient unrefs idle sockets when no RPC or event listener is active", {
   const [evt] = await received;
   assert.equal(evt.method, "event.pack.catalog.changed");
   await listeningClient.close();
+});
+
+test("ensureManagedGatewayCodexConfig wires mounted secret into CODEX_HOME config.toml idempotently and OplHostCore invokes it on start", async (t) => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "opl-managed-gateway-"));
+  const codexHome = path.join(tmpDir, "codex");
+  const secretFile = path.join(tmpDir, "opl_gateway_api_key");
+  await writeFile(secretFile, "sk-managed-test-key\n", { mode: 0o600 });
+  t.after(() => rm(tmpDir, { recursive: true, force: true }));
+
+  const env = {
+    HOME: tmpDir,
+    CODEX_HOME: codexHome,
+    OPL_DATA_DIR: tmpDir,
+    OPL_GATEWAY_API_KEY_FILE: secretFile,
+    OPL_GATEWAY_BASE_URL: "https://gateway.medopl.com/v1"
+  };
+
+  const first = ensureManagedGatewayCodexConfig({ env });
+  assert.equal(first.configured, true);
+  assert.equal(first.updated, true);
+  const configText = await readFile(path.join(codexHome, "config.toml"), "utf8");
+  assert.match(configText, /model_provider = "oplgateway"/);
+  assert.match(configText, /\[model_providers\.oplgateway\]/);
+  assert.match(configText, /experimental_bearer_token = "sk-managed-test-key"/);
+
+  const second = ensureManagedGatewayCodexConfig({ env });
+  assert.equal(second.configured, true);
+  assert.equal(second.updated, false);
+
+  const resolved = resolveCodexModelAccess({ env, stateDir: path.join(tmpDir, "state") });
+  assert.equal(resolved.ready, true);
+  assert.equal(resolved.apiKey, "sk-managed-test-key");
+  assert.equal(resolved.discoveryBaseUrl, "https://gateway.medopl.com/v1");
+
+  const coreDir = path.join(tmpDir, "core-start");
+  const coreCodexHome = path.join(coreDir, "codex");
+  const transport = new CodexAppServerTransport({
+    command: process.execPath, args: [fixture], cwd: coreDir, env: process.env,
+    requestTimeoutMs: 2_000, turnTimeoutMs: 2_000
+  });
+  const core = createStandaloneHostCore({
+    transport,
+    opl: { readState: async () => ({ profile: "fast", app_state: {} }) },
+    env: {
+      HOME: coreDir,
+      CODEX_HOME: coreCodexHome,
+      OPL_DATA_DIR: coreDir,
+      OPL_GATEWAY_API_KEY_FILE: secretFile
+    }
+  });
+  t.after(() => core.close());
+  await core.start();
+  const bootedToml = await readFile(path.join(coreCodexHome, "config.toml"), "utf8");
+  assert.match(bootedToml, /model_provider = "oplgateway"/);
 });

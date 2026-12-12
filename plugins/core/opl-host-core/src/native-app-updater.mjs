@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { execFile } from "node:child_process";
 import path from "node:path";
 
@@ -45,9 +46,38 @@ function defaultExecute(executable, args, options) {
   });
 }
 
-function unsupportedUpdater(reasonCode = "native_host_required") {
+function normalizeVersionTag(value) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed ? trimmed.replace(/^v(?=\d)/i, "") : undefined;
+}
+
+function resolveConfiguredAppVersion(env = process.env) {
+  const explicit = normalizeVersionTag(
+    env.OPL_NATIVE_APP_UPDATE_CURRENT_VERSION?.trim() || env.OPL_APP_VERSION?.trim()
+  );
+  if (explicit) return explicit;
+  const manifestPath = env.OPL_IMAGE_MANIFEST_PATH?.trim();
+  if (!manifestPath) return undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    const candidate = typeof parsed?.app_version === "string"
+      ? parsed.app_version.trim()
+      : typeof parsed?.appVersion === "string"
+        ? parsed.appVersion.trim()
+        : "";
+    return normalizeVersionTag(candidate);
+  } catch {
+    return undefined;
+  }
+}
+
+function unsupportedUpdater(reasonCode = "native_host_required", { carrier, currentVersion } = {}) {
   return {
-    perform: async (operation) => unsupportedNativeAppUpdate(operation, reasonCode)
+    perform: async (operation) => ({
+      ...unsupportedNativeAppUpdate(operation, reasonCode),
+      ...(carrier ? { carrierAdapter: carrier } : {}),
+      ...(currentVersion ? { currentVersion } : {})
+    })
   };
 }
 
@@ -196,10 +226,16 @@ export function createNativeAppUpdater({
 export function createNativeAppUpdaterFromEnvironment({ env = process.env, execute = defaultExecute } = {}) {
   const carrier = env.OPL_NATIVE_APP_UPDATE_CARRIER?.trim();
   const executable = env.OPL_NATIVE_APP_UPDATE_EXECUTABLE?.trim();
+  const currentVersion = resolveConfiguredAppVersion(env);
   const configured = carrier || executable || operations.some((operation) => (
     env[`OPL_NATIVE_APP_UPDATE_${operation.toUpperCase()}_ARGS_JSON`] !== undefined
   ));
-  if (!configured) return unsupportedUpdater();
+  if (!configured) {
+    return unsupportedUpdater("native_host_required", {
+      carrier: carrier || (env.HOME === "/data" && env.OPL_DATA_DIR === "/data" && env.OPL_WORKSPACE_ROOT === "/projects" ? "docker_webui" : undefined),
+      currentVersion
+    });
+  }
 
   try {
     const commands = Object.fromEntries(operations.map((operation) => [operation, {
@@ -213,11 +249,11 @@ export function createNativeAppUpdaterFromEnvironment({ env = process.env, execu
     return createNativeAppUpdater({
       carrier,
       commands,
-      currentVersion: env.OPL_NATIVE_APP_UPDATE_CURRENT_VERSION?.trim() || undefined,
+      currentVersion,
       execute,
       timeoutMs: timeoutValue ? Number(timeoutValue) : 120_000
     });
   } catch {
-    return unsupportedUpdater("carrier_update_config_invalid");
+    return unsupportedUpdater("carrier_update_config_invalid", { carrier, currentVersion });
   }
 }

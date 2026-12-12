@@ -38,6 +38,7 @@ import {
   isActivelyRunningItem,
   isAttentionStatus,
   localizeActionTitle,
+  localizeAgentDisplayName,
   localizeOwnerName,
   localizePrimaryState,
   localizedStageName,
@@ -260,7 +261,7 @@ export function RuntimeStatusPanel({
         restoreAction: "Restore"
       };
 
-  const effectiveAgents = useMemo(() => deriveEffectiveAgents(projection), [projection]);
+  const effectiveAgents = useMemo(() => deriveEffectiveAgents(projection, locale), [projection, locale]);
   const projects = useMemo(
     () => (projection?.projects ?? []).filter((project) => agentId === "all" || project.agentId === agentId),
     [agentId, projection?.projects]
@@ -285,8 +286,8 @@ export function RuntimeStatusPanel({
     [libraryItems]
   );
   const groupedProjects = useMemo(
-    () => groupRuntimeItemsByProject(items, projects),
-    [items, projects]
+    () => groupRuntimeItemsByProject(items, projects, locale),
+    [items, projects, locale]
   );
 
   const runningCount = libraryItems.filter((item) => isActivelyRunningItem(item)).length;
@@ -480,7 +481,7 @@ export function RuntimeStatusPanel({
             <h3>{item.title}</h3>
             <span className="runtime-agent-tag">
               <UserRound aria-hidden="true" size={13} />
-              <span>{item.agentDisplayName}</span>
+              <span>{localizeAgentDisplayName(item.agentId, item.agentDisplayName, locale)}</span>
             </span>
           </button>
           <div className="runtime-row-inline-actions">
@@ -669,7 +670,7 @@ export function RuntimeStatusPanel({
                   }}
                 >
                   <div className="runtime-spotlight-head">
-                    <span>{item.agentDisplayName} · {item.projectDisplayName}</span>
+                    <span>{localizeAgentDisplayName(item.agentId, item.agentDisplayName, locale)} · {item.projectDisplayName}</span>
                     <small>{formatDuration(item.elapsedMs, locale)}</small>
                   </div>
                   <strong>{item.title}</strong>
