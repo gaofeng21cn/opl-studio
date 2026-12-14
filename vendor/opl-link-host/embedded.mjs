@@ -1,10 +1,10 @@
 // src/companion.ts
-import { randomBytes, randomUUID as randomUUID3 } from "node:crypto";
+import { randomBytes as randomBytes2, randomUUID as randomUUID4 } from "node:crypto";
 import { realpath as realpath3 } from "node:fs/promises";
 import { hostname as hostname2 } from "node:os";
-import { join as join7 } from "node:path";
+import { join as join9 } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify6 } from "node:util";
 import { gzip } from "node:zlib";
 
 // src/push.ts
@@ -237,34 +237,493 @@ function sealPushDelivery(plaintext, { apnsToken, publicKey: publicKey2, sandbox
 }
 
 // src/desktop.ts
+import { execFile as execFileCallback3 } from "node:child_process";
+import { randomBytes, randomUUID as randomUUID2 } from "node:crypto";
+import { existsSync as existsSync2 } from "node:fs";
+import { mkdir as mkdir4, open as open4, readFile as readFile3, rename as rename4, rm as rm4, stat as stat4 } from "node:fs/promises";
+import { homedir as homedir2, hostname, tmpdir } from "node:os";
+import { dirname as dirname4, join as join5, posix as posixPath3 } from "node:path";
+import { promisify as promisify3 } from "node:util";
+
+// src/crossdesk-sidecar.ts
+import { execFile as execFileCallback2, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir as mkdir3, open as open3, readFile as readFile2, rename as rename3, rm as rm3, stat as stat3 } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname as dirname3, join as join4, posix as posixPath2, resolve as resolve3 } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify as promisify2 } from "node:util";
+
+// src/crossdesk-installer.ts
 import { execFile as execFileCallback } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { homedir, hostname } from "node:os";
-import { join as join3 } from "node:path";
+import { chmod, mkdir as mkdir2, open as open2, readdir, readFile, rename as rename2, rm as rm2, stat as stat2 } from "node:fs/promises";
+import { dirname as dirname2, join as join3, posix as posixPath, resolve as resolve2, sep } from "node:path";
 import { promisify } from "node:util";
-var execFile = promisify(execFileCallback);
-var DESKTOP_STATE_FILE = "desktop.json", DEFAULT_DESK_URL = "https://desk.medopl.com", DEVICE_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
+var execFile = promisify(execFileCallback), CROSSDESK_INSTALL_RECEIPT_SCHEMA = "opl_crossdesk_install_receipt.v1";
+var DEFAULT_OPL_MIRROR_BASE = ["https:", "", "dl.medopl.com"].join("/"), GITHUB_OPL_ORG_BASE = ["https:", "", "github.com", "gaofeng21cn"].join("/"), MAX_ARCHIVE_BYTES = 96 * 1024 * 1024, MAX_UNCOMPRESSED_BYTES = 192 * 1024 * 1024;
+var SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+function cleanStr(value) {
+  if (typeof value != "string") return;
+  let trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function resolveCrossDeskPlatformKey(platform = process.platform, arch = process.arch) {
+  if (platform === "darwin")
+    return arch === "arm64" ? "darwin-arm64" : arch === "x64" ? "darwin-x64" : void 0;
+  if (platform === "win32")
+    return arch === "x64" || arch === "arm64" ? "win32-x64" : void 0;
+}
+function sanitizeArchiveEntryPath(rawName) {
+  let cleaned = rawName.replace(/\\/g, "/").replace(/^\.\/+/, "").trim();
+  if (!cleaned || cleaned.startsWith("/") || /^[A-Za-z]:/.test(cleaned)) return;
+  let norm = posixPath.normalize(cleaned);
+  if (!(!norm || norm === "." || norm.startsWith("../") || norm === ".." || norm.includes("/../")) && !norm.split("/").some((seg) => seg === ".DS_Store" || seg.startsWith("._")))
+    return norm;
+}
+function resolveCrossDeskInstallReceiptPath(sidecarDir) {
+  return join3(sidecarDir, "install-receipt.json");
+}
+function resolveCrossDeskRuntimeRoot(sidecarDir) {
+  return join3(sidecarDir, "runtime");
+}
+async function readVerifiedCrossDeskInstallReceipt(sidecarDir, options = {}) {
+  let receiptPath = resolveCrossDeskInstallReceiptPath(sidecarDir), raw;
+  try {
+    raw = await readPrivateJson(receiptPath, 32 * 1024);
+  } catch {
+    return;
+  }
+  if (!isRecord(raw) || raw.schema !== CROSSDESK_INSTALL_RECEIPT_SCHEMA) return;
+  let platformKey = cleanStr(raw.platformKey);
+  if (!platformKey || options.platformKey && platformKey !== options.platformKey) return;
+  let slotId = cleanStr(raw.slotId), binaryRelPath = cleanStr(raw.binaryRelPath), sha2562 = cleanStr(raw.sha256), version = cleanStr(raw.version) ?? "unknown", asset = cleanStr(raw.asset) ?? "", sourceUrl = cleanStr(raw.sourceUrl) ?? "", installedAt = cleanStr(raw.installedAt) ?? "";
+  if (!slotId || !/^[0-9a-f]{12,64}$/i.test(slotId) || !binaryRelPath || !sha2562 || !SHA256_HEX_RE.test(sha2562))
+    return;
+  let safeRel = sanitizeArchiveEntryPath(binaryRelPath);
+  if (!safeRel) return;
+  let slotDir = join3(resolveCrossDeskRuntimeRoot(sidecarDir), slotId), binaryPath = resolve2(slotDir, ...safeRel.split("/"));
+  if (binaryPath.startsWith(resolve2(slotDir) + sep)) {
+    try {
+      let info = await stat2(binaryPath);
+      if (!info.isFile() || info.size <= 0) return;
+    } catch {
+      return;
+    }
+    return {
+      receipt: {
+        schema: CROSSDESK_INSTALL_RECEIPT_SCHEMA,
+        platformKey,
+        version,
+        asset,
+        sha256: sha2562.toLowerCase(),
+        slotId,
+        binaryRelPath: safeRel,
+        sourceUrl,
+        installedAt
+      },
+      binaryPath
+    };
+  }
+}
+
+// src/crossdesk-sidecar.ts
+var execFile2 = promisify2(execFileCallback2), DEFAULT_CROSSDESK_HOST = "desk.medopl.com", DEFAULT_CROSSDESK_PORT = 443;
+var CROSSDESK_PASSWORD_RE = /^[A-Za-z0-9]{6}$/, DEVICE_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
 function cleanString(value) {
+  if (typeof value != "string") return;
+  let trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function windowsPathToWsl(rawPath) {
+  let normalized = rawPath.trim().replace(/\\/g, "/"), match = /^([a-zA-Z]):\/(.*)$/.exec(normalized);
+  if (match) return posixPath2.join("/mnt", match[1].toLowerCase(), match[2]);
+  if (normalized.startsWith("/")) return normalized;
+}
+function isWsl(platform = process.platform, env = process.env) {
+  if (platform !== "linux") return !1;
+  if (cleanString(env.WSL_DISTRO_NAME) || cleanString(env.WSL_INTEROP)) return !0;
+  if (env.OPL_DISABLE_WSL_PROBE === "1") return !1;
+  try {
+    return existsSync("/proc/sys/fs/binfmt_misc/WSLInterop");
+  } catch {
+    return !1;
+  }
+}
+function normalizeCrossDeskDeviceId(raw) {
+  let cleaned = cleanString(raw);
+  if (!cleaned) return;
+  let compact = cleaned.replace(/\s+/g, "");
+  return DEVICE_ID_RE.test(compact) ? compact : void 0;
+}
+function isValidCrossDeskPassword(value) {
+  return typeof value == "string" && CROSSDESK_PASSWORD_RE.test(value);
+}
+async function resolveCrossDeskConfigPath(options = {}) {
+  let platform = options.platform ?? process.platform, env = options.env ?? process.env, resolvedHome = options.home ?? (cleanString(env.HOME) || homedir());
+  if (platform === "win32") {
+    let localAppData = cleanString(env.LOCALAPPDATA) ?? join4(resolvedHome, "AppData", "Local");
+    return join4(localAppData, "CrossDesk", "config.ini");
+  }
+  if (isWsl(platform, env)) {
+    let overrideLocal = cleanString(env.OPL_WINDOWS_LOCALAPPDATA), convertedOverride = overrideLocal ? windowsPathToWsl(overrideLocal) : void 0;
+    if (convertedOverride)
+      return posixPath2.join(convertedOverride, "CrossDesk", "config.ini");
+    try {
+      let { stdout } = await execFile2("cmd.exe", ["/c", "echo", "%LOCALAPPDATA%"], { timeout: 3e3, windowsHide: !0, env }), rawLocal = cleanString(stdout.split(/\r?\n/)[0]);
+      if (rawLocal && !rawLocal.includes("%LOCALAPPDATA%")) {
+        let wslLocal = windowsPathToWsl(rawLocal);
+        if (wslLocal && existsSync(posixPath2.dirname(wslLocal)))
+          return posixPath2.join(wslLocal, "CrossDesk", "config.ini");
+      }
+    } catch {
+    }
+  }
+  let cacheHome = cleanString(env.XDG_CACHE_HOME) ?? join4(resolvedHome, ".cache");
+  return join4(cacheHome, "CrossDesk", "config.ini");
+}
+async function findCrossDeskBinary(options = {}) {
+  let env = options.env ?? process.env, platform = options.platform ?? process.platform, explicit = cleanString(env.OPL_CROSSDESK_BIN);
+  if (explicit) return findBinary(explicit, env);
+  if (platform === "darwin") {
+    let macBinary = await findBinary("/Applications/CrossDesk.app/Contents/MacOS/CrossDesk", env);
+    if (macBinary) return macBinary;
+  } else if (platform === "win32") {
+    let winBinary = await findBinary("C:\\Program Files\\CrossDesk\\CrossDesk.exe", env);
+    if (winBinary) return winBinary;
+  } else if (isWsl(platform, env)) {
+    let wslWinBin = "/mnt/c/Program Files/CrossDesk/CrossDesk.exe";
+    try {
+      if ((await stat3(wslWinBin)).isFile()) return wslWinBin;
+    } catch {
+    }
+  }
+  return findBinary("crossdesk", env);
+}
+async function readCrossDeskIni(filePath) {
+  let content;
+  try {
+    content = await readFile2(filePath, "utf8");
+  } catch {
+    return;
+  }
+  let cleanContent = content.replace(/^\uFEFF/, ""), out = {}, section = "";
+  for (let rawLine of cleanContent.split(/\r?\n/)) {
+    let trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith(";")) continue;
+    let secMatch = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (secMatch) {
+      section = secMatch[1].trim().toLowerCase();
+      continue;
+    }
+    if (section && section !== "settings") continue;
+    let eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) continue;
+    let key = trimmed.slice(0, eqIdx).trim(), val = trimmed.slice(eqIdx + 1).trim();
+    if (key === "enable_self_hosted")
+      out.enableSelfHosted = /^(true|1|yes)$/i.test(val);
+    else if (key === "signal_server_host" && val)
+      out.signalServerHost = val;
+    else if (key === "signal_server_port") {
+      let parsedPort = Number.parseInt(val, 10);
+      Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 && (out.signalServerPort = parsedPort);
+    }
+  }
+  return out;
+}
+function resolveCrossDeskSidecarDir(dataDir) {
+  return join4(dataDir, "crossdesk-host");
+}
+var WINDOWS_UNATTENDED_STATUS_MAX_AGE_MS = 6e4;
+function resolveWindowsUnattendedHostDir(options = {}) {
+  let platform = options.platform ?? process.platform, env = options.env ?? process.env;
+  if (platform === "win32") {
+    let programData = cleanString(env.OPL_WINDOWS_PROGRAMDATA) ?? cleanString(env.PROGRAMDATA) ?? "C:\\ProgramData";
+    return join4(programData, "CrossDeskUnattended", "host");
+  }
+  if (isWsl(platform, env)) {
+    let override = cleanString(env.OPL_WINDOWS_PROGRAMDATA), converted = override ? windowsPathToWsl(override) : void 0;
+    if (converted) return posixPath2.join(converted, "CrossDeskUnattended", "host");
+    if (existsSync("/mnt/c/ProgramData"))
+      return "/mnt/c/ProgramData/CrossDeskUnattended/host";
+  }
+}
+async function readActiveWindowsServiceStatus(options = {}) {
+  let platform = options.platform ?? process.platform, dir = resolveWindowsUnattendedHostDir({ platform, env: options.env });
+  if (!dir) return;
+  let parsed = await readCrossDeskSidecarStatusFile(dir, { checkPid: platform === "win32" });
+  if (!(!parsed || parsed.unattendedService !== !0 || parsed.running !== !0)) {
+    if (parsed.updatedAt) {
+      let updatedMs = Date.parse(parsed.updatedAt), nowMs = options.nowMs ?? Date.now();
+      if (Number.isFinite(updatedMs) && nowMs - updatedMs > WINDOWS_UNATTENDED_STATUS_MAX_AGE_MS)
+        return;
+    }
+    return { dir, status: parsed };
+  }
+}
+function ancestorDirs(startDir, depth = 6) {
+  let dirs = [], current = resolve3(startDir);
+  for (let i = 0; i < depth; i += 1) {
+    dirs.push(current);
+    let parent = dirname3(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return dirs;
+}
+async function findBundledCrossDeskHostBinary(options = {}) {
+  let env = options.env ?? process.env, platform = options.platform ?? process.platform, exeName = platform === "win32" ? "opl-crossdesk-host.exe" : "opl-crossdesk-host", explicit = cleanString(env.OPL_CROSSDESK_HOST_BIN);
+  if (explicit) {
+    let found = await findBinary(explicit, env);
+    if (found) return found;
+  }
+  if (options.dataDir) {
+    let platformKey = resolveCrossDeskPlatformKey(platform, options.arch ?? process.arch), verified = await readVerifiedCrossDeskInstallReceipt(
+      resolveCrossDeskSidecarDir(options.dataDir),
+      { ...platformKey ? { platformKey } : {} }
+    );
+    if (verified?.binaryPath) {
+      let found = await findBinary(verified.binaryPath, env);
+      if (found) return found;
+    }
+  }
+  let startDirs = options.hostDir ? [options.hostDir] : [
+    dirname3(process.execPath),
+    dirname3(fileURLToPath(import.meta.url))
+  ], candidateRelatives = platform === "win32" ? [
+    join4("helpers", "crossdesk-host", exeName),
+    join4("Helpers", "crossdesk-host", exeName),
+    join4("Helpers", exeName)
+  ] : [
+    join4("Helpers", exeName),
+    join4("Contents", "Helpers", exeName),
+    join4("helpers", "crossdesk-host", exeName)
+  ], seen = /* @__PURE__ */ new Set();
+  for (let base of startDirs)
+    for (let dir of ancestorDirs(base))
+      for (let rel of candidateRelatives) {
+        let candidate = join4(dir, rel);
+        if (seen.has(candidate)) continue;
+        seen.add(candidate);
+        let found = await findBinary(candidate, env);
+        if (found) return found;
+      }
+  return findBinary(exeName, env);
+}
+async function detectLegacyCrossDesk(options = {}) {
+  let env = options.env ?? process.env, platform = options.platform ?? process.platform, [configPath, binary] = await Promise.all([
+    resolveCrossDeskConfigPath({ platform, env, home: options.home }),
+    options.binaryOverride !== void 0 ? Promise.resolve(cleanString(options.binaryOverride)) : findCrossDeskBinary({ env, platform })
+  ]), stockDir = dirname3(configPath), [ini, directCache, nestedCache] = await Promise.all([
+    readCrossDeskIni(configPath),
+    stat3(join4(stockDir, "secure_cache_v3.enc")).then((info) => info.isFile()).catch(() => !1),
+    stat3(join4(stockDir, "cache", "secure_cache_v3.enc")).then((info) => info.isFile()).catch(() => !1)
+  ]), hasCache = directCache || nestedCache, selfHosted = ini?.enableSelfHosted === !0;
+  return {
+    detected: !!(binary || hasCache || selfHosted),
+    binaryFound: !!binary,
+    hasCache,
+    selfHosted,
+    configPath,
+    ...binary ? { binaryPath: binary } : {},
+    ...ini?.signalServerHost ? { serverHost: ini.signalServerHost } : {},
+    ...ini?.signalServerPort ? { serverPort: ini.signalServerPort } : {}
+  };
+}
+function isPidAlive(pid) {
+  try {
+    return process.kill(pid, 0), !0;
+  } catch (error) {
+    return errorCode(error) === "EPERM";
+  }
+}
+async function readCrossDeskSidecarStatusFile(sidecarDir, options = {}) {
+  let statusFile = join4(sidecarDir, "status.json"), raw;
+  try {
+    let info = await stat3(statusFile);
+    if (!info.isFile() || info.size > 64 * 1024) return;
+    raw = await readFile2(statusFile, "utf8");
+  } catch {
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed != "object" || Array.isArray(parsed)) return;
+  let record = parsed, pid = typeof record.pid == "number" && Number.isInteger(record.pid) && record.pid > 0 ? record.pid : void 0, running = typeof record.running == "boolean" ? record.running : void 0, connected = typeof record.connected == "boolean" ? record.connected : void 0;
+  options.checkPid !== !1 && running && pid !== void 0 && !isPidAlive(pid) && (running = !1, connected = !1);
+  let permissions;
+  if (record.permissions && typeof record.permissions == "object" && !Array.isArray(record.permissions)) {
+    let p = record.permissions;
+    permissions = {
+      ...typeof p.screenRecording == "boolean" ? { screenRecording: p.screenRecording } : {},
+      ...typeof p.accessibility == "boolean" ? { accessibility: p.accessibility } : {}
+    };
+  }
+  let serverPort = typeof record.serverPort == "number" && Number.isInteger(record.serverPort) && record.serverPort > 0 && record.serverPort <= 65535 ? record.serverPort : void 0;
+  return {
+    ...running !== void 0 ? { running } : {},
+    ...connected !== void 0 ? { connected } : {},
+    ...typeof record.unattendedService == "boolean" ? { unattendedService: record.unattendedService } : {},
+    ...normalizeCrossDeskDeviceId(record.deviceId) ? { deviceId: normalizeCrossDeskDeviceId(record.deviceId) } : {},
+    ...cleanString(record.serverHost) ? { serverHost: cleanString(record.serverHost) } : {},
+    ...serverPort !== void 0 ? { serverPort } : {},
+    ...typeof record.hasPassword == "boolean" ? { hasPassword: record.hasPassword } : {},
+    ...typeof record.passwordApplied == "boolean" ? { passwordApplied: record.passwordApplied } : {},
+    ...permissions ? { permissions } : {},
+    ...pid !== void 0 ? { pid } : {},
+    ...cleanString(record.lastError) ? { lastError: cleanString(record.lastError) } : {},
+    ...cleanString(record.updatedAt) ? { updatedAt: cleanString(record.updatedAt) } : {}
+  };
+}
+
+// src/desktop.ts
+var execFile3 = promisify3(execFileCallback3), DESKTOP_STATE_SCHEMA = "opl_link_desktop.v1", DESKTOP_STATE_FILE = "desktop.json", DEFAULT_DESK_ORIGIN = "https://desk.medopl.com", DEFAULT_DESK_URL = DEFAULT_DESK_ORIGIN, DEVICE_ID_RE2 = /^[A-Za-z0-9_-]{6,32}$/, PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789", ADMIN_REFUSAL_RE = /administrative privileges required|requires elevation|permission denied|access is denied/i;
+function cleanString2(value) {
   if (typeof value != "string") return;
   let trimmed = value.trim();
   return trimmed || void 0;
 }
 function normalizeDeviceId(raw) {
-  let value = cleanString(raw);
+  let value = cleanString2(raw);
   if (!value) return;
   let candidate = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1);
-  return candidate && DEVICE_ID_RE.test(candidate) ? candidate : void 0;
+  return candidate && DEVICE_ID_RE2.test(candidate) ? candidate : void 0;
 }
-function tomlConfigPaths(platform, env, home) {
-  let resolvedHome = home ?? (env.HOME?.trim() || homedir());
-  if (platform === "darwin")
-    return [join3(resolvedHome, "Library", "Preferences", "com.carriez.RustDesk", "RustDesk.toml")];
-  if (platform === "win32") {
-    let appData = env.APPDATA?.trim() || join3(resolvedHome, "AppData", "Roaming");
-    return [join3(appData, "RustDesk", "config", "RustDesk.toml")];
+function generateSafePassword(length = 16) {
+  let bytes = randomBytes(length * 2), out = "", limit = 256 - 256 % PASSWORD_ALPHABET.length;
+  for (let i = 0; i < bytes.length && out.length < length; i++) {
+    let byte = bytes[i];
+    byte < limit && (out += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]);
   }
-  let configHome = env.XDG_CONFIG_HOME?.trim() || join3(resolvedHome, ".config");
-  return [join3(configHome, "rustdesk", "RustDesk.toml")];
+  for (; out.length < length; )
+    out += PASSWORD_ALPHABET[randomBytes(1)[0] % PASSWORD_ALPHABET.length];
+  return out;
+}
+function sanitizeTomlSingleQuoted(value) {
+  return value.replace(/['\r\n\0]/g, "");
+}
+function stripTomlQuotes(raw) {
+  let trimmed = raw.trim();
+  return trimmed.startsWith("'") && trimmed.endsWith("'") || trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed;
+}
+async function resolveRustDeskConfigDir(options = {}) {
+  let platform = options.platform ?? process.platform, env = options.env ?? process.env, resolvedHome = options.home ?? (cleanString2(env.HOME) || homedir2());
+  if (platform === "darwin")
+    return join5(resolvedHome, "Library", "Preferences", "com.carriez.RustDesk");
+  if (platform === "win32") {
+    let appData = cleanString2(env.APPDATA) ?? join5(resolvedHome, "AppData", "Roaming");
+    return join5(appData, "RustDesk", "config");
+  }
+  if (isWsl(platform, env)) {
+    let overrideAppData = cleanString2(env.OPL_WINDOWS_APPDATA), convertedOverride = overrideAppData ? windowsPathToWsl(overrideAppData) : void 0;
+    if (convertedOverride)
+      return posixPath3.join(convertedOverride, "RustDesk", "config");
+    try {
+      let { stdout } = await execFile3("cmd.exe", ["/c", "echo", "%APPDATA%"], { timeout: 3e3, windowsHide: !0, env }), rawAppData = cleanString2(stdout.split(/\r?\n/)[0]);
+      if (rawAppData && !rawAppData.includes("%APPDATA%")) {
+        let wslAppData = windowsPathToWsl(rawAppData);
+        if (wslAppData && existsSync2(posixPath3.dirname(wslAppData)))
+          return posixPath3.join(wslAppData, "RustDesk", "config");
+      }
+    } catch {
+    }
+  }
+  let configHome = cleanString2(env.XDG_CONFIG_HOME) ?? join5(resolvedHome, ".config");
+  return join5(configHome, "rustdesk");
+}
+async function resolveTomlPaths(options = {}) {
+  let configDir = await resolveRustDeskConfigDir(options);
+  return {
+    configDir,
+    primaryToml: join5(configDir, "RustDesk.toml"),
+    networkToml: join5(configDir, "RustDesk2.toml")
+  };
+}
+async function readRustDesk2Config(filePath) {
+  let content;
+  try {
+    content = await readFile3(filePath, "utf8");
+  } catch {
+    return;
+  }
+  let result = {}, section = "";
+  for (let rawLine of content.split(/\r?\n/)) {
+    let trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    let secMatch = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (secMatch) {
+      section = secMatch[1].trim().toLowerCase();
+      continue;
+    }
+    let kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(trimmed);
+    if (!kv) continue;
+    let key = kv[1], value = stripTomlQuotes(kv[2]);
+    !section && key === "rendezvous_server" ? result.rendezvousServer = value : section === "options" && (key === "custom-rendezvous-server" ? result.customRendezvousServer = value : key === "relay-server" ? result.relayServer = value : key === "api-server" ? result.apiServer = value : key === "key" ? result.key = value : key === "verification-method" && (result.verificationMethod = value));
+  }
+  return result;
+}
+async function writeRustDesk2Config(filePath, {
+  serverHost,
+  relayHost,
+  apiServer,
+  key,
+  verificationMethod = "use-both-passwords"
+}) {
+  let existing = await readFile3(filePath, "utf8").catch(() => ""), cleanHost = sanitizeTomlSingleQuoted(serverHost.trim()), cleanRelay = sanitizeTomlSingleQuoted((relayHost || serverHost).trim()), cleanApi = sanitizeTomlSingleQuoted(apiServer.trim()), cleanKey = sanitizeTomlSingleQuoted(key.trim()), cleanVerif = sanitizeTomlSingleQuoted(verificationMethod.trim() || "use-both-passwords"), lines2 = existing ? existing.replace(/\r\n/g, `
+`).split(`
+`) : [];
+  for (; lines2.length > 0 && lines2.at(-1) === ""; ) lines2.pop();
+  let firstSectionIdx = lines2.findIndex((line) => /^\[[^\]]+\]\s*$/.test(line.trim())), topLines = firstSectionIdx === -1 ? [...lines2] : lines2.slice(0, firstSectionIdx), restLines = firstSectionIdx === -1 ? [] : lines2.slice(firstSectionIdx), foundRendezvous = !1, hasNatType = !1, hasSerial = !1, nextTopLines = topLines.map((line) => {
+    let trimmed = line.trim(), kv = /^([A-Za-z0-9_-]+)\s*=/.exec(trimmed);
+    return kv ? kv[1] === "rendezvous_server" ? (foundRendezvous = !0, `rendezvous_server = '${cleanHost}:21116'`) : (kv[1] === "nat_type" && (hasNatType = !0), kv[1] === "serial" && (hasSerial = !0), line) : line;
+  });
+  foundRendezvous || nextTopLines.unshift(`rendezvous_server = '${cleanHost}:21116'`), hasNatType || nextTopLines.push("nat_type = 1"), hasSerial || nextTopLines.push("serial = 0");
+  let managedOptions = [
+    ["custom-rendezvous-server", `'${cleanHost}'`],
+    ["relay-server", `'${cleanRelay}'`],
+    ["api-server", `'${cleanApi}'`],
+    ["key", `'${cleanKey}'`],
+    ["verification-method", `'${cleanVerif}'`]
+  ], managedMap = new Map(managedOptions), optionsStart = restLines.findIndex((line) => line.trim().toLowerCase() === "[options]"), nextRestLines;
+  if (optionsStart === -1)
+    nextRestLines = [
+      ...restLines,
+      ...restLines.length > 0 ? [""] : [],
+      "[options]",
+      ...managedOptions.map(([k, v]) => `${k} = ${v}`)
+    ];
+  else {
+    let optionsEnd = restLines.findIndex((line, idx) => idx > optionsStart && /^\[[^\]]+\]\s*$/.test(line.trim()));
+    optionsEnd === -1 && (optionsEnd = restLines.length);
+    let seen = /* @__PURE__ */ new Set(), before = restLines.slice(0, optionsStart + 1), body = restLines.slice(optionsStart + 1, optionsEnd).map((line) => {
+      let kv = /^([A-Za-z0-9_-]+)\s*=/.exec(line.trim());
+      return kv && managedMap.has(kv[1]) ? (seen.add(kv[1]), `${kv[1]} = ${managedMap.get(kv[1])}`) : line;
+    });
+    for (; body.length > 0 && body.at(-1) === ""; ) body.pop();
+    for (let [k, v] of managedOptions)
+      seen.has(k) || body.push(`${k} = ${v}`);
+    let after = restLines.slice(optionsEnd);
+    nextRestLines = [...before, ...body, ...after.length > 0 ? ["", ...after] : []];
+  }
+  let output = [...nextTopLines, "", ...nextRestLines].join(`
+`) + `
+`;
+  await mkdir4(dirname4(filePath), { recursive: !0, mode: 448 });
+  let tempPath = `${filePath}.${randomUUID2()}.tmp`;
+  try {
+    let file = await open4(tempPath, "wx", 384);
+    try {
+      await file.writeFile(output, "utf8"), await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename4(tempPath, filePath);
+  } finally {
+    await rm4(tempPath, { force: !0 });
+  }
 }
 function encodeRustDeskConfig({
   host,
@@ -272,7 +731,7 @@ function encodeRustDeskConfig({
   apiServer,
   key
 }) {
-  let cleanHost = required(host, "host", 253).trim(), cleanRelay = cleanString(relayHost) ?? cleanHost, cleanApi = cleanString(apiServer) ?? `https://${cleanHost}`, cleanKey = cleanString(key), payload = {
+  let cleanHost = required(host, "host", 253).trim(), cleanRelay = cleanString2(relayHost) ?? cleanHost, cleanApi = cleanString2(apiServer) ?? `https://${cleanHost}`, cleanKey = cleanString2(key), payload = {
     host: cleanHost,
     relay: cleanRelay,
     api: cleanApi,
@@ -281,88 +740,473 @@ function encodeRustDeskConfig({
   return Array.from(b64).reverse().join("");
 }
 async function findRustDeskBinary(options = {}) {
-  let env = options.env ?? process.env, platform = options.platform ?? process.platform, explicit = cleanString(env.OPL_RUSTDESK_BIN);
-  if (explicit) {
-    let found = await findBinary(explicit, env);
-    if (found) return found;
-  }
+  let env = options.env ?? process.env, platform = options.platform ?? process.platform, explicit = cleanString2(env.OPL_RUSTDESK_BIN);
+  if (explicit) return findBinary(explicit, env);
   if (platform === "darwin") {
     let macBinary = await findBinary("/Applications/RustDesk.app/Contents/MacOS/RustDesk", env);
     if (macBinary) return macBinary;
   } else if (platform === "win32") {
     let winBinary = await findBinary("C:\\Program Files\\RustDesk\\rustdesk.exe", env);
     if (winBinary) return winBinary;
+  } else if (isWsl(platform, env)) {
+    let wslWinBin = "/mnt/c/Program Files/RustDesk/rustdesk.exe";
+    try {
+      if ((await stat4(wslWinBin)).isFile()) return wslWinBin;
+    } catch {
+    }
   }
   return findBinary("rustdesk", env);
+}
+async function runRustDeskCli(binary, args, env) {
+  try {
+    let { stdout, stderr } = await execFile3(binary, args, { timeout: 8e3, windowsHide: !0, env }), combined = `${stdout ?? ""}
+${stderr ?? ""}`;
+    return ADMIN_REFUSAL_RE.test(combined) ? { ok: !1, requiresAdmin: !0, stdout: stdout ?? "", code: "EACCES" } : { ok: !0, requiresAdmin: !1, stdout: stdout ?? "" };
+  } catch (error) {
+    let errRec = isRecord(error) ? error : {}, combined = `${typeof errRec.stdout == "string" ? errRec.stdout : ""}
+${typeof errRec.stderr == "string" ? errRec.stderr : ""}`, requiresAdmin = ADMIN_REFUSAL_RE.test(combined), code = typeof errRec.code == "string" || typeof errRec.code == "number" ? String(errRec.code) : "unknown";
+    return { ok: !1, requiresAdmin, stdout: "", code };
+  }
+}
+async function applyRustDeskPasswordElevated({
+  binary,
+  password,
+  env = process.env,
+  platform = process.platform
+}) {
+  if (platform !== "darwin")
+    return {
+      ok: !1,
+      warning: "Interactive password elevation is only supported on macOS; set permanent password in RustDesk Settings -> Security"
+    };
+  let tmpPath = join5(tmpdir(), `opl-rd-pwd-${randomUUID2()}.tmp`), script = [
+    "on run argv",
+    "  set tmpFile to item 1 of argv",
+    "  set rdBin to item 2 of argv",
+    '  set innerCmd to "pwd=$(cat \\"$1\\") && rm -f \\"$1\\" && exec \\"$2\\" --password \\"$pwd\\""',
+    '  set shellCmd to "/bin/sh -c " & quoted form of innerCmd & " _ " & quoted form of tmpFile & " " & quoted form of rdBin',
+    '  do shell script shellCmd with administrator privileges with prompt "OPL Fleet Link \u9700\u8981\u4E00\u6B21\u6027\u7BA1\u7406\u5458\u6388\u6743\uFF0C\u4EE5\u5C06\u6258\u7BA1\u8FDE\u63A5\u7801\u5199\u5165\u672C\u673A RustDesk \u56FA\u5B9A\u5BC6\u7801\u3002"',
+    "end run"
+  ].join(`
+`);
+  try {
+    let file = await open4(tmpPath, "wx", 384);
+    try {
+      await file.writeFile(password, "utf8"), await file.sync();
+    } finally {
+      await file.close();
+    }
+    let { stdout, stderr } = await execFile3("/usr/bin/osascript", ["-e", script, tmpPath, binary], {
+      timeout: 6e4,
+      env
+    }), combined = `${stdout ?? ""}
+${stderr ?? ""}`;
+    return ADMIN_REFUSAL_RE.test(combined) ? {
+      ok: !1,
+      warning: "RustDesk CLI still requires administrator privileges; confirm permanent password in RustDesk Settings -> Security"
+    } : { ok: !0 };
+  } catch (error) {
+    let errRec = isRecord(error) ? error : {}, combined = `${typeof errRec.message == "string" ? errRec.message : ""}
+${typeof errRec.stderr == "string" ? errRec.stderr : ""}`;
+    return /-128\b|user cancel|canceled/i.test(combined) ? {
+      ok: !1,
+      cancelled: !0,
+      warning: "Administrator authorization was cancelled; server config is active via RustDesk2.toml, permanent password remains pending"
+    } : {
+      ok: !1,
+      warning: "Elevated RustDesk password update failed; set/confirm permanent password in RustDesk Settings -> Security"
+    };
+  } finally {
+    await rm4(tmpPath, { force: !0 });
+  }
 }
 async function readRustDeskDeviceId(binary, options = {}) {
   let env = options.env ?? process.env, platform = options.platform ?? process.platform;
   if (binary)
     try {
-      let { stdout } = await execFile(binary, ["--get-id"], { timeout: 4e3, windowsHide: !0, env }), parsed = normalizeDeviceId(stdout);
+      let { stdout } = await execFile3(binary, ["--get-id"], { timeout: 4e3, windowsHide: !0, env }), parsed = normalizeDeviceId(stdout);
       if (parsed) return parsed;
     } catch {
     }
-  for (let configPath of tomlConfigPaths(platform, env, options.home))
-    try {
-      let content = await readFile(configPath, "utf8"), match = /(?:^|\r?\n)\s*id\s*=\s*['"]([A-Za-z0-9_-]{6,32})['"]/.exec(content);
-      if (match?.[1]) return match[1];
-    } catch {
-    }
+  let tomlPath = options.primaryToml ?? (await resolveTomlPaths({ platform, env, home: options.home })).primaryToml;
+  try {
+    let content = await readFile3(tomlPath, "utf8"), match = /(?:^|\r?\n)\s*id\s*=\s*['"]([A-Za-z0-9_-]{6,32})['"]/.exec(content);
+    if (match?.[1]) return match[1];
+  } catch {
+  }
 }
 async function readStoredDesktopState(dataDir) {
   try {
-    let raw = await readPrivateJson(join3(dataDir, DESKTOP_STATE_FILE), 65536);
+    let raw = await readPrivateJson(join5(dataDir, DESKTOP_STATE_FILE), 65536);
     if (isRecord(raw)) return raw;
   } catch {
   }
+}
+async function fetchDeskPublicConfig(deskOrigin = DEFAULT_DESK_ORIGIN, fetchImplementation = fetch) {
+  let parsed;
+  try {
+    parsed = new URL(deskOrigin);
+  } catch {
+    throw new LinkError("invalid_desk_origin", "Desk origin must be a valid HTTPS URL");
+  }
+  let isLoopback = parsed.protocol === "http:" && ["127.0.0.1", "localhost"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !isLoopback)
+    throw new LinkError("invalid_desk_origin", "Desk origin must use HTTPS");
+  let endpoint = new URL("/api/rustdesk/public-config", parsed.origin).href, response;
+  try {
+    response = await fetchImplementation(endpoint, {
+      method: "GET",
+      redirect: "error",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(8e3)
+    });
+  } catch {
+    throw new LinkError("desk_public_config_unreachable", "Failed to reach OPL Desk public config endpoint", 503);
+  }
+  if (!response.ok)
+    throw await response.body?.cancel().catch(() => {
+    }), new LinkError("desk_public_config_unavailable", `OPL Desk public config returned HTTP ${response.status}`, 503);
+  let data = fields(await response.json().catch(() => {
+  })), host = cleanString2(data.host), key = cleanString2(data.key);
+  if (data.ok !== !0 || data.configured !== !0 || !host || !key)
+    throw new LinkError("desk_public_config_unconfigured", "OPL Desk RustDesk server is not configured", 503);
+  let relayHost = cleanString2(data.relay) ?? host, apiServer = cleanString2(data.api_server) ?? parsed.origin, encodedConfig = cleanString2(data.encoded_config) ?? encodeRustDeskConfig({ host, relayHost, apiServer, key }), deskUrl = parsed.origin;
+  return { host, relayHost, apiServer, key, encodedConfig, deskUrl };
+}
+async function installRustDeskBinary(options = {}) {
+  let env = options.env ?? process.env, platform = options.platform ?? process.platform;
+  if (platform === "darwin") {
+    let brew = await findBinary("brew", env) ?? await findBinary("/opt/homebrew/bin/brew", env) ?? await findBinary("/usr/local/bin/brew", env);
+    if (!brew)
+      return { installed: !1, warning: "Homebrew is unavailable; install RustDesk manually from https://rustdesk.com" };
+    try {
+      return await execFile3(brew, ["install", "--cask", "rustdesk"], {
+        timeout: 18e4,
+        env: { ...env, HOMEBREW_NO_AUTO_UPDATE: "1" }
+      }), { installed: !0 };
+    } catch {
+      return { installed: !1, warning: "Homebrew could not install RustDesk automatically" };
+    }
+  }
+  if (platform === "win32" || isWsl(platform, env)) {
+    let winget = await findBinary(platform === "win32" ? "winget" : "winget.exe", env);
+    if (!winget)
+      return { installed: !1, warning: "winget is unavailable; install RustDesk manually from https://rustdesk.com" };
+    try {
+      return await execFile3(
+        winget,
+        ["install", "--id", "RustDesk.RustDesk", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"],
+        { timeout: 18e4, windowsHide: !0, env }
+      ), { installed: !0 };
+    } catch {
+      return { installed: !1, warning: "winget could not install RustDesk automatically" };
+    }
+  }
+  return { installed: !1, warning: "Automatic RustDesk installation is unavailable on this Linux distribution" };
+}
+async function readCrossDeskStatus({
+  dataDir,
+  includeSecret = !1,
+  sidecarStatus,
+  sidecarPassword,
+  env = process.env,
+  platform = process.platform,
+  home,
+  binaryOverride,
+  sidecarBinaryOverride
+} = {}) {
+  let [configPath, binary, bundledBinary, stored, rawDiskSidecar, winService] = await Promise.all([
+    resolveCrossDeskConfigPath({ platform, env, home }),
+    binaryOverride !== void 0 ? Promise.resolve(cleanString2(binaryOverride)) : findCrossDeskBinary({ env, platform }),
+    sidecarBinaryOverride !== void 0 ? Promise.resolve(cleanString2(sidecarBinaryOverride)) : findBundledCrossDeskHostBinary({ env, platform, dataDir }),
+    dataDir ? readStoredDesktopState(dataDir) : Promise.resolve(void 0),
+    !sidecarStatus && dataDir ? readCrossDeskSidecarStatusFile(resolveCrossDeskSidecarDir(dataDir)) : Promise.resolve(void 0),
+    sidecarStatus ? Promise.resolve(void 0) : readActiveWindowsServiceStatus({ platform, env })
+  ]), diskSidecar = rawDiskSidecar ?? winService?.status, [ini, legacy] = await Promise.all([
+    readCrossDeskIni(configPath),
+    detectLegacyCrossDesk({ env, platform, home, binaryOverride })
+  ]), storedPassword = isValidCrossDeskPassword(sidecarPassword) ? sidecarPassword : isValidCrossDeskPassword(stored?.crossdeskPassword) ? stored.crossdeskPassword : void 0, hasManagedPassword = !!(sidecarStatus?.hasManagedPassword || diskSidecar?.hasPassword || storedPassword), storedDeviceId = normalizeDeviceId(stored?.crossdeskDeviceId), storedEnabled = typeof stored?.crossdeskEnabled == "boolean" ? stored.crossdeskEnabled : void 0, resolvedInstallState = sidecarStatus?.installState ?? (binary || bundledBinary || winService ? "installed" : "not_installed");
+  if (!!(sidecarStatus?.managed || !sidecarStatus?.legacyPreserved && diskSidecar && (diskSidecar.running || diskSidecar.deviceId))) {
+    let running = sidecarStatus ? sidecarStatus.running : !!diskSidecar?.running, connected = sidecarStatus ? sidecarStatus.connected : !!(diskSidecar?.running && diskSidecar?.connected), unattendedService = !!(sidecarStatus?.unattendedService || diskSidecar?.unattendedService), deviceId = normalizeDeviceId(sidecarStatus?.deviceId ?? diskSidecar?.deviceId) ?? storedDeviceId, serverHost = sidecarStatus?.serverHost ?? diskSidecar?.serverHost ?? DEFAULT_CROSSDESK_HOST, serverPort = sidecarStatus?.serverPort ?? diskSidecar?.serverPort ?? DEFAULT_CROSSDESK_PORT, permissions = sidecarStatus?.permissions ?? diskSidecar?.permissions, sidecarConfigPath = sidecarStatus?.configPath ?? (winService ? join5(winService.dir, "config.ini") : void 0) ?? (dataDir ? join5(resolveCrossDeskSidecarDir(dataDir), "config.ini") : void 0);
+    return {
+      installed: !0,
+      selfHosted: !0,
+      enabled: storedEnabled ?? !0,
+      managed: !0,
+      running,
+      connected,
+      legacyPreserved: !1,
+      ...unattendedService ? { unattendedService: !0 } : {},
+      installState: "installed",
+      ...sidecarStatus?.installProgress !== void 0 ? { installProgress: sidecarStatus.installProgress } : {},
+      ...sidecarStatus?.installError ? { installError: sidecarStatus.installError } : {},
+      hasManagedPassword,
+      ...includeSecret && storedPassword ? { password: storedPassword } : {},
+      ...permissions ? { permissions } : {},
+      serverHost,
+      serverPort,
+      ...sidecarConfigPath ? { configPath: sidecarConfigPath } : {},
+      ...deviceId ? { deviceId } : {}
+    };
+  }
+  let legacyPreserved = !!(sidecarStatus?.legacyPreserved || legacy.detected);
+  return {
+    installed: !!(binary || bundledBinary),
+    selfHosted: ini?.enableSelfHosted === !0,
+    ...storedEnabled !== void 0 ? { enabled: storedEnabled } : {},
+    managed: !1,
+    ...sidecarStatus?.running !== void 0 ? { running: sidecarStatus.running } : {},
+    ...sidecarStatus?.connected !== void 0 ? { connected: sidecarStatus.connected } : {},
+    ...legacyPreserved ? { legacyPreserved: !0 } : {},
+    installState: resolvedInstallState,
+    ...sidecarStatus?.installProgress !== void 0 ? { installProgress: sidecarStatus.installProgress } : {},
+    ...sidecarStatus?.installError ? { installError: sidecarStatus.installError } : {},
+    hasManagedPassword,
+    ...includeSecret && storedPassword ? { password: storedPassword } : {},
+    ...sidecarStatus?.permissions ?? diskSidecar?.permissions ? { permissions: sidecarStatus?.permissions ?? diskSidecar?.permissions } : {},
+    ...ini?.signalServerHost ? { serverHost: ini.signalServerHost } : {},
+    ...ini?.signalServerPort ? { serverPort: ini.signalServerPort } : {},
+    ...ini ? { configPath } : {},
+    ...storedDeviceId ? { deviceId: storedDeviceId } : {}
+  };
 }
 async function readDesktopInfo({
   dataDir,
   includeSecret = !1,
   hostName = hostname(),
+  linkHostId,
+  sidecarStatus,
+  sidecarPassword,
   env = process.env,
   platform = process.platform,
   binaryOverride,
   home
 }) {
-  let stored = await readStoredDesktopState(dataDir), binary = binaryOverride !== void 0 ? cleanString(binaryOverride) : await findRustDeskBinary({ env, platform }), deviceId = await readRustDeskDeviceId(binary, { env, platform, home }) ?? normalizeDeviceId(stored?.deviceId), available = !!(binary || deviceId), serverHost = cleanString(stored?.serverHost), relayHost = cleanString(stored?.relayHost), apiServer = cleanString(stored?.apiServer), key = cleanString(stored?.key), deskUrl = cleanString(stored?.deskUrl) ?? DEFAULT_DESK_URL, configString = cleanString(stored?.configString) ?? (serverHost && key ? encodeRustDeskConfig({ host: serverHost, relayHost, apiServer, key }) : void 0), storedPassword = typeof stored?.password == "string" && stored.password.length > 0 ? stored.password : void 0;
+  let [stored, paths, binary, crossdesk] = await Promise.all([
+    readStoredDesktopState(dataDir),
+    resolveTomlPaths({ platform, env, home }),
+    binaryOverride !== void 0 ? Promise.resolve(cleanString2(binaryOverride)) : findRustDeskBinary({ env, platform }),
+    readCrossDeskStatus({ dataDir, includeSecret, sidecarStatus, sidecarPassword, env, platform, home })
+  ]), [liveId, liveToml] = await Promise.all([
+    readRustDeskDeviceId(binary, { env, platform, home, primaryToml: paths.primaryToml }),
+    readRustDesk2Config(paths.networkToml)
+  ]), deviceId = liveId ?? normalizeDeviceId(stored?.deviceId), resolvedLinkHostId = cleanString2(linkHostId) ?? cleanString2(stored?.linkHostId), available = !!(binary || deviceId), serverHost = cleanString2(liveToml?.customRendezvousServer) ?? cleanString2(stored?.serverHost), relayHost = cleanString2(liveToml?.relayServer) ?? cleanString2(stored?.relayHost), apiServer = cleanString2(liveToml?.apiServer) ?? cleanString2(stored?.apiServer), key = cleanString2(liveToml?.key) ?? cleanString2(stored?.key), deskUrl = cleanString2(stored?.deskUrl) ?? DEFAULT_DESK_URL, configString = serverHost && key ? encodeRustDeskConfig({ host: serverHost, relayHost, apiServer, key }) : cleanString2(stored?.configString), tomlApplied = !!(liveToml?.customRendezvousServer && liveToml?.key), cliApplied = stored?.cliApplied === !0, passwordApplied = stored?.passwordApplied === !0, configApplied = tomlApplied || cliApplied || stored?.configApplied === !0, autoConfigured = stored?.autoConfigured === !0, storedPassword = typeof stored?.password == "string" && stored.password.length > 0 ? stored.password : void 0;
   return {
     available,
     protocol: "rustdesk",
+    ...resolvedLinkHostId ? { linkHostId: resolvedLinkHostId } : {},
+    crossdesk,
     ...deviceId ? { deviceId } : {},
     hostname: hostName,
     platform,
     ...serverHost ? { serverHost } : {},
     ...relayHost ? { relayHost } : {},
     ...apiServer ? { apiServer } : {},
+    ...key ? { serverKey: key } : {},
     deskUrl,
     ...configString ? { configString } : {},
     hasManagedPassword: !!storedPassword,
     ...includeSecret && storedPassword ? { password: storedPassword } : {},
+    configApplied,
+    tomlApplied,
+    passwordApplied,
+    autoConfigured,
+    ...tomlApplied || stored?.rustdeskConfigPath ? { rustdeskConfigPath: paths.networkToml } : {},
     ...available ? {} : { reason: "RustDesk is not installed on this host" }
   };
+}
+async function configureRustDesk({
+  dataDir,
+  host: hostInput,
+  relayHost: relayHostInput,
+  apiServer: apiServerInput,
+  key: keyInput,
+  password: passwordInput,
+  generatePassword = !1,
+  autoConfigured = !1,
+  installed = !1,
+  elevatePassword = !1,
+  env = process.env,
+  platform = process.platform,
+  binaryOverride,
+  home,
+  elevateImplementation
+}) {
+  let serverHost = required(hostInput, "host", 253).trim(), key = required(keyInput, "key", 256).trim(), relayHost = cleanString2(relayHostInput) ?? serverHost, apiServer = cleanString2(apiServerInput) ?? `https://${serverHost}`, parsedApi;
+  try {
+    parsedApi = new URL(apiServer);
+  } catch {
+    throw new LinkError("invalid_link_request", "api must be a valid HTTP or HTTPS URL");
+  }
+  if (parsedApi.protocol !== "https:" && parsedApi.protocol !== "http:")
+    throw new LinkError("invalid_link_request", "api must use http or https");
+  let requestedPassword;
+  if (passwordInput !== void 0) {
+    if (typeof passwordInput != "string" || passwordInput.length < 6 || passwordInput.length > 64 || /[\r\n\0]/.test(passwordInput))
+      throw new LinkError("invalid_link_request", "password must be 6-64 characters without control characters");
+    requestedPassword = passwordInput;
+  } else generatePassword && (requestedPassword = generateSafePassword(16));
+  let stored = await readStoredDesktopState(dataDir), existingPassword = typeof stored?.password == "string" && stored.password.length >= 6 ? stored.password : void 0, finalPassword = requestedPassword ?? existingPassword, configString = encodeRustDeskConfig({ host: serverHost, relayHost, apiServer, key }), paths = await resolveTomlPaths({ platform, env, home }), binary = binaryOverride !== void 0 ? cleanString2(binaryOverride) : await findRustDeskBinary({ env, platform }), warnings = [], tomlApplied = !1, cliApplied = !1, passwordApplied = stored?.passwordApplied === !0 && !requestedPassword;
+  try {
+    await writeRustDesk2Config(paths.networkToml, { serverHost, relayHost, apiServer, key }), tomlApplied = !0;
+  } catch {
+    warnings.push("Failed to write user RustDesk2.toml configuration file");
+  }
+  if (!binary)
+    warnings.push("RustDesk binary not found; saved OPL Link desktop configuration only");
+  else {
+    let cfgRes = await runRustDeskCli(binary, ["--config", configString], env);
+    cliApplied = cfgRes.ok, !cfgRes.ok && !tomlApplied && warnings.push(
+      cfgRes.requiresAdmin ? "RustDesk CLI requires administrator privileges and RustDesk2.toml could not be written" : `Failed to apply RustDesk server config via CLI (code: ${cfgRes.code ?? "unknown"})`
+    );
+    let passwordToApply = requestedPassword ?? (elevatePassword && !passwordApplied ? finalPassword : void 0);
+    if (passwordToApply) {
+      let pwdRes = await runRustDeskCli(binary, ["--password", passwordToApply], env);
+      if (pwdRes.ok)
+        passwordApplied = !0;
+      else if (pwdRes.requiresAdmin && elevatePassword && platform === "darwin") {
+        let elev = await (elevateImplementation ?? applyRustDeskPasswordElevated)({ binary, password: passwordToApply, env, platform });
+        elev.ok ? passwordApplied = !0 : (passwordApplied = !1, warnings.push(elev.warning ?? "Failed to apply elevated RustDesk password"));
+      } else requestedPassword && (passwordApplied = !1, warnings.push(
+        pwdRes.requiresAdmin ? "RustDesk CLI requires administrator privileges to apply permanent password; server config is active via RustDesk2.toml, set/confirm permanent password in RustDesk Settings -> Security or login with OPL Cloud" : `Failed to apply RustDesk password via CLI (code: ${pwdRes.code ?? "unknown"})`
+      ));
+    }
+  }
+  let deviceId = await readRustDeskDeviceId(binary, { env, platform, home, primaryToml: paths.primaryToml }) ?? normalizeDeviceId(stored?.deviceId);
+  binary && !deviceId && warnings.push("RustDesk device ID is not available yet; open RustDesk once to initialize its local ID");
+  let configApplied = tomlApplied || cliApplied, stateFile = join5(dataDir, DESKTOP_STATE_FILE), nextState = {
+    schema: DESKTOP_STATE_SCHEMA,
+    protocol: "rustdesk",
+    serverHost,
+    relayHost,
+    apiServer,
+    key,
+    configString,
+    deskUrl: DEFAULT_DESK_URL,
+    ...deviceId ? { deviceId } : {},
+    ...finalPassword ? { password: finalPassword } : {},
+    cliApplied,
+    tomlApplied,
+    passwordApplied,
+    configApplied,
+    autoConfigured,
+    ...tomlApplied ? { rustdeskConfigPath: paths.networkToml } : {},
+    ...stored?.linkHostId ? { linkHostId: stored.linkHostId } : {},
+    ...typeof stored?.crossdeskEnabled == "boolean" ? { crossdeskEnabled: stored.crossdeskEnabled } : {},
+    ...stored?.crossdeskDeviceId ? { crossdeskDeviceId: stored.crossdeskDeviceId } : {},
+    ...isValidCrossDeskPassword(stored?.crossdeskPassword) ? { crossdeskPassword: stored.crossdeskPassword } : {},
+    ...stored?.crossdeskSidecarMode ? { crossdeskSidecarMode: stored.crossdeskSidecarMode } : {},
+    ...cleanString2(stored?.deskSyncToken) ? { deskSyncToken: cleanString2(stored?.deskSyncToken) } : {},
+    ...cleanString2(stored?.deskSyncTokenExpiresAt) ? { deskSyncTokenExpiresAt: cleanString2(stored?.deskSyncTokenExpiresAt) } : {},
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  return await privateDirectory(dataDir), await writePrivateJson(stateFile, nextState), {
+    configured: !0,
+    ...installed ? { installed: !0 } : {},
+    protocol: "rustdesk",
+    binaryFound: !!binary,
+    cliApplied,
+    tomlApplied,
+    passwordApplied,
+    configApplied,
+    hasManagedPassword: !!finalPassword,
+    ...deviceId ? { deviceId } : {},
+    serverHost,
+    relayHost,
+    apiServer,
+    serverKey: key,
+    deskUrl: DEFAULT_DESK_URL,
+    configString,
+    stateFile,
+    ...tomlApplied ? { rustdeskConfigPath: paths.networkToml } : {},
+    warnings
+  };
+}
+async function autoConfigureRustDesk({
+  dataDir,
+  deskOrigin = DEFAULT_DESK_ORIGIN,
+  installIfMissing = !1,
+  rotatePassword = !1,
+  elevatePassword = !1,
+  env = process.env,
+  platform = process.platform,
+  home,
+  binaryOverride,
+  fetchImplementation = fetch,
+  installImplementation,
+  elevateImplementation
+}) {
+  let discovered = await fetchDeskPublicConfig(deskOrigin, fetchImplementation), paths = await resolveTomlPaths({ platform, env, home }), binary = binaryOverride !== void 0 ? cleanString2(binaryOverride) : await findRustDeskBinary({ env, platform }), installed = !1, preWarnings = [];
+  if (!binary && installIfMissing) {
+    let outcome = await (installImplementation ?? ((opts) => installRustDeskBinary(opts)))({ env, platform });
+    installed = outcome.installed, outcome.warning && preWarnings.push(outcome.warning), binaryOverride === void 0 && (binary = await findRustDeskBinary({ env, platform }));
+  }
+  let [stored, liveToml, liveId] = await Promise.all([
+    readStoredDesktopState(dataDir),
+    readRustDesk2Config(paths.networkToml),
+    readRustDeskDeviceId(binary, { env, platform, home, primaryToml: paths.primaryToml })
+  ]), tomlMatches = !!(liveToml && liveToml.customRendezvousServer === discovered.host && liveToml.relayServer === discovered.relayHost && liveToml.apiServer === discovered.apiServer && liveToml.key === discovered.key), hasStoredPassword = typeof stored?.password == "string" && stored.password.length >= 6, deviceId = liveId ?? normalizeDeviceId(stored?.deviceId);
+  if (binary && deviceId && tomlMatches && stored?.configString === discovered.encodedConfig && hasStoredPassword && !rotatePassword && (!elevatePassword || stored?.passwordApplied === !0))
+    return {
+      configured: !0,
+      alreadyConfigured: !0,
+      installed: !1,
+      protocol: "rustdesk",
+      binaryFound: !0,
+      cliApplied: stored?.cliApplied === !0,
+      tomlApplied: !0,
+      passwordApplied: stored?.passwordApplied === !0,
+      configApplied: !0,
+      hasManagedPassword: !0,
+      deviceId,
+      serverHost: discovered.host,
+      relayHost: discovered.relayHost,
+      apiServer: discovered.apiServer,
+      serverKey: discovered.key,
+      deskUrl: DEFAULT_DESK_URL,
+      configString: discovered.encodedConfig,
+      stateFile: join5(dataDir, DESKTOP_STATE_FILE),
+      rustdeskConfigPath: paths.networkToml,
+      warnings: preWarnings
+    };
+  let result = await configureRustDesk({
+    dataDir,
+    host: discovered.host,
+    relayHost: discovered.relayHost,
+    apiServer: discovered.apiServer,
+    key: discovered.key,
+    generatePassword: rotatePassword || !hasStoredPassword,
+    autoConfigured: !0,
+    installed,
+    elevatePassword,
+    env,
+    platform,
+    binaryOverride: binary ?? null,
+    home,
+    elevateImplementation
+  });
+  return preWarnings.length > 0 ? { ...result, warnings: [...preWarnings, ...result.warnings] } : result;
 }
 
 // src/router.ts
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { realpath as realpath2, stat as stat3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute5, resolve as resolve3 } from "node:path";
+import { realpath as realpath2, stat as stat6 } from "node:fs/promises";
+import { isAbsolute as isAbsolute5, resolve as resolve5 } from "node:path";
 
 // src/adapters/antigravity-desktop.ts
-import { dirname as dirname2, isAbsolute as isAbsolute4, join as join5, normalize as normalize2 } from "node:path";
+import { dirname as dirname5, isAbsolute as isAbsolute4, join as join7, normalize as normalize2 } from "node:path";
 
 // src/workspace.ts
-import { execFile as execFile2 } from "node:child_process";
+import { execFile as execFile4 } from "node:child_process";
 import { constants as constants2 } from "node:fs";
-import { lstat as lstat2, open as open2, opendir, realpath, stat as stat2 } from "node:fs/promises";
-import { basename, isAbsolute as isAbsolute2, join as join4, relative, resolve as resolve2, sep } from "node:path";
+import { lstat as lstat2, open as open5, opendir, realpath, stat as stat5 } from "node:fs/promises";
+import { basename, isAbsolute as isAbsolute2, join as join6, relative, resolve as resolve4, sep as sep2 } from "node:path";
 import { Readable } from "node:stream";
-import { promisify as promisify2 } from "node:util";
-var CHUNK_BYTES = 512 * 1024, MAX_DOWNLOAD = 256 * 1024 * 1024, MAX_PREVIEW = 256 * 1024, MAX_ENTRIES = 500, run = promisify2(execFile2);
+import { promisify as promisify4 } from "node:util";
+var CHUNK_BYTES = 512 * 1024, MAX_DOWNLOAD = 256 * 1024 * 1024, MAX_PREVIEW = 256 * 1024, MAX_ENTRIES = 500, run = promisify4(execFile4);
 function isInside(root, target) {
   let rel = relative(root, target);
-  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute2(rel);
+  return rel !== ".." && !rel.startsWith(".." + sep2) && !isAbsolute2(rel);
 }
 function normalizeRelativePath(value = "") {
   if (typeof value != "string" || value.length > 4096 || /[\\\0:]/.test(value) || value.startsWith("/") || value.split("/").includes(".."))
@@ -372,19 +1216,19 @@ function normalizeRelativePath(value = "") {
 async function directory(workspace) {
   if (!isAbsolute2(workspace)) throw new LinkError("thread_workspace_unavailable", "Conversation has no known workspace", 409);
   let root = await realpath(workspace).catch(() => "");
-  if (!root || !(await stat2(root)).isDirectory())
+  if (!root || !(await stat5(root)).isDirectory())
     throw new LinkError("thread_workspace_unavailable", "Conversation workspace is unavailable", 409);
   return root;
 }
 async function contained(root, name2) {
-  let target = await realpath(resolve2(root, name2)).catch(() => {
+  let target = await realpath(resolve4(root, name2)).catch(() => {
     throw new LinkError("workspace_path_not_found", "Workspace path is unavailable", 404);
   });
   if (!isInside(root, target)) throw new LinkError("workspace_path_outside_root", "Path leaves the workspace", 403);
   return target;
 }
 async function openFile(root, name2) {
-  let target = await contained(root, name2), file = await open2(target, constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK);
+  let target = await contained(root, name2), file = await open5(target, constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK);
   try {
     let info = await file.stat(), current = await realpath(target), pathInfo = await lstat2(current);
     if (!info.isFile() || !isInside(root, current) || info.dev !== pathInfo.dev || info.ino !== pathInfo.ino)
@@ -412,7 +1256,7 @@ var Workspace = class {
         truncated = !0;
         break;
       }
-      let rel = [relativePath, entry.name].filter(Boolean).join("/"), info = entry.isFile() ? await lstat2(join4(target, entry.name)).catch(() => {
+      let rel = [relativePath, entry.name].filter(Boolean).join("/"), info = entry.isFile() ? await lstat2(join6(target, entry.name)).catch(() => {
       }) : void 0;
       entries.push({ name: entry.name, relativePath: rel, kind: entry.isDirectory() ? "directory" : "file", sizeBytes: info?.size });
     }
@@ -572,9 +1416,9 @@ var AdapterEvents = class extends EventEmitter {
 };
 
 // src/adapters/process.ts
-import { spawn, execFile as execFile3 } from "node:child_process";
-import { promisify as promisify3 } from "node:util";
-var run2 = promisify3(execFile3);
+import { spawn as spawn2, execFile as execFile5 } from "node:child_process";
+import { promisify as promisify5 } from "node:util";
+var run2 = promisify5(execFile5);
 
 // src/adapters/antigravity-desktop.ts
 var RECENT = 10 * 6e4;
@@ -801,7 +1645,7 @@ var ORDER = ["codex", "antigravity-cli", "antigravity-desktop", "dsh", "claude",
   "readThreadWorkspaceFile",
   "readThreadWorkspaceGit",
   "readDesktopInfo"
-], MUTATIONS = ["startTurn", "steerTurn", "interruptTurn", "respondToServerRequest", "renameThread", "setArchived"], LINK_METHODS = [...READ_METHODS, ...MUTATIONS];
+], MUTATIONS = ["startTurn", "steerTurn", "interruptTurn", "respondToServerRequest", "renameThread", "setArchived", "configureDesktop"], LINK_METHODS = [...READ_METHODS, ...MUTATIONS];
 function ownerEventThreadId(event) {
   let { params } = event;
   return string(params.threadId) || string(fields(params.params).threadId) || string(fields(params.turn).threadId);
@@ -821,6 +1665,7 @@ var payloadKeys = {
   readThreadWorkspaceFile: ["threadId", "relativePath"],
   readThreadWorkspaceGit: ["threadId"],
   readDesktopInfo: ["includeSecret"],
+  configureDesktop: ["installIfMissing", "rotatePassword"],
   renameThread: ["threadId", "name"],
   setArchived: ["threadId", "archived", "confirmed"]
 }, unsupported = () => new LinkError("link_harness_capability_unavailable", "This action is unavailable for the selected Harness", 403);
@@ -831,7 +1676,7 @@ function validatePayload(method, payload) {
     payload[key] !== void 0 && required(payload[key], key);
   for (let key of ["cwd", "workspace", "relativePath", "searchTerm", "projectKey"])
     payload[key] !== void 0 && !(key === "relativePath" && payload[key] === "") && required(payload[key], key, 4096);
-  for (let key of ["includeTurns", "archived", "confirmed", "includeSecret"])
+  for (let key of ["includeTurns", "archived", "confirmed", "includeSecret", "installIfMissing", "rotatePassword"])
     if (payload[key] !== void 0 && typeof payload[key] != "boolean") throw new LinkError("invalid_link_request", key + " is invalid");
   if (payload.limit !== void 0 && (typeof payload.limit != "number" || !Number.isSafeInteger(payload.limit) || payload.limit < 1 || payload.limit > 200))
     throw new LinkError("invalid_link_request", "limit is invalid");
@@ -969,9 +1814,9 @@ var MultiHarnessRouter = class extends EventEmitter2 {
     if (this.customIsAllowedWorkspace) return this.customIsAllowedWorkspace(candidate);
     if (!candidate || !isAbsolute5(candidate)) return null;
     let realCandidate = await realpath2(candidate).catch(() => "");
-    if (!realCandidate || !(await stat3(realCandidate).catch(() => {
+    if (!realCandidate || !(await stat6(realCandidate).catch(() => {
     }))?.isDirectory()) return null;
-    let hostRoot = await realpath2(this.cwd).catch(() => resolve3(this.cwd));
+    let hostRoot = await realpath2(this.cwd).catch(() => resolve5(this.cwd));
     return realCandidate === hostRoot ? realCandidate : DISALLOWED_WORKSPACES.has(realCandidate.toLowerCase()) || this.isTemporaryWorkspace(realCandidate) ? null : realCandidate;
   }
   async listThreads(query = {}) {
@@ -1170,9 +2015,9 @@ var MultiHarnessRouter = class extends EventEmitter2 {
 };
 
 // src/uploads.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { mkdir as mkdir2, open as open3, readFile as readFile2, readdir, rename as rename2, rm as rm2, stat as stat4 } from "node:fs/promises";
-import { basename as basename2, extname, join as join6 } from "node:path";
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { mkdir as mkdir5, open as open6, readFile as readFile4, readdir as readdir2, rename as rename5, rm as rm5, stat as stat7 } from "node:fs/promises";
+import { basename as basename2, extname, join as join8 } from "node:path";
 var TTL = 6e5, MAX_FILE = 10 * 1024 * 1024, MAX_ATTACHMENTS = 5, STAGED_TTL = 1440 * 6e4, invalidUpload = () => new LinkError("invalid_link_upload", "Invalid upload metadata or bytes"), projection = ({ id, size, expiresAt, receivedBytes, status }) => ({ id, size, receivedBytes, status, expiresAt: new Date(expiresAt).toISOString() });
 function name(value) {
   let filename = required(value, "name", 180);
@@ -1202,8 +2047,8 @@ var LinkUploads = class _LinkUploads {
   timer;
   closed = !1;
   static async open(root, now) {
-    await privateDirectory(root), await privateDirectory(join6(root, "staged"));
-    for (let item of await readdir(root)) /^[a-f0-9-]{36}\.part$/.test(item) && await rm2(join6(root, item), { force: !0 });
+    await privateDirectory(root), await privateDirectory(join8(root, "staged"));
+    for (let item of await readdir2(root)) /^[a-f0-9-]{36}\.part$/.test(item) && await rm5(join8(root, item), { force: !0 });
     return new _LinkUploads(root, now);
   }
   serial(action) {
@@ -1219,15 +2064,15 @@ var LinkUploads = class _LinkUploads {
     return upload;
   }
   async delete(upload) {
-    await rm2(upload.path, { force: !0 }), this.uploads.delete(upload.id), this.requests.delete(upload.requestKey);
+    await rm5(upload.path, { force: !0 }), this.uploads.delete(upload.id), this.requests.delete(upload.requestKey);
   }
   async sweep() {
     for (let upload of this.uploads.values()) upload.expiresAt <= this.now() && await this.delete(upload);
-    for (let entry of await readdir(join6(this.root, "staged"), { withFileTypes: !0 })) {
+    for (let entry of await readdir2(join8(this.root, "staged"), { withFileTypes: !0 })) {
       if (!entry.isDirectory() || !/^[a-f0-9-]{36}$/.test(entry.name)) continue;
-      let path2 = join6(this.root, "staged", entry.name), info = await stat4(path2).catch(() => {
+      let path2 = join8(this.root, "staged", entry.name), info = await stat7(path2).catch(() => {
       });
-      info && this.now() - info.mtimeMs > STAGED_TTL && await rm2(path2, { recursive: !0, force: !0 });
+      info && this.now() - info.mtimeMs > STAGED_TTL && await rm5(path2, { recursive: !0, force: !0 });
     }
   }
   create(deviceId, payload, scope) {
@@ -1245,8 +2090,8 @@ var LinkUploads = class _LinkUploads {
       }
       if (this.uploads.size >= 64 || [...this.uploads.values()].filter((item) => item.deviceId === deviceId).length >= 10)
         throw new LinkError("link_upload_limit", "Finish or remove existing uploads", 429);
-      let id = randomUUID2(), path2 = join6(this.root, id + ".part");
-      await (await open3(path2, "wx", 384)).close();
+      let id = randomUUID3(), path2 = join8(this.root, id + ".part");
+      await (await open6(path2, "wx", 384)).close();
       let upload = {
         id,
         deviceId,
@@ -1278,7 +2123,7 @@ var LinkUploads = class _LinkUploads {
       if (item.chunks.get(offset) === digest) return projection(item);
       if (item.status !== "uploading" || offset !== item.receivedBytes || offset + bytes.length > item.size || item.chunks.size >= 1024)
         throw new LinkError("link_upload_offset_conflict", "Chunk does not follow the existing upload", 409);
-      let file = await open3(item.path, "r+");
+      let file = await open6(item.path, "r+");
       try {
         let written = 0;
         for (; written < bytes.length; ) {
@@ -1291,7 +2136,7 @@ var LinkUploads = class _LinkUploads {
       } finally {
         await file.close();
       }
-      if (item.chunks.set(offset, digest), item.receivedBytes += bytes.length, item.receivedBytes === item.size && (item.status = sha256(await readFile2(item.path)) === item.digest ? "complete" : "failed", item.status === "failed"))
+      if (item.chunks.set(offset, digest), item.receivedBytes += bytes.length, item.receivedBytes === item.size && (item.status = sha256(await readFile4(item.path)) === item.digest ? "complete" : "failed", item.status === "failed"))
         throw new LinkError("link_upload_checksum_mismatch", "Upload checksum did not match", 409);
       return projection(item);
     });
@@ -1309,9 +2154,9 @@ var LinkUploads = class _LinkUploads {
     } });
     if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) throw new LinkError("link_attachment_limit", "Attach at most five files");
     return this.serial(async () => {
-      let group = join6(this.root, "staged", randomUUID2());
-      await mkdir2(group, { mode: 448 });
-      let discard = () => rm2(group, { recursive: !0, force: !0 }), inputs = [], handled = /* @__PURE__ */ new Set(), staged = [];
+      let group = join8(this.root, "staged", randomUUID3());
+      await mkdir5(group, { mode: 448 });
+      let discard = () => rm5(group, { recursive: !0, force: !0 }), inputs = [], handled = /* @__PURE__ */ new Set(), staged = [];
       try {
         for (let raw of attachments) {
           let item = fields(raw), id = item.uploadId, upload = typeof id == "string" ? this.get(deviceId, id) : void 0;
@@ -1321,11 +2166,11 @@ var LinkUploads = class _LinkUploads {
           let filename = upload?.name ?? name(item.name);
           if (handled.has(filename)) throw new LinkError("invalid_link_attachment", "Attachment names must be distinct");
           handled.add(filename);
-          let path2 = join6(group, filename);
+          let path2 = join8(group, filename);
           if (upload)
-            await rename2(upload.path, path2), staged.push({ upload, path: path2 });
+            await rename5(upload.path, path2), staged.push({ upload, path: path2 });
           else {
-            let file = await open3(path2, "wx", 384);
+            let file = await open6(path2, "wx", 384);
             try {
               await file.writeFile(decode2(item.base64, MAX_FILE));
             } finally {
@@ -1340,7 +2185,7 @@ var LinkUploads = class _LinkUploads {
         return { inputs, discard };
       } catch (error) {
         for (let { upload, path: path2 } of staged)
-          await rename2(path2, upload.path).catch((renameError) => {
+          await rename5(path2, upload.path).catch((renameError) => {
             if (errorCode(renameError) !== "ENOENT") throw renameError;
           });
         throw await discard(), error;
@@ -1354,7 +2199,7 @@ var LinkUploads = class _LinkUploads {
 };
 
 // src/companion.ts
-var LINK_SCHEMA = "opl_link_studio_wire.v2", DEVICE_STATE = "link-host-devices.json", ALL_FEATURES = ["readThreadWindow", "readThreadSlim", "gzipResponse", "multiHarness", "streamingDrafts", "resumableEvents", "e2eePush", "forkThread", "desktopBridge"], PAIR_TTL = 12e4, DEVICE_TTL = 720 * 60 * 6e4, EPHEMERAL_IDLE_TTL = 3e4, MAX_RESPONSE = 64 * 1024 * 1024, MAX_BODY = 70 * 1024 * 1024, compress = promisify4(gzip), MUTATION_METHODS = new Set(MUTATIONS), unauthenticated = () => new LinkError("link_device_unauthorized", "Pair this phone again", 401);
+var LINK_SCHEMA = "opl_link_studio_wire.v2", DEVICE_STATE = "link-host-devices.json", ALL_FEATURES = ["readThreadWindow", "readThreadSlim", "gzipResponse", "multiHarness", "streamingDrafts", "resumableEvents", "e2eePush", "forkThread", "desktopBridge", "desktopAutoConfigure"], PAIR_TTL = 12e4, DEVICE_TTL = 720 * 60 * 6e4, EPHEMERAL_IDLE_TTL = 3e4, MAX_RESPONSE = 64 * 1024 * 1024, MAX_BODY = 70 * 1024 * 1024, compress = promisify6(gzip), MUTATION_METHODS = new Set(MUTATIONS), unauthenticated = () => new LinkError("link_device_unauthorized", "Pair this phone again", 401);
 function isEphemeralDevice(device) {
   return device.ephemeral === !0 || device.name.trim().toLowerCase() === "opl link web";
 }
@@ -1390,7 +2235,7 @@ async function sendJson(res, status, value, req) {
 async function readDeviceState(dataDir) {
   let value;
   try {
-    value = await readPrivateJson(join7(dataDir, DEVICE_STATE));
+    value = await readPrivateJson(join9(dataDir, DEVICE_STATE));
   } catch (error) {
     if (errorCode(error) === "ENOENT") return;
     throw error;
@@ -1423,12 +2268,17 @@ async function createLinkCompanion({
   platform = process.platform,
   enableDesktopBridge = !0,
   allowDirectEndpoint = !1,
-  assertDirectChannel
+  assertDirectChannel,
+  deskOrigin = DEFAULT_DESK_ORIGIN,
+  fetchImplementation = fetch,
+  getCrossDeskSidecarStatus,
+  getCrossDeskPassword,
+  startCrossDeskSidecar
 }) {
   await privateDirectory(dataDir);
-  let state = await readDeviceState(dataDir), host = { id: state?.hostId ?? randomUUID3(), name: hostName, platform: platform || process.platform }, remoteHost2 = internet && { ...host, id: internet.identityDescriptor().deviceId }, endpoint = direct ? normalizeEndpointUrl(direct.endpoint, direct.debugLoopback === !0) : void 0, devices = new Map(state?.devices.map((device) => [device.id, device])), operations = new Map(state?.operations.map((entry) => [entry.key, { hash: entry.hash, unknown: !0 }])), pairs = /* @__PURE__ */ new Map(), accountClaims = /* @__PURE__ */ new Map(), streams = /* @__PURE__ */ new Map(), durableEvents = [], drafts = /* @__PURE__ */ new Map(), cleanupTimers = /* @__PURE__ */ new Map(), pushRegistrations = await PushRegistrations.open(dataDir), uploads = await LinkUploads.open(join7(dataDir, "uploads"), now), capabilities = [
+  let state = await readDeviceState(dataDir), host = { id: state?.hostId ?? randomUUID4(), name: hostName, platform: platform || process.platform }, remoteHost2 = internet && { ...host, id: internet.identityDescriptor().deviceId }, endpoint = direct ? normalizeEndpointUrl(direct.endpoint, direct.debugLoopback === !0) : void 0, devices = new Map(state?.devices.map((device) => [device.id, device])), operations = new Map(state?.operations.map((entry) => [entry.key, { hash: entry.hash, unknown: !0 }])), pairs = /* @__PURE__ */ new Map(), accountClaims = /* @__PURE__ */ new Map(), streams = /* @__PURE__ */ new Map(), durableEvents = [], drafts = /* @__PURE__ */ new Map(), cleanupTimers = /* @__PURE__ */ new Map(), pushRegistrations = await PushRegistrations.open(dataDir), uploads = await LinkUploads.open(join9(dataDir, "uploads"), now), capabilities = [
     ...LINK_METHODS,
-    ...enableDesktopBridge ? ALL_FEATURES : ALL_FEATURES.filter((item) => item !== "desktopBridge")
+    ...enableDesktopBridge ? ALL_FEATURES : ALL_FEATURES.filter((item) => item !== "desktopBridge" && item !== "desktopAutoConfigure")
   ], closed = !1, writes = Promise.resolve(), latestSeq = 0, durableMethods = /* @__PURE__ */ new Set([
     "turn/started",
     "turn/completed",
@@ -1511,7 +2361,7 @@ async function createLinkCompanion({
       operations: [...operations].map(([key, value]) => ({ key, hash: value.hash }))
     };
     return writes = writes.catch(() => {
-    }).then(() => writePrivateJson(join7(dataDir, DEVICE_STATE), data)), writes;
+    }).then(() => writePrivateJson(join9(dataDir, DEVICE_STATE), data)), writes;
   }
   function isDeviceConnected(id) {
     for (let [res, stream] of streams)
@@ -1576,7 +2426,7 @@ async function createLinkCompanion({
     let directTarget = (options?.endpoint !== void 0 ? normalizeEndpointUrl(options.endpoint, allowDirectEndpoint || direct?.debugLoopback === !0) : void 0) ?? endpoint, invitation = !directTarget && internet ? await internet.createInvitation() : void 0;
     if (!directTarget && !invitation) throw new LinkError("link_pairing_unavailable", "Enable Relay or configure a direct listener", 409);
     if (closed || pairs.size >= 16) throw new LinkError("link_pairing_unavailable", "Pairing is unavailable", 409);
-    let expiresAtMs = Math.min(now() + PAIR_TTL, invitation?.expiresAt ?? 1 / 0), code = randomBytes(32).toString("base64url"), expiresAt = new Date(expiresAtMs).toISOString(), url = new URL("opllink://pair"), values = invitation ? {
+    let expiresAtMs = Math.min(now() + PAIR_TTL, invitation?.expiresAt ?? 1 / 0), code = randomBytes2(32).toString("base64url"), expiresAt = new Date(expiresAtMs).toISOString(), url = new URL("opllink://pair"), values = invitation ? {
       serverUrl: invitation.serverUrl,
       accountScope: invitation.accountScope,
       hostDeviceId: invitation.hostDeviceId,
@@ -1596,8 +2446,8 @@ async function createLinkCompanion({
       id !== prior?.id && !deviceActive(device2) && !device2.revokedAt && removeDeviceRecord(id);
     if (!prior && [...devices.values()].filter((device2) => deviceActive(device2)).length >= 32)
       throw new LinkError("link_device_limit", "Remove an unused device first", 409);
-    let token = randomBytes(32).toString("base64url"), date = new Date(now()).toISOString(), ephemeral = isEphemeralDevice({ name: name2, ephemeral: prior?.ephemeral }), device = {
-      id: prior?.id ?? randomUUID3(),
+    let token = randomBytes2(32).toString("base64url"), date = new Date(now()).toISOString(), ephemeral = isEphemeralDevice({ name: name2, ephemeral: prior?.ephemeral }), device = {
+      id: prior?.id ?? randomUUID4(),
       name: name2,
       createdAt: prior?.createdAt ?? date,
       lastSeenAt: date,
@@ -1689,11 +2539,40 @@ async function createLinkCompanion({
     if (method === "readDesktopInfo") {
       if (!enableDesktopBridge)
         throw new LinkError("link_desktop_bridge_unavailable", "Desktop bridge is unavailable on this host", 403);
+      let sidecarStatus = await getCrossDeskSidecarStatus?.();
       return readDesktopInfo({
         dataDir,
         includeSecret: payload.includeSecret === !0,
-        hostName: host.name
+        hostName: host.name,
+        linkHostId: remoteHost2?.id ?? host.id,
+        sidecarStatus,
+        sidecarPassword: getCrossDeskPassword?.()
       });
+    }
+    if (method === "configureDesktop") {
+      if (!enableDesktopBridge)
+        throw new LinkError("link_desktop_bridge_unavailable", "Desktop bridge is unavailable on this host", 403);
+      let [configured, startedSidecar] = await Promise.all([
+        autoConfigureRustDesk({
+          dataDir,
+          deskOrigin,
+          installIfMissing: payload.installIfMissing === !0,
+          rotatePassword: payload.rotatePassword === !0,
+          fetchImplementation
+        }),
+        payload.installIfMissing === !0 && startCrossDeskSidecar ? startCrossDeskSidecar({ rotatePassword: payload.rotatePassword === !0 }).catch(() => {
+        }) : Promise.resolve(void 0)
+      ]);
+      if (!deviceActive(device)) throw unauthenticated();
+      let sidecarStatus = startedSidecar ?? await getCrossDeskSidecarStatus?.(), info = await readDesktopInfo({
+        dataDir,
+        includeSecret: !0,
+        hostName: host.name,
+        linkHostId: remoteHost2?.id ?? host.id,
+        sidecarStatus,
+        sidecarPassword: getCrossDeskPassword?.()
+      });
+      return { ...configured, info };
     }
     if (!MUTATION_METHODS.has(method)) return hostCore.invoke(method, payload);
     let adapter = await hostCore.approveTarget(method, payload);
@@ -1955,8 +2834,8 @@ var remoteHost = async () => hostModule, remoteLoopback = async () => loopbackMo
 var LINK_VIRTUAL_PORT = 43177, ORIGIN = "http://127.0.0.1:" + LINK_VIRTUAL_PORT, SAFE_HEADERS = /* @__PURE__ */ new Set(["authorization", "content-type", "accept", "if-match", "accept-encoding", "last-event-id"]), MAX_READ = 64 * 1024, MAX_RESPONSE2 = 64 * 1024 * 1024, VirtualResponse = class extends PassThrough {
   headersSent = !1;
   finishHead;
-  head = new Promise((resolve4, reject) => {
-    this.finishHead = resolve4, this.once("error", reject);
+  head = new Promise((resolve6, reject) => {
+    this.finishHead = resolve6, this.once("error", reject);
   });
   constructor() {
     super({ highWaterMark: 1024 * 1024 });
@@ -2034,10 +2913,10 @@ var LINK_VIRTUAL_PORT = 43177, ORIGIN = "http://127.0.0.1:" + LINK_VIRTUAL_PORT,
     }
   }
   waitForData(res) {
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve6, reject) => {
       let ready = () => finish(), failed = () => finish(new Error("Closed")), timer = setTimeout(() => finish(new Error("Idle")), this.options.idleMs ?? 2e4);
       function finish(error) {
-        clearTimeout(timer), res.off("readable", ready).off("end", ready).off("close", ready).off("error", failed), error ? reject(error) : resolve4();
+        clearTimeout(timer), res.off("readable", ready).off("end", ready).off("close", ready).off("error", failed), error ? reject(error) : resolve6();
       }
       res.once("readable", ready).once("end", ready).once("close", ready).once("error", failed);
     });

@@ -356,3 +356,61 @@ test("linux systemd --user opl-link-host bootstrap installs, stays current, upgr
   assert.deepEqual(await ensureBundledFleetBridge({ ...baseOptions, userRequested: true }), { status: "installed" });
   assert.equal(calls.length, 2);
 });
+
+test("macOS ultra-22 arm64 embedded archive extracts cleanly and vendor opl-link-host meets >= 1.2.2 baseline", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "studio-bridge-v122-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const resourcesPath = path.join(root, "resources");
+  const resources = path.join(resourcesPath, "opl-fleet-bridge");
+  const applicationsDir = path.join(root, "Applications");
+  const appName = "OPL Fleet Bridge.app";
+  const stateDir = path.join(root, "state");
+  await mkdir(resources, { recursive: true });
+  await mkdir(applicationsDir, { recursive: true });
+  await mkdir(path.join(root, appName, "Contents"), { recursive: true });
+  await writeFile(path.join(root, appName, "Contents", "Info.plist"), "1020200");
+  const tar = execFileSync("/usr/bin/tar", ["-cf", "-", "-C", root, appName]);
+  const payload = zstdCompressSync(tar, {
+    params: {
+      [constants.ZSTD_c_compressionLevel]: 22,
+      [constants.ZSTD_c_checksumFlag]: 1
+    }
+  });
+  const sha256 = createHash("sha256").update(payload).digest("hex");
+  await writeFile(path.join(resources, "OPL-Fleet-Bridge-Embedded.tar.zst"), payload);
+  await writeFile(path.join(resources, "manifest.json"), JSON.stringify({
+    schema: "opl_fleet_bridge_embedded_bundle.v1",
+    platform: "darwin",
+    arch: "arm64",
+    version: "1.2.2",
+    build: "1020200",
+    archive_name: "OPL-Fleet-Bridge-Embedded.tar.zst",
+    size_bytes: payload.length,
+    sha256
+  }));
+  const res = await ensureBundledFleetBridge({
+    isPackaged: true,
+    platform: "darwin",
+    resourcesPath,
+    applicationsDir,
+    homeDir: root,
+    env: { OPL_STATE_DIR: stateDir },
+    runCommand: async (command, args) => {
+      if (command === "/usr/libexec/PlistBuddy") return { stdout: await readFile(args.at(-1), "utf8") };
+      if (command === "/bin/bash") {
+        await mkdir(path.join(applicationsDir, appName, "Contents"), { recursive: true });
+        await writeFile(path.join(applicationsDir, appName, "Contents", "Info.plist"), "1020200");
+      }
+      return { stdout: "" };
+    }
+  });
+  assert.deepEqual(res, { status: "installed" });
+  const provenance = JSON.parse(
+    await readFile(new URL("../vendor/opl-link-host/provenance.json", import.meta.url), "utf8")
+  );
+  const [maj, min, pat] = String(provenance.package_version).split(".").map(Number);
+  assert.ok(
+    maj > 1 || (maj === 1 && (min > 2 || (min === 2 && pat >= 2))),
+    `Expected vendored opl-link-host >= 1.2.2, got ${provenance.package_version}`
+  );
+});
