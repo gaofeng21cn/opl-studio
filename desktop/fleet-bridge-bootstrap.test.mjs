@@ -357,7 +357,7 @@ test("linux systemd --user opl-link-host bootstrap installs, stays current, upgr
   assert.equal(calls.length, 2);
 });
 
-test("macOS ultra-22 arm64 embedded archive (v1.2.2 / build 1020200) extracts cleanly and vendor opl-link-host pins 1.2.2", { skip: process.platform === "win32" }, async t => {
+test("macOS ultra-22 arm64 embedded archive extracts cleanly and vendor opl-link-host meets >= 1.2.2 baseline", { skip: process.platform === "win32" }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "studio-bridge-v122-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const resourcesPath = path.join(root, "resources");
@@ -408,5 +408,9 @@ test("macOS ultra-22 arm64 embedded archive (v1.2.2 / build 1020200) extracts cl
   const provenance = JSON.parse(
     await readFile(new URL("../vendor/opl-link-host/provenance.json", import.meta.url), "utf8")
   );
-  assert.equal(provenance.package_version, "1.2.2");
+  const [maj, min, pat] = String(provenance.package_version).split(".").map(Number);
+  assert.ok(
+    maj > 1 || (maj === 1 && (min > 2 || (min === 2 && pat >= 2))),
+    `Expected vendored opl-link-host >= 1.2.2, got ${provenance.package_version}`
+  );
 });

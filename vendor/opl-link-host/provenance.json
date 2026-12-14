@@ -3,7 +3,7 @@
   "repository": "https://github.com/gaofeng21cn/opl-fleet-bridge",
   "source_subdir": "modules/fleet-link/host",
   "package_name": "@one-person-lab/opl-link-host",
-  "package_version": "1.2.2",
+  "package_version": "1.2.3",
   "files": {
     "embedded.mjs": {
       "sha256": "68e4acbeee1b0a725974c50c9acebafacf2736fd69d8dafe47894dc331870c7a"
