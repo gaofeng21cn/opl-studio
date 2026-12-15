@@ -151,11 +151,13 @@ export function buildGuestLaunchCommand({
   frameworkRef = null,
   caBundle = null,
   publicMetadataBin = null,
+  managedNodeBin = null,
   managedUpdates = true,
   allowActions = false
 }) {
+  const extraPath = [publicMetadataBin, managedNodeBin].filter(Boolean).map(shellQuote);
   return [
-    publicMetadataBin ? `PATH=${shellQuote(publicMetadataBin)}:"$PATH"` : null,
+    extraPath.length > 0 ? `PATH=${extraPath.join(":")}:"$PATH"` : null,
     caBundle ? `NODE_EXTRA_CA_CERTS=${shellQuote(caBundle)}` : null,
     caBundle ? `SSL_CERT_FILE=${shellQuote(caBundle)}` : null,
     codexBinary ? `OPL_CODEX_BIN=${shellQuote(codexBinary)}` : null,
@@ -657,6 +659,7 @@ async function qualifyCleanGuest(options, offline = false) {
         checks.publicDependencyMetadata = { ...receipt, guestCopyVerified: true };
         progress({ phase: "public-dependency-metadata", status: "passed", endpoints: metadata.endpoints });
       }
+      let guestManagedNodeBin = null;
       const legacyPinnedCarrier = !fullRuntime
         && Boolean(options.frameworkSourceArchive)
         && /^[0-9a-f]{40}$/.test(checks.framework?.packagedBootstrapRef ?? "")
@@ -696,7 +699,13 @@ async function qualifyCleanGuest(options, offline = false) {
             "--skip-packages"
           ].filter(Boolean).join(" ")
         ].join("\n"));
+        guestManagedNodeBin = guestRun(
+          options,
+          ip,
+          'ls -d "$HOME/.opl/toolchain"/node-*/bin 2>/dev/null | sort -r | head -n 1 || true'
+        ).stdout.trim() || null;
         checks.framework.prebootstrappedForLegacyCarrier = true;
+        checks.framework.prebootstrappedManagedNodeBin = guestManagedNodeBin;
         progress({ phase: "open-framework-prebootstrap", status: "passed", candidateFrameworkRef: options.frameworkRef });
       }
       const launchOptions = {
@@ -708,6 +717,7 @@ async function qualifyCleanGuest(options, offline = false) {
         frameworkRef: fullRuntime ? null : options.frameworkRef,
         caBundle: trust ? guestCaBundle : null,
         publicMetadataBin: metadata ? guestMetadataRoot : null,
+        managedNodeBin: guestManagedNodeBin,
         allowActions: options.allowActions
       };
       // Keep the frozen release candidate immutable during clean-VM qualification;

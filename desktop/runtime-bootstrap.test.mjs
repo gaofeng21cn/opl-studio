@@ -161,6 +161,36 @@ test("packaged Standard reuses installed Framework v2 binaries declaring opl --v
   assert.equal(result?.env?.OPL_APP_OPL_BIN, v2Carrier);
 });
 
+test("packaged Standard discovers managed ~/.opl/toolchain Node on clean hosts lacking system node", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-managed-toolchain-path-"));
+  const homeDir = path.join(root, "home");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const resourcesPath = createStandardBootstrap(root, {
+    frameworkRef: "a".repeat(40),
+    installerBody: "#!/bin/bash\nexit 91\n"
+  });
+  createInstalledFramework(homeDir, "b".repeat(40));
+  const managedBin = path.join(homeDir, ".opl", "toolchain", "node-v26.13.1-darwin-arm64", "bin");
+  fs.mkdirSync(managedBin, { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(managedBin, "node"));
+  fs.symlinkSync(process.execPath, path.join(managedBin, "opl-test-managed-node"));
+  const v2Carrier = path.join(homeDir, ".local", "bin", "opl");
+  fs.writeFileSync(
+    v2Carrier,
+    "#!/usr/bin/env opl-test-managed-node\nif (process.argv[2] === '--version') { process.stdout.write(JSON.stringify({ version: '0.7.4', api_version: '2.0', features: ['pack.ensure'] }) + '\\n'); process.exit(0); }\nprocess.exit(1);\n",
+    { mode: 0o755 }
+  );
+  const result = await ensureStudioDesktopRuntime({
+    isPackaged: true,
+    resourcesPath,
+    homeDir,
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "darwin"
+  });
+  assert.equal(result?.version, "b".repeat(40));
+  assert.ok(result?.env?.PATH.split(path.delimiter).includes(managedBin));
+});
+
 test("packaged Full runtime installs into the Studio carrier root and binds the Host environment", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-runtime-test-"));
   const homeDir = path.join(root, "home");
