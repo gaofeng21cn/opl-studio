@@ -250,10 +250,13 @@ test("clean VM binds exact Framework source inputs and open carrier composition 
   const command = buildGuestLaunchCommand({
     appExecutable: "/Applications/One Person Lab Preview.app/Contents/MacOS/One Person Lab Preview",
     logPath: "/tmp/preview.log",
+    publicMetadataBin: "/tmp/public-meta",
+    managedNodeBin: "/Users/admin/.opl/toolchain/node-v26.13.1-darwin-arm64/bin",
     frameworkInstallerScript: "/tmp/framework-install.sh",
     frameworkSourceArchive: "/tmp/framework.tar.gz",
     frameworkRef: options.frameworkRef
   });
+  assert.match(command, /PATH='\/tmp\/public-meta':'\/Users\/admin\/\.opl\/toolchain\/node-v26\.13\.1-darwin-arm64\/bin':"\$PATH"/);
   assert.match(command, /OPL_INSTALL_SCRIPT_URL='file:\/\/\/tmp\/framework-install\.sh'/);
   assert.match(command, /OPL_SOURCE_ARCHIVE_URL='file:\/\/\/tmp\/framework\.tar\.gz'/);
   assert.match(command, /OPL_FRAMEWORK_SOURCE_COMMIT='1f57e11848d1ac832f4550dcf17ac354a2af43a3'/);

@@ -419,13 +419,30 @@ function installedFrameworkRoot(homeDir) {
   return path.join(homeDir, ".opl", "one-person-lab");
 }
 
-function installedFrameworkEnvironment(homeDir, env) {
+function resolveManagedToolchainBinDir(homeDir, platform = process.platform) {
+  const nodeName = platform === "win32" ? "node.exe" : "node";
+  const toolchainRoot = path.join(homeDir, ".opl", "toolchain");
+  try {
+    const candidates = fs.readdirSync(toolchainRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(toolchainRoot, entry.name, "bin", nodeName))
+      .filter(executableFile)
+      .sort()
+      .reverse();
+    return candidates.length > 0 ? path.dirname(candidates[0]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function installedFrameworkEnvironment(homeDir, env, platform = process.platform) {
   const frameworkRoot = installedFrameworkRoot(homeDir);
   const oplBin = path.join(homeDir, ".local", "bin", "opl");
   if (readJsonRecord(path.join(frameworkRoot, "package.json"))?.name !== "opl-framework" || !fs.existsSync(oplBin)) return null;
+  const managedNodeBin = resolveManagedToolchainBinDir(homeDir, platform);
   return {
     ...env,
-    PATH: uniquePathEntries([path.dirname(oplBin), env.PATH, ...SYSTEM_PATH_ENTRIES]).join(path.delimiter),
+    PATH: uniquePathEntries([path.dirname(oplBin), managedNodeBin, env.PATH, ...SYSTEM_PATH_ENTRIES]).join(path.delimiter),
     OPL_APP_OPL_BIN: oplBin,
     OPL_FRAMEWORK_PACKAGE_ROOT: frameworkRoot,
     OPL_FRAMEWORK_UPDATE_TARGET_ROOT: frameworkRoot
@@ -708,9 +725,10 @@ export async function ensureStudioDesktopRuntime({
     ? standard.manifest.framework_ref
     : null;
   const frameworkIdentity = installedFrameworkIdentity(homeDir);
+  const candidateInstalledEnv = installedFrameworkEnvironment(homeDir, env, platform);
   const existingManagedIdentity = (frameworkIdentity?.schema === "opl_framework_installed_source_identity.v1" || frameworkIdentity?.ownerUpdated)
     && /^[0-9a-f]{40}$/.test(frameworkIdentity.framework_sha ?? "")
-    && installedFrameworkEnvironment(homeDir, env) !== null;
+    && candidateInstalledEnv !== null;
   const existingManagedRuntime = existingManagedIdentity && (
     requestedCommit
       ? frameworkIdentity.framework_sha === requestedCommit
@@ -720,7 +738,7 @@ export async function ensureStudioDesktopRuntime({
         || frameworkIdentity.framework_sha === seedFrameworkRef
         || fs.existsSync(path.join(installedFrameworkRoot(homeDir), ".git"))
         || fs.lstatSync(installedFrameworkRoot(homeDir)).isSymbolicLink()
-        || await supportsRuntimeActivation(installedFrameworkEnvironment(homeDir, env))
+        || await supportsRuntimeActivation(candidateInstalledEnv)
       )
   );
   if (!existingManagedRuntime) {
@@ -756,7 +774,7 @@ export async function ensureStudioDesktopRuntime({
       onProgress
     );
   }
-  const installedEnv = installedFrameworkEnvironment(homeDir, env);
+  const installedEnv = installedFrameworkEnvironment(homeDir, env, platform);
   const postIdentity = installedFrameworkIdentity(homeDir);
   const validPostIdentity = (postIdentity?.schema === "opl_framework_installed_source_identity.v1" || postIdentity?.ownerUpdated)
     && /^[0-9a-f]{40}$/.test(postIdentity?.framework_sha ?? "")
