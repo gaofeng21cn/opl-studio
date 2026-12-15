@@ -130,6 +130,7 @@ test("Standard Framework bootstrap installer is materialized from App SSOT and n
 
   const appRoot = resolveAppRepoRoot(root);
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "opl-studio-bootstrap-materialize-"));
+  const openTempRoot = await mkdtemp(path.join(os.tmpdir(), "opl-studio-bootstrap-open-"));
   try {
     const frameworkRef = "a".repeat(40);
     const manifest = materializeFrameworkBootstrap({
@@ -146,7 +147,23 @@ test("Standard Framework bootstrap installer is materialized from App SSOT and n
       "utf8"
     );
     assert.match(materializedInstaller, new RegExp(`OPL_FRAMEWORK_SOURCE_REF=.*${frameworkRef}`));
+
+    const openManifest = materializeFrameworkBootstrap({
+      studioRoot: root,
+      targetRoot: openTempRoot,
+      appRoot,
+      frameworkRef: "main"
+    });
+    assert.equal(openManifest.schema, "opl_studio_standard_framework_bootstrap.v1");
+    assert.equal(openManifest.composition_mode, "open");
+    assert.equal(openManifest.framework_ref, "main");
+    const openInstaller = await readFile(
+      path.join(openTempRoot, "resources", "opl-framework-bootstrap", "opl-install.sh"),
+      "utf8"
+    );
+    assert.match(openInstaller, /OPL_INSTALL_BRANCH=\$\{OPL_INSTALL_BRANCH:-main\}/);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
+    await rm(openTempRoot, { recursive: true, force: true });
   }
 });

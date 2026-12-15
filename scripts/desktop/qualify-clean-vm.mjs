@@ -146,6 +146,7 @@ export function buildGuestLaunchCommand({
   appExecutable,
   logPath,
   codexBinary = null,
+  frameworkInstallerScript = null,
   frameworkSourceArchive = null,
   frameworkRef = null,
   caBundle = null,
@@ -158,6 +159,7 @@ export function buildGuestLaunchCommand({
     caBundle ? `NODE_EXTRA_CA_CERTS=${shellQuote(caBundle)}` : null,
     caBundle ? `SSL_CERT_FILE=${shellQuote(caBundle)}` : null,
     codexBinary ? `OPL_CODEX_BIN=${shellQuote(codexBinary)}` : null,
+    frameworkInstallerScript ? `OPL_INSTALL_SCRIPT_URL=${shellQuote(`file://${frameworkInstallerScript}`)}` : null,
     frameworkSourceArchive ? `OPL_SOURCE_ARCHIVE_URL=${shellQuote(`file://${frameworkSourceArchive}`)}` : null,
     frameworkRef ? `OPL_FRAMEWORK_SOURCE_COMMIT=${shellQuote(frameworkRef)}` : null,
     allowActions ? "OPL_NATIVE_WORKBENCH_READ_ONLY=0" : null,
@@ -389,6 +391,7 @@ async function qualifyCleanGuest(options, offline = false) {
   const guestCodexRoot = `/tmp/opl-studio-clean-${process.pid}-codex`;
   const guestCodexBinary = `${guestCodexRoot}/package/vendor/aarch64-apple-darwin/bin/codex`;
   const guestFrameworkArchive = `/tmp/opl-studio-clean-${process.pid}-framework.tar.gz`;
+  const guestFrameworkInstaller = `/tmp/opl-studio-clean-${process.pid}-framework-install.sh`;
   const guestCaBundle = `/tmp/opl-studio-clean-${process.pid}-system-ca.pem`;
   const guestMetadataRoot = `/tmp/opl-studio-clean-${process.pid}-public-metadata`;
   const guestApp = `/Applications/${productName}.app`;
@@ -578,19 +581,25 @@ async function qualifyCleanGuest(options, offline = false) {
         scpToGuest(options, ip, options.frameworkSourceArchive, guestFrameworkArchive);
         const packagedManifest = `${guestApp}/Contents/Resources/opl-framework-bootstrap/manifest.json`;
         const packagedInstaller = `${guestApp}/Contents/Resources/opl-framework-bootstrap/opl-install.sh`;
-        guestRun(options, ip, [
+        const packagedRefOut = guestRun(options, ip, [
           "set -eu",
           `test -f ${shellQuote(packagedManifest)}`,
           `test -f ${shellQuote(packagedInstaller)}`,
           `test -f ${shellQuote(guestFrameworkArchive)}`,
-          `test "$(plutil -extract framework_ref raw -o - ${shellQuote(packagedManifest)})" = ${shellQuote(options.frameworkRef)}`,
+          `test "$(plutil -extract schema raw -o - ${shellQuote(packagedManifest)})" = opl_studio_standard_framework_bootstrap.v1`,
           `test "$(plutil -extract installer_sha256 raw -o - ${shellQuote(packagedManifest)})" = "$(shasum -a 256 ${shellQuote(packagedInstaller)} | awk '{print $1}')"`,
           `test "$(plutil -extract installer_size_bytes raw -o - ${shellQuote(packagedManifest)})" = "$(stat -f %z ${shellQuote(packagedInstaller)})"`,
-          `test "$(shasum -a 256 ${shellQuote(guestFrameworkArchive)} | awk '{print $1}')" = ${shellQuote(checks.framework.archiveSha256)}`
+          `test "$(shasum -a 256 ${shellQuote(guestFrameworkArchive)} | awk '{print $1}')" = ${shellQuote(checks.framework.archiveSha256)}`,
+          `tar -xOf ${shellQuote(guestFrameworkArchive)} one-person-lab/install.sh > ${shellQuote(guestFrameworkInstaller)}`,
+          `chmod 755 ${shellQuote(guestFrameworkInstaller)}`,
+          `(plutil -extract framework_ref raw -o - ${shellQuote(packagedManifest)} 2>/dev/null || printf '')`
         ].join(" && "));
+        const packagedBootstrapRef = packagedRefOut.stdout.trim() || null;
         checks.framework = {
           ...checks.framework,
           status: "prepared",
+          packagedBootstrapRef,
+          compositionMode: packagedBootstrapRef === options.frameworkRef ? "same_cohort" : "open_composition",
           packagedInstallerManifestValidated: true,
           archiveCopiedToGuest: true
         };
@@ -636,17 +645,65 @@ async function qualifyCleanGuest(options, offline = false) {
         scpToGuest(options, ip, metadata.metadataFile, `${guestMetadataRoot}/public-release-metadata.json`);
         scpToGuest(options, ip, metadata.readerFile, `${guestMetadataRoot}/public-release-metadata.mjs`);
         const shim = path.join(runRoot, "gh");
-        await writeFile(shim, `#!/bin/sh\nexec node ${shellQuote(`${guestMetadataRoot}/public-release-metadata.mjs`)} "$@"\n`, { mode: 0o700 });
+        const guestElectronBinary = `${guestApp}/Contents/MacOS/${productName}`;
+        await writeFile(
+          shim,
+          `#!/bin/sh\nif command -v node >/dev/null 2>&1; then\n  exec node ${shellQuote(`${guestMetadataRoot}/public-release-metadata.mjs`)} "$@"\nfi\nELECTRON_RUN_AS_NODE=1 NODE_OPTIONS='' NODE_PATH='' exec ${shellQuote(guestElectronBinary)} ${shellQuote(`${guestMetadataRoot}/public-release-metadata.mjs`)} "$@"\n`,
+          { mode: 0o700 }
+        );
         scpToGuest(options, ip, shim, `${guestMetadataRoot}/gh`);
         guestRun(options, ip, `test "$(shasum -a 256 ${shellQuote(`${guestMetadataRoot}/public-release-metadata.json`)} | awk '{print $1}')" = ${shellQuote(metadata.sha256)} && chmod 755 ${shellQuote(`${guestMetadataRoot}/gh`)}`);
         const { metadataFile, readerFile, ...receipt } = metadata;
         checks.publicDependencyMetadata = { ...receipt, guestCopyVerified: true };
         progress({ phase: "public-dependency-metadata", status: "passed", endpoints: metadata.endpoints });
       }
+      const legacyPinnedCarrier = !fullRuntime
+        && Boolean(options.frameworkSourceArchive)
+        && /^[0-9a-f]{40}$/.test(checks.framework?.packagedBootstrapRef ?? "")
+        && checks.framework.packagedBootstrapRef !== options.frameworkRef;
+      if (legacyPinnedCarrier) {
+        progress({
+          phase: "open-framework-prebootstrap",
+          status: "started",
+          packagedBootstrapRef: checks.framework.packagedBootstrapRef,
+          candidateFrameworkRef: options.frameworkRef
+        });
+        const packagedInstaller = `${guestApp}/Contents/Resources/opl-framework-bootstrap/opl-install.sh`;
+        guestRun(options, ip, [
+          "set -eu",
+          ...(bundleId === "cn.onepersonlab.opl" ? [
+            'state_dir="$HOME/Library/Application Support/OPL/state"',
+            'intent_file="$state_dir/.official-profile-first-install-intent.json"',
+            'if [ ! -e "$intent_file" ] && [ ! -e "$state_dir/.official-profile-first-install-attempt.json" ] && [ ! -e "$state_dir/.official-profile-first-install-complete" ] && [ ! -e "$HOME/.opl/one-person-lab" ]; then',
+            '  mkdir -p "$state_dir" && chmod 700 "$state_dir"',
+            '  (umask 077 && printf \'{"schema":"opl_studio_official_profile_first_install_intent.v1","intent":"first_install","captured_before_runtime_bootstrap":true,"recorded_at":"%s"}\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$intent_file")',
+            'fi'
+          ] : []),
+          [
+            metadata ? `PATH=${shellQuote(guestMetadataRoot)}:"$PATH"` : null,
+            trust ? `NODE_EXTRA_CA_CERTS=${shellQuote(guestCaBundle)}` : null,
+            trust ? `SSL_CERT_FILE=${shellQuote(guestCaBundle)}` : null,
+            externalCodex ? `OPL_CODEX_BIN=${shellQuote(guestCodexBinary)}` : null,
+            `OPL_INSTALL_SCRIPT_URL=${shellQuote(`file://${guestFrameworkInstaller}`)}`,
+            `OPL_SOURCE_ARCHIVE_URL=${shellQuote(`file://${guestFrameworkArchive}`)}`,
+            `OPL_FRAMEWORK_SOURCE_COMMIT=${shellQuote(options.frameworkRef)}`,
+            `OPL_FRAMEWORK_SOURCE_REF=${shellQuote(options.frameworkRef)}`,
+            `OPL_INSTALL_BRANCH=${shellQuote(options.frameworkRef)}`,
+            "OPL_INSTALL_SOURCE_MODE=archive",
+            "/bin/bash",
+            shellQuote(packagedInstaller),
+            "--headless",
+            "--skip-packages"
+          ].filter(Boolean).join(" ")
+        ].join("\n"));
+        checks.framework.prebootstrappedForLegacyCarrier = true;
+        progress({ phase: "open-framework-prebootstrap", status: "passed", candidateFrameworkRef: options.frameworkRef });
+      }
       const launchOptions = {
         appExecutable: `${guestApp}/Contents/MacOS/${productName}`,
         logPath: guestLog,
         codexBinary: externalCodex ? guestCodexBinary : null,
+        frameworkInstallerScript: !fullRuntime && options.frameworkSourceArchive ? guestFrameworkInstaller : null,
         frameworkSourceArchive: !fullRuntime && options.frameworkSourceArchive ? guestFrameworkArchive : null,
         frameworkRef: fullRuntime ? null : options.frameworkRef,
         caBundle: trust ? guestCaBundle : null,

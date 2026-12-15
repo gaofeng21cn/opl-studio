@@ -62,7 +62,7 @@ export async function qualifyUpgradeVm(options) {
     guest(`test ! -e /tmp/opl-cutover-active-run && touch /tmp/opl-cutover-active-run`);
     if (options.networkMode === "controlled_exact_candidate") guest("test -f /tmp/cert.pem && /usr/bin/curl -fsS https://github.com/gaofeng21cn/one-person-lab-app/releases/latest >/dev/null");
     const variables = { ...(options.networkMode === "controlled_exact_candidate" ? { NODE_EXTRA_CA_CERTS: "/tmp/cert.pem" } : {}), ...(options.launchEnvironment ?? {}) };
-    invariant(Object.keys(variables).every((key) => ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "OPL_CODEX_BIN", "OPL_SOURCE_ARCHIVE_URL", "OPL_FRAMEWORK_SOURCE_COMMIT", "OPL_NATIVE_WORKBENCH_READ_ONLY"].includes(key)), "Unexpected guest launch environment");
+    invariant(Object.keys(variables).every((key) => ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "OPL_CODEX_BIN", "OPL_INSTALL_SCRIPT_URL", "OPL_SOURCE_ARCHIVE_URL", "OPL_FRAMEWORK_SOURCE_COMMIT", "OPL_NATIVE_WORKBENCH_READ_ONLY"].includes(key)), "Unexpected guest launch environment");
     const trustEnvironment = `env ${Object.entries(variables).map(([key, value]) => `${key}=${quote(value)}`).join(" ")} `;
     guest(`nohup ${trustEnvironment}${quote(`${sourceBundle}/Contents/MacOS/${product}`)} --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 >/tmp/opl-upgrade-app.log 2>&1 & echo $!`);
     tunnel = spawn("ssh", [...sshBase, "-N", "-L", `${options.cdpPort}:127.0.0.1:9222`, `${options.user}@${ip}`], { stdio: "ignore" });

@@ -249,7 +249,14 @@ export async function qualifyPreviewUpgrades(options) {
     try {
       const stableApp = path.join(targetMount, "One Person Lab.app");
       verifyApp(stableApp, { exactVersion: target.version });
-      invariant(json(path.join(stableApp, "Contents/Resources/opl-framework-bootstrap/manifest.json")).framework_ref === options.frameworkRef, "Public Stable bootstrap differs from the qualification Framework");
+      const stableBootstrapManifest = json(path.join(stableApp, "Contents/Resources/opl-framework-bootstrap/manifest.json"));
+      const stableBootstrapInstaller = path.join(stableApp, "Contents/Resources/opl-framework-bootstrap/opl-install.sh");
+      invariant(
+        stableBootstrapManifest.schema === "opl_studio_standard_framework_bootstrap.v1"
+          && fs.statSync(stableBootstrapInstaller).size === stableBootstrapManifest.installer_size_bytes
+          && sha256(stableBootstrapInstaller) === stableBootstrapManifest.installer_sha256,
+        "Public Stable bootstrap manifest does not match its packaged installer bytes"
+      );
     } finally { run("hdiutil", ["detach", targetMount]); }
     receipt.publicStableTargetVerified = true;
     const pages = JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/${previewRepository}/releases?per_page=100`]).stdout).flat();
