@@ -239,7 +239,7 @@ test("clean VM rejects a partial external Codex identity", () => {
   );
 });
 
-test("clean VM binds exact Framework source inputs for Standard bootstrap", () => {
+test("clean VM binds exact Framework source inputs and open carrier composition for Standard bootstrap", () => {
   const options = parseCleanVmArgs([
     "--framework-source-archive", "fixtures/one-person-lab-framework.tar.gz",
     "--framework-ref", "1f57e11848d1ac832f4550dcf17ac354a2af43a3"
@@ -250,11 +250,17 @@ test("clean VM binds exact Framework source inputs for Standard bootstrap", () =
   const command = buildGuestLaunchCommand({
     appExecutable: "/Applications/One Person Lab Preview.app/Contents/MacOS/One Person Lab Preview",
     logPath: "/tmp/preview.log",
+    frameworkInstallerScript: "/tmp/framework-install.sh",
     frameworkSourceArchive: "/tmp/framework.tar.gz",
     frameworkRef: options.frameworkRef
   });
+  assert.match(command, /OPL_INSTALL_SCRIPT_URL='file:\/\/\/tmp\/framework-install\.sh'/);
   assert.match(command, /OPL_SOURCE_ARCHIVE_URL='file:\/\/\/tmp\/framework\.tar\.gz'/);
   assert.match(command, /OPL_FRAMEWORK_SOURCE_COMMIT='1f57e11848d1ac832f4550dcf17ac354a2af43a3'/);
+
+  const cleanVmSource = fs.readFileSync(path.join(root, "scripts/desktop/qualify-clean-vm.mjs"), "utf8");
+  assert.match(cleanVmSource, /open-framework-prebootstrap/);
+  assert.doesNotMatch(cleanVmSource, /plutil -extract framework_ref raw -o - \$\{shellQuote\(packagedManifest\)\}\)" = "\$\{options\.frameworkRef\}"/);
 });
 
 test("clean VM rejects partial or attach-mode Framework source preparation", () => {

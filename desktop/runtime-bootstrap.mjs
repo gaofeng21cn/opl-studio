@@ -221,6 +221,12 @@ async function resolvePayload(resourcesPath, identity, platform = process.platfo
   return { kind: "directory", version, payloadRoot, manifestPath, manifestSha256, markerName, installRootTemplate };
 }
 
+function isValidStandardBootstrapFrameworkRef(value) {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string") return false;
+  return value === "main" || value === "open" || value === "latest" || /^[0-9a-f]{40}$/.test(value);
+}
+
 function resolveStandardBootstrap(resourcesPath) {
   const resourceRoot = path.join(resourcesPath, STANDARD_BOOTSTRAP_RESOURCE_DIR);
   const manifestPath = path.join(resourceRoot, STANDARD_BOOTSTRAP_MANIFEST);
@@ -228,8 +234,7 @@ function resolveStandardBootstrap(resourcesPath) {
   if (!manifest) return null;
   if (
     manifest.schema !== "opl_studio_standard_framework_bootstrap.v1"
-    || typeof manifest.framework_ref !== "string"
-    || !/^[0-9a-f]{40}$/.test(manifest.framework_ref)
+    || !isValidStandardBootstrapFrameworkRef(manifest.framework_ref)
     || manifest.installer_path !== "resources/opl-framework-bootstrap/opl-install.sh"
     || !validSha256(manifest.installer_sha256)
     || !Number.isSafeInteger(manifest.installer_size_bytes)
@@ -694,29 +699,55 @@ export async function ensureStudioDesktopRuntime({
   }
   const standard = resolveStandardBootstrap(resourcesPath);
   if (!standard) return null;
+  const rawRequestedCommit = env.OPL_FRAMEWORK_SOURCE_COMMIT?.trim() ?? "";
+  if (rawRequestedCommit && !/^[0-9a-f]{40}$/i.test(rawRequestedCommit)) {
+    throw new Error("OPL_FRAMEWORK_SOURCE_COMMIT must be a 40-character Git SHA");
+  }
+  const requestedCommit = rawRequestedCommit ? rawRequestedCommit.toLowerCase() : null;
+  const seedFrameworkRef = /^[0-9a-f]{40}$/.test(standard.manifest.framework_ref ?? "")
+    ? standard.manifest.framework_ref
+    : null;
   const frameworkIdentity = installedFrameworkIdentity(homeDir);
   const existingManagedIdentity = (frameworkIdentity?.schema === "opl_framework_installed_source_identity.v1" || frameworkIdentity?.ownerUpdated)
     && /^[0-9a-f]{40}$/.test(frameworkIdentity.framework_sha ?? "")
     && installedFrameworkEnvironment(homeDir, env) !== null;
   const existingManagedRuntime = existingManagedIdentity && (
-    frameworkIdentity.ownerUpdated || frameworkIdentity.framework_sha === standard.manifest.framework_ref
-    || fs.existsSync(path.join(installedFrameworkRoot(homeDir), ".git"))
-    || fs.lstatSync(installedFrameworkRoot(homeDir)).isSymbolicLink()
-    || await supportsRuntimeActivation(installedFrameworkEnvironment(homeDir, env))
+    requestedCommit
+      ? frameworkIdentity.framework_sha === requestedCommit
+      : (
+        frameworkIdentity.ownerUpdated
+        || !seedFrameworkRef
+        || frameworkIdentity.framework_sha === seedFrameworkRef
+        || fs.existsSync(path.join(installedFrameworkRoot(homeDir), ".git"))
+        || fs.lstatSync(installedFrameworkRoot(homeDir)).isSymbolicLink()
+        || await supportsRuntimeActivation(installedFrameworkEnvironment(homeDir, env))
+      )
   );
   if (!existingManagedRuntime) {
     if (identity === "stable") captureStableOfficialProfileIntent({ homeDir, env, platform });
     onProgress({ stage: 'preparing_framework', source: 'network' });
     const defaultMirror = ["https:", "", "dl.medopl.com"].join("/");
     const mirrorBase = env.OPL_MIRROR_BASE_URL || env.OPL_DL_MIRROR_BASE_URL || defaultMirror;
+    const refOverrides = requestedCommit
+      ? {
+        OPL_FRAMEWORK_SOURCE_COMMIT: requestedCommit,
+        OPL_FRAMEWORK_SOURCE_REF: env.OPL_FRAMEWORK_SOURCE_REF || requestedCommit,
+        OPL_INSTALL_BRANCH: env.OPL_INSTALL_BRANCH || requestedCommit
+      }
+      : (seedFrameworkRef && standard.manifest.composition_mode !== "open")
+        ? {
+          OPL_FRAMEWORK_SOURCE_REF: env.OPL_FRAMEWORK_SOURCE_REF || seedFrameworkRef,
+          OPL_INSTALL_BRANCH: env.OPL_INSTALL_BRANCH || seedFrameworkRef
+        }
+        : {
+          OPL_INSTALL_BRANCH: env.OPL_INSTALL_BRANCH || "main"
+        };
     await runBootstrapInstaller(
       standard.installerPath,
       {
         ...env,
         HOME: homeDir,
-        OPL_FRAMEWORK_SOURCE_COMMIT: env.OPL_FRAMEWORK_SOURCE_COMMIT || standard.manifest.framework_ref,
-        OPL_FRAMEWORK_SOURCE_REF: env.OPL_FRAMEWORK_SOURCE_REF || standard.manifest.framework_ref,
-        OPL_INSTALL_BRANCH: env.OPL_INSTALL_BRANCH || standard.manifest.framework_ref,
+        ...refOverrides,
         OPL_INSTALL_SOURCE_MODE: env.OPL_INSTALL_SOURCE_MODE || "archive",
         OPL_MIRROR_BASE_URL: mirrorBase,
         OPL_DL_MIRROR_BASE_URL: env.OPL_DL_MIRROR_BASE_URL || mirrorBase
@@ -726,11 +757,15 @@ export async function ensureStudioDesktopRuntime({
     );
   }
   const installedEnv = installedFrameworkEnvironment(homeDir, env);
-  if (!installedEnv || (!existingManagedRuntime && !frameworkAtRef(homeDir, standard.manifest.framework_ref))) {
-    throw new Error("Studio Standard Framework bootstrap completed without the exact App-owned Framework identity");
+  const postIdentity = installedFrameworkIdentity(homeDir);
+  const validPostIdentity = (postIdentity?.schema === "opl_framework_installed_source_identity.v1" || postIdentity?.ownerUpdated)
+    && /^[0-9a-f]{40}$/.test(postIdentity?.framework_sha ?? "")
+    && (!requestedCommit || postIdentity.framework_sha === requestedCommit);
+  if (!installedEnv || (!existingManagedRuntime && !validPostIdentity)) {
+    throw new Error("Studio Standard Framework bootstrap completed without a verified Framework identity");
   }
   return {
-    version: installedFrameworkIdentity(homeDir).framework_sha,
+    version: postIdentity.framework_sha,
     runtimeHome: installedFrameworkRoot(homeDir),
     nodeExecutable: resolveManagedNodeExecutable({ runtimeHome: installedFrameworkRoot(homeDir), homeDir, platform }),
     manifestSha256: sha256File(standard.manifestPath),

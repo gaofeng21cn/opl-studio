@@ -478,6 +478,72 @@ chmod +x "$HOME/.opl/toolchain/node-v22/bin/node"
   assert.equal(result.nodeExecutable, path.join(homeDir, ".opl", "toolchain", "node-v22", "bin", "node"));
 });
 
+test("packaged Standard open bootstrap (framework_ref=main) composes dynamically with any verified 40-hex Framework release", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-open-standard-bootstrap-"));
+  const homeDir = path.join(root, "home");
+  const resolvedSha = "9".repeat(40);
+  const envRecord = path.join(root, "installer-env.json");
+  const installerBody = `#!/bin/bash
+set -euo pipefail
+printf '{"branch":"%s","commit":"%s","mode":"%s"}\\n' "\${OPL_INSTALL_BRANCH:-}" "\${OPL_FRAMEWORK_SOURCE_COMMIT:-}" "\${OPL_INSTALL_SOURCE_MODE:-}" > "${envRecord}"
+mkdir -p "$HOME/.opl/one-person-lab" "$HOME/.local/bin"
+printf '{"name":"opl-framework"}\\n' > "$HOME/.opl/one-person-lab/package.json"
+printf '{"schema":"opl_framework_installed_source_identity.v1","framework_sha":"${resolvedSha}","install_mode":"archive","identity_source":"install_ref"}\\n' > "$HOME/.opl/one-person-lab/.opl-framework-installed-source-identity.json"
+printf '#!/bin/sh\\nexit 0\\n' > "$HOME/.local/bin/opl"
+chmod +x "$HOME/.local/bin/opl"
+`;
+  const resourcesPath = createStandardBootstrap(root, { frameworkRef: "main", installerBody });
+  const manifestPath = path.join(resourcesPath, "opl-framework-bootstrap", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  manifest.composition_mode = "open";
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = await ensureStudioDesktopRuntime({
+    isPackaged: true,
+    resourcesPath,
+    homeDir,
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "linux"
+  });
+
+  assert.equal(result.source, "packaged_standard_bootstrap");
+  assert.equal(result.version, resolvedSha);
+  assert.deepEqual(JSON.parse(fs.readFileSync(envRecord, "utf8")), {
+    branch: "main",
+    commit: "",
+    mode: "archive"
+  });
+});
+
+test("packaged Standard honors explicit OPL_FRAMEWORK_SOURCE_COMMIT override over legacy pinned manifest.framework_ref", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-override-standard-bootstrap-"));
+  const homeDir = path.join(root, "home");
+  const legacySeedSha = "1".repeat(40);
+  const candidateSha = "2".repeat(40);
+  const installerBody = `#!/bin/bash
+set -euo pipefail
+mkdir -p "$HOME/.opl/one-person-lab" "$HOME/.local/bin"
+printf '{"name":"opl-framework"}\\n' > "$HOME/.opl/one-person-lab/package.json"
+printf '{"schema":"opl_framework_installed_source_identity.v1","framework_sha":"%s","install_mode":"archive","identity_source":"install_ref"}\\n' "$OPL_FRAMEWORK_SOURCE_COMMIT" > "$HOME/.opl/one-person-lab/.opl-framework-installed-source-identity.json"
+printf '#!/bin/sh\\nexit 0\\n' > "$HOME/.local/bin/opl"
+chmod +x "$HOME/.local/bin/opl"
+`;
+  const resourcesPath = createStandardBootstrap(root, { frameworkRef: legacySeedSha, installerBody });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = await ensureStudioDesktopRuntime({
+    isPackaged: true,
+    resourcesPath,
+    homeDir,
+    env: { PATH: "/usr/bin:/bin", OPL_FRAMEWORK_SOURCE_COMMIT: candidateSha },
+    platform: "linux"
+  });
+
+  assert.equal(result.source, "packaged_standard_bootstrap");
+  assert.equal(result.version, candidateSha);
+});
+
 test("Stable macOS captures Official Profile intent before the Standard installer creates Framework state", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "opl-stable-first-install-intent-test-"));
   const homeDir = path.join(root, "home");

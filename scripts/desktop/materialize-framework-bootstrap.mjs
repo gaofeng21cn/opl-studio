@@ -9,13 +9,18 @@ import { resolveAppRepoRoot } from "../resolve-app-repo-root.mjs";
 
 const defaultStudioRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const shaPattern = /^[0-9a-f]{40}$/;
+const openAliases = new Set(["main", "open", "latest"]);
 
 export function resolveCandidateFrameworkRef(studioRoot = defaultStudioRoot, env = process.env) {
   const explicit = env.OPL_STANDARD_PAYLOAD_FRAMEWORK_REF?.trim();
   if (explicit) return explicit;
   const evidencePath = path.join(studioRoot, "src", "candidateContractEvidence.json");
-  const evidence = JSON.parse(fs.readFileSync(evidencePath, "utf8"));
-  return evidence.candidate_runtime_qualification?.external_cohort?.framework_commit ?? "";
+  if (fs.existsSync(evidencePath)) {
+    const evidence = JSON.parse(fs.readFileSync(evidencePath, "utf8"));
+    const cohortRef = evidence.candidate_runtime_qualification?.external_cohort?.framework_commit?.trim();
+    if (cohortRef) return cohortRef;
+  }
+  return "main";
 }
 
 export function materializeFrameworkBootstrap({
@@ -25,8 +30,8 @@ export function materializeFrameworkBootstrap({
   frameworkRef = resolveCandidateFrameworkRef(studioRoot),
   env = process.env
 } = {}) {
-  if (!shaPattern.test(frameworkRef ?? "")) {
-    throw new Error("candidate Framework ref must be an exact lowercase 40-character Git SHA");
+  if (!openAliases.has(frameworkRef ?? "") && !shaPattern.test(frameworkRef ?? "")) {
+    throw new Error("candidate Framework ref must be main/open/latest or an exact lowercase 40-character Git SHA");
   }
   const materializer = path.join(appRoot, "scripts", "prepare-standard-release-payload.ts");
   if (!fs.existsSync(materializer)) {
@@ -55,8 +60,9 @@ export function materializeFrameworkBootstrap({
   const manifestPath = path.join(bootstrapDir, "manifest.json");
   const installerPath = path.join(bootstrapDir, "opl-install.sh");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  if (manifest.framework_ref !== frameworkRef) {
-    throw new Error(`candidate Framework bootstrap ref mismatch: expected ${frameworkRef}, got ${manifest.framework_ref}`);
+  const expectedNormalizedRef = openAliases.has(frameworkRef) ? "main" : frameworkRef;
+  if (manifest.framework_ref !== expectedNormalizedRef) {
+    throw new Error(`candidate Framework bootstrap ref mismatch: expected ${expectedNormalizedRef}, got ${manifest.framework_ref}`);
   }
   const installerBytes = fs.readFileSync(installerPath);
   const actualSha256 = crypto.createHash("sha256").update(installerBytes).digest("hex");
