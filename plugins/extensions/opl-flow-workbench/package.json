@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-flow-workbench",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -15,7 +15,7 @@
   "description": "OPL App Tier 2 control-tower workbench for OPL Flow multi-carrier ledger overview, active session collision guard, router controls, and native conversation handoff.",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.4"
+    "dsh": "0.3.0-rc.3"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4"
