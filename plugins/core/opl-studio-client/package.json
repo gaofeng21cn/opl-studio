@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-studio-client",
-  "version": "0.1.61",
+  "version": "0.1.62",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -25,7 +25,7 @@
   "description": "OPL renderer integration for the DSH client module system.",
   "engines": {
     "node": ">=20",
-    "dsh": "0.2.3-alpha.4"
+    "dsh": "0.3.0-rc.3"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",

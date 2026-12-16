@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-team-bots",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -15,7 +15,7 @@
   "description": "Unmodified official DSH collaboration workbench with the existing persistent Codex executor.",
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.3-alpha.4"
+    "dsh": "0.3.0-rc.3"
   },
   "dsh": {
     "manifestVersion": 1,
