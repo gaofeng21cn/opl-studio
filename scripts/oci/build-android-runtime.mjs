@@ -79,7 +79,7 @@ export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs, studi
   };
 }
 
-function exportRootfs(image, archive, manifest, inputs, studioVersion = version, { format = "zst", zstdLevel = "12" } = {}) {
+function exportRootfs(image, archive, manifest, inputs, studioVersion = version, { format = "zst", zstdLevel = "15" } = {}) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-android-rootfs-"));
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
@@ -112,7 +112,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!["zst", "gz"].includes(formatOption)) {
     throw new Error("--format must be zst or gz");
   }
-  const zstdLevel = option("--zstd-level", "12");
+  const zstdLevel = option("--zstd-level", "15");
   const ext = formatOption === "zst" ? "tar.zst" : "tar.gz";
   const versionedDefault = `opl-studio-android-${studioVersion}-linux-arm64.${ext}`;
   const archive = path.resolve(explicitOutput || path.join(os.tmpdir(), versionedDefault));

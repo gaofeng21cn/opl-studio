@@ -31,6 +31,12 @@ const PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES = [
   'node_modules/sherpa-onnx',
   'node_modules/@napi-rs/canvas',
 ];
+const PACKAGER_EXCLUDED_EXACT_PACKAGES = [
+  'node_modules/@deepseek-ai/dsh-experimental-inspector',
+  'node_modules/es-toolkit',
+  'node_modules/react-dom',
+];
+const PNPM_DUPLICATE_BIN_RE = /^node_modules\/pnpm\/(?:pnpm|pn|pnpx|pnx)(?:\.(?:cmd|exe))?$/;
 
 const WSL_EXCLUDED_BROWSER_SUBDIRS_PACKAGES = new Set([
   'mermaid',
@@ -87,6 +93,10 @@ export function isPackagerExcludedNodeModulesEntry(relativePath) {
     normalized === 'node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding'
     || normalized.startsWith('node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/')
   ) {
+    return true;
+  }
+  if (PNPM_DUPLICATE_BIN_RE.test(normalized)) return true;
+  if (PACKAGER_EXCLUDED_EXACT_PACKAGES.some((pkg) => normalized === pkg || normalized.startsWith(`${pkg}/`))) {
     return true;
   }
   if (PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES.some((prefix) => (
@@ -225,6 +235,9 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
       copyMaterializedTree(extracted, destination, fs.realpathSync(extracted));
     }
     const nodeRoot = path.join(staging, 'runtime/node');
+    for (const relPrune of ['include', 'share', 'lib/node_modules/npm/docs', 'lib/node_modules/npm/man', 'lib/node_modules/npm/tap-snapshots']) {
+      fs.rmSync(path.join(nodeRoot, relPrune), { recursive: true, force: true });
+    }
     writeNodeCommandWrappers(nodeRoot);
     const codexPath = 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex';
     const codexEntry = path.join(staging, codexPath);
@@ -236,14 +249,17 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
       const archive = spawnSync('tar', ['-czf', archiveFile, ...topEntries], {
         cwd: sourceDir,
         encoding: 'utf8',
-        env: { ...process.env, COPYFILE_DISABLE: '1' }
+        env: { ...process.env, COPYFILE_DISABLE: '1', GZIP: '-9' }
       });
       if (archive.status !== 0) throw new Error(`Windows bootstrap runtime archive failed: ${archive.stderr || archive.error?.message}`);
     };
     packRuntimeDir(nodeRoot, path.join(staging, 'runtime/node.tar.gz'));
     packRuntimeDir(path.join(staging, 'runtime/codex'), path.join(staging, 'runtime/codex.tar.gz'));
+    const fullSeedArchive = process.env.OPL_WINDOWS_FULL_SEED_ARCHIVE?.trim();
+    const fullSeedManifest = process.env.OPL_WINDOWS_FULL_SEED_MANIFEST?.trim();
+    const hasFullSeed = Boolean(fullSeedArchive && fullSeedManifest && fs.existsSync(fullSeedArchive) && fs.existsSync(fullSeedManifest));
     let agyMeta;
-    if (pins.agy) {
+    if (pins.agy && !hasFullSeed) {
       const agyArchive = path.join(temporary, 'agy-cli.tar.gz');
       run('curl', ['--fail', '--location', '--silent', '--show-error', '--output', agyArchive, pins.agy.url]);
       if (sha256(fs.readFileSync(agyArchive)) !== pins.agy.sha256) throw new Error('Windows bootstrap AGY archive SHA-256 mismatch');
@@ -260,7 +276,7 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
       agyMeta = { path: 'runtime/agy/bin/agy', archive: 'runtime/agy.tar.gz', version: pins.agy.version };
     }
     let l0ToolsMeta;
-    if (Array.isArray(pins.l0_tools) && pins.l0_tools.length > 0) {
+    if (Array.isArray(pins.l0_tools) && pins.l0_tools.length > 0 && !hasFullSeed) {
       const l0Root = path.join(staging, 'runtime/l0-tools');
       const l0Bin = path.join(l0Root, 'bin');
       fs.mkdirSync(l0Bin, { recursive: true });
@@ -354,9 +370,7 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     }
 
     let fullSeedMeta;
-    const fullSeedArchive = process.env.OPL_WINDOWS_FULL_SEED_ARCHIVE?.trim();
-    const fullSeedManifest = process.env.OPL_WINDOWS_FULL_SEED_MANIFEST?.trim();
-    if (fullSeedArchive && fullSeedManifest && fs.existsSync(fullSeedArchive) && fs.existsSync(fullSeedManifest)) {
+    if (hasFullSeed) {
       fs.mkdirSync(path.join(staging, 'full-runtime/manifest'), { recursive: true });
       fs.copyFileSync(fullSeedArchive, path.join(staging, 'full-runtime/opl-offline-seed.tar.zst'));
       fs.copyFileSync(fullSeedManifest, path.join(staging, 'full-runtime/manifest/full-package-manifest.json'));
@@ -553,7 +567,7 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       const archive = spawnSync('tar', ['-czf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list], {
         cwd: materialized,
         encoding: 'utf8',
-        env: { ...process.env, COPYFILE_DISABLE: '1' }
+        env: { ...process.env, COPYFILE_DISABLE: '1', GZIP: '-9' }
       });
       if (archive.status !== 0) throw new Error(`Windows guest Host archive failed: ${archive.stderr || archive.error?.message}`);
       const ntfsSources = [

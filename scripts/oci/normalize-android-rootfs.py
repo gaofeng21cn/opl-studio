@@ -54,12 +54,55 @@ PRUNED_PACKAGE_TOP_DIRS = (
 )
 PRUNED_PACKAGE_PREFIXES = (
     "app/node_modules/@deepseek-ai/libreoffice-kit-",
+    "app/node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/",
     "app/node_modules/sherpa-onnx-",
     "app/node_modules/sherpa-onnx/",
     "app/node_modules/@napi-rs/canvas-",
     "app/node_modules/@napi-rs/canvas/",
     "app/node_modules/@typescript/typescript-",
+    "app/node_modules/@deepseek-ai/dsh-experimental-inspector/",
+    "app/node_modules/es-toolkit/",
+    "app/node_modules/react-dom/",
 )
+PRUNED_EXACT_PATHS = {
+    f"app/node_modules/pnpm/{name}"
+    for name in (
+        "pnpm",
+        "pn",
+        "pnpx",
+        "pnx",
+        "pnpm.cmd",
+        "pn.cmd",
+        "pnpx.cmd",
+        "pnx.cmd",
+        "pnpm.exe",
+        "pn.exe",
+        "pnpx.exe",
+        "pnx.exe",
+    )
+}
+PRUNED_FRAMEWORK_PREFIXES = (
+    "opt/opl-framework/runtime/tests/",
+    "opt/opl-framework/runtime/docs/",
+)
+BROWSER_PRUNED_PACKAGES = {
+    "mermaid",
+    "cytoscape",
+    "cytoscape-fcose",
+    "cytoscape-cose-bilkent",
+    "cose-base",
+    "layout-base",
+    "elkjs",
+    "simple-icons",
+    "lucide-react",
+    "shiki",
+    "dagre-d3-es",
+    "khroma",
+    "katex",
+    "pdfjs-dist",
+}
+BROWSER_PRUNED_SUBDIRS = {"dist", "build", "legacy", "web", "cmaps", "standard_fonts", "wasm", "icons", "chunks"}
+PRUNED_NODE_MODULE_SUFFIXES = (".map", ".d.ts", ".d.mts", ".d.cts", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".o", ".a", ".gyp", ".gypi")
 PRUNED_DOC_BASENAMES = ("readme", "changelog", "changes", "history", "contributing", "authors")
 KEEP_LOCALES = ("en", "zh", "locale.alias")
 
@@ -72,12 +115,18 @@ def should_prune(name, is_dir):
         base = prefix.rstrip("/")
         if normalized == base or normalized.startswith(prefix):
             return not (is_dir and normalized == base)
+    for prefix in PRUNED_FRAMEWORK_PREFIXES:
+        base = prefix.rstrip("/")
+        if normalized == base or normalized.startswith(prefix):
+            return True
     if normalized.startswith("usr/share/locale/"):
         remainder = normalized[len("usr/share/locale/"):]
         head = remainder.split("/", 1)[0]
         if head and not any(head == k or head.startswith(k + "_") or head.startswith(k + "-") or head.startswith(k + "@") for k in KEEP_LOCALES):
             return True
     if normalized.startswith(NODE_MODULES_PREFIXES):
+        if normalized in PRUNED_EXACT_PATHS:
+            return True
         for pkg_prefix in PRUNED_PACKAGE_PREFIXES:
             pkg_base = pkg_prefix.rstrip("/")
             if normalized == pkg_base or normalized.startswith(pkg_prefix):
@@ -90,16 +139,30 @@ def should_prune(name, is_dir):
         except ValueError:
             nm_index = -1
         if nm_index >= 0 and len(parts) > nm_index + 2:
-            sub_index = nm_index + 3 if parts[nm_index + 1].startswith("@") else nm_index + 2
-            if len(parts) > sub_index and parts[sub_index] in PRUNED_PACKAGE_TOP_DIRS:
-                return True
+            if parts[nm_index + 1].startswith("@"):
+                pkg_name = f"{parts[nm_index + 1]}/{parts[nm_index + 2]}"
+                sub_index = nm_index + 3
+            else:
+                pkg_name = parts[nm_index + 1]
+                sub_index = nm_index + 2
+            if len(parts) > sub_index:
+                sub = parts[sub_index]
+                if sub in PRUNED_PACKAGE_TOP_DIRS:
+                    return True
+                if pkg_name in BROWSER_PRUNED_PACKAGES or pkg_name.startswith(("@shikijs/", "@fortune-sheet/")):
+                    if sub in BROWSER_PRUNED_SUBDIRS:
+                        return True
+                    if pkg_name in ("elkjs", "cytoscape-fcose") and sub == "lib":
+                        return True
+                    if pkg_name == "simple-icons" and sub in ("index.js", "index.mjs"):
+                        return True
         if "/prebuilds/" in normalized:
             after = normalized.split("/prebuilds/", 1)[1]
             arch_dir = after.split("/", 1)[0]
             if arch_dir and arch_dir not in ("linux-arm64", "linux-arm64v8"):
                 return True
         if not is_dir:
-            if normalized.endswith(".map") or normalized.endswith(".d.ts"):
+            if normalized.endswith(PRUNED_NODE_MODULE_SUFFIXES):
                 return True
             stem = posixpath.basename(normalized).lower().split(".", 1)[0]
             if stem in PRUNED_DOC_BASENAMES:

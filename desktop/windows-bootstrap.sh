@@ -220,6 +220,37 @@ for (const rel of ['bin/uv', 'uv/bin/uv', 'bin/xberg', 'bin/rg', 'bin/fd', 'bin/
     fs.symlinkSync(src, dst);
   }
 }
+const agyRel = fullManifest.agy_offline_seed?.archive?.path;
+if (!fs.existsSync('/usr/local/bin/agy') && typeof agyRel === 'string' && agyRel.trim()) {
+  const resolvedTarget = path.resolve(target);
+  const agyArchivePath = path.resolve(resolvedTarget, agyRel);
+  if (agyArchivePath.startsWith(resolvedTarget + path.sep) && fs.existsSync(agyArchivePath)) {
+    const expectedAgySha = fullManifest.agy_offline_seed?.archive?.sha256;
+    if (expectedAgySha) {
+      const h = crypto.createHash('sha256');
+      for await (const chunk of fs.createReadStream(agyArchivePath)) h.update(chunk);
+      if (h.digest('hex') !== expectedAgySha) throw new Error('Full AGY seed archive SHA-256 mismatch');
+    }
+    const agyPending = '/opt/opl/studio-runtime/agy.pending';
+    const agyDir = '/opt/opl/studio-runtime/agy';
+    const agyPrev = '/opt/opl/studio-runtime/agy.previous';
+    fs.rmSync(agyPending, { recursive: true, force: true });
+    fs.mkdirSync(path.join(agyPending, 'bin'), { recursive: true });
+    const unpackAgy = spawn('tar', ['-xOzf', agyArchivePath, 'antigravity'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const agyOut = path.join(agyPending, 'bin', 'agy');
+    await Promise.all([
+      pipeline(unpackAgy.stdout, fs.createWriteStream(agyOut, { mode: 0o755 })),
+      new Promise((resolve, reject) => unpackAgy.once('close', code => code === 0 ? resolve() : reject(new Error(`tar antigravity exited ${code}`))))
+    ]);
+    fs.chmodSync(agyOut, 0o755);
+    fs.rmSync(agyPrev, { recursive: true, force: true });
+    if (fs.existsSync(agyDir)) fs.renameSync(agyDir, agyPrev);
+    fs.renameSync(agyPending, agyDir);
+    fs.rmSync(agyPrev, { recursive: true, force: true });
+    try { fs.unlinkSync('/usr/local/bin/agy'); } catch {}
+    fs.symlinkSync(path.join(agyDir, 'bin', 'agy'), '/usr/local/bin/agy');
+  }
+}
 NODE
   chown -R opl:opl /home/opl/.opl
 else

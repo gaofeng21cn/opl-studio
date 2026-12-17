@@ -59,6 +59,27 @@ for (const name of ["electron-builder.yml", "electron-builder.stable.yml"]) {
     ]).createFilter();
     assert.equal(macFilter(path.join(root, "node_modules/node-pty/prebuilds/win32-x64/conpty.node"), { isDirectory: () => false }), false);
     assert.equal(macFilter(path.join(root, "node_modules/node-pty/prebuilds/darwin-arm64/pty.node"), { isDirectory: () => false }), true);
+    for (const pruned of [
+      "node_modules/pnpm/pnpm",
+      "node_modules/pnpm/pn",
+      "node_modules/pnpm/pnpx",
+      "node_modules/pnpm/pnx",
+      "node_modules/pnpm/pnpm.cmd",
+      "node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js",
+      "node_modules/es-toolkit/dist/index.js",
+      "node_modules/react-dom/cjs/react-dom.production.js",
+    ]) {
+      assert.equal(macFilter(path.join(root, pruned), { isDirectory: () => false }), false, `${name} mac must prune ${pruned}`);
+    }
+    for (const kept of [
+      "node_modules/pnpm/bin/pnpm.mjs",
+      "node_modules/pnpm/native-binary.mjs",
+      "node_modules/@pnpm/exe.darwin-arm64/pnpm",
+      "node_modules/@roamhq/wrtc-darwin-arm64/wrtc.node",
+      "node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.pdf.js",
+    ]) {
+      assert.equal(macFilter(path.join(root, kept), { isDirectory: () => false }), true, `${name} mac must keep ${kept}`);
+    }
 
     const builderCfg = await getConfig(root, path.join(root, name), null);
     for (const plat of [Platform.MAC, Platform.WINDOWS, Platform.LINUX]) {
@@ -110,9 +131,22 @@ test("WSL host node_modules pruning keeps nested runtime dirs like yaml/dist/doc
     "node_modules/a/node_modules/b/examples/demo.js",
     "node_modules/mermaid/dist/mermaid.js",
     "node_modules/foo/lib/index.d.ts",
-    "node_modules/foo/lib/index.js.map"
+    "node_modules/foo/lib/index.js.map",
+    "node_modules/pnpm/pnpm",
+    "node_modules/pnpm/pn",
+    "node_modules/pnpm/pnpx",
+    "node_modules/pnpm/pnx",
+    "node_modules/@deepseek-ai/dsh-experimental-inspector/lib/index.js",
+    "node_modules/es-toolkit/dist/index.js",
+    "node_modules/react-dom/index.js",
   ]) {
     assert.equal(isPackagerExcludedNodeModulesEntry(pruned), true, `must prune non-runtime path: ${pruned}`);
+  }
+  for (const kept of [
+    "node_modules/pnpm/bin/pnpm.mjs",
+    "node_modules/@pnpm/exe.linux-x64/pnpm",
+  ]) {
+    assert.equal(isPackagerExcludedNodeModulesEntry(kept), false, `must keep runtime path: ${kept}`);
   }
 });
 
