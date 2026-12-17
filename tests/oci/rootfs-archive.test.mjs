@@ -137,6 +137,13 @@ files = [
     ("app/node_modules/@napi-rs/canvas-linux-arm64-gnu/skia.node", b"skia"),
     ("app/node_modules/@typescript/typescript-linux-arm64/lib/tsc", b"tsgo"),
     ("app/node_modules/@pnpm/exe.linux-arm64/pnpm", b"pnpm"),
+    ("app/node_modules/pnpm/bin/pnpm.mjs", b"pnpm-mjs"),
+    ("app/node_modules/pnpm/pnpm", b"pnpm-dup"),
+    ("app/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/x.js", b"insp"),
+    ("app/node_modules/es-toolkit/dist/index.js", b"es"),
+    ("app/node_modules/react-dom/index.js", b"rdom"),
+    ("app/node_modules/mermaid/dist/mermaid.js", b"mermaid"),
+    ("opt/opl-framework/runtime/tests/a.test.js", b"fwtest"),
     ("app/node_modules/@roamhq/wrtc-linux-arm64/wrtc.node", b"wrtc"),
     ("opt/codex/lib/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/voice/codex-voice-host", b"voice"),
     ("opt/agy/bin/agy", b"binary"),
@@ -150,6 +157,10 @@ with tarfile.open(sys.argv[1], "w") as archive:
         entry = tarfile.TarInfo(name)
         entry.size = len(body)
         archive.addfile(entry, io.BytesIO(body))
+    hl = tarfile.TarInfo("app/node_modules/pnpm/pn")
+    hl.type = tarfile.LNKTYPE
+    hl.linkname = "app/node_modules/@pnpm/exe.linux-arm64/pnpm"
+    archive.addfile(hl)
 `, source]);
   execFileSync("python3", [normalizer, source, normalized]);
   execFileSync("python3", ["-c", `
@@ -165,6 +176,14 @@ with tarfile.open(sys.argv[1], "r:") as archive:
     assert "app/node_modules/pkg/prebuilds/darwin-arm64/addon.node" not in names
     assert "app/node_modules/@deepseek-ai/libreoffice-kit/dist/index.js" in names
     assert "app/node_modules/@pnpm/exe.linux-arm64/pnpm" in names
+    assert "app/node_modules/pnpm/bin/pnpm.mjs" in names
+    assert "app/node_modules/pnpm/pnpm" not in names
+    assert "app/node_modules/pnpm/pn" not in names
+    assert "app/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/x.js" not in names
+    assert "app/node_modules/es-toolkit/dist/index.js" not in names
+    assert "app/node_modules/react-dom/index.js" not in names
+    assert "app/node_modules/mermaid/dist/mermaid.js" not in names
+    assert "opt/opl-framework/runtime/tests/a.test.js" not in names
     assert "app/node_modules/@roamhq/wrtc-linux-arm64/wrtc.node" in names
     assert "opt/agy/bin/agy" in names
     assert "usr/share/doc/pkg/README" not in names

@@ -230,6 +230,29 @@ RUN --mount=type=bind,target=/mnt/build-context \
     npm ci --omit=dev --ignore-scripts \
     && npm cache clean --force; \
   fi
+RUN rm -rf \
+  node_modules/pnpm/pnpm node_modules/pnpm/pn node_modules/pnpm/pnpx node_modules/pnpm/pnx \
+  node_modules/pnpm/pnpm.cmd node_modules/pnpm/pn.cmd node_modules/pnpm/pnpx.cmd node_modules/pnpm/pnx.cmd \
+  node_modules/pnpm/pnpm.exe node_modules/pnpm/pn.exe node_modules/pnpm/pnpx.exe node_modules/pnpm/pnx.exe \
+  node_modules/@deepseek-ai/dsh-experimental-inspector \
+  node_modules/es-toolkit \
+  node_modules/react-dom \
+  node_modules/@deepseek-ai/libreoffice-kit-* \
+  node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding \
+  node_modules/sherpa-onnx* \
+  node_modules/@napi-rs/canvas* \
+  node_modules/@typescript/typescript-* \
+  node_modules/elkjs/lib \
+  node_modules/cytoscape-fcose/lib \
+  node_modules/simple-icons/index.js \
+  node_modules/simple-icons/index.mjs \
+  && for pkg in mermaid cytoscape cytoscape-fcose cytoscape-cose-bilkent cose-base layout-base elkjs simple-icons lucide-react shiki dagre-d3-es khroma katex pdfjs-dist node_modules/@shikijs/* node_modules/@fortune-sheet/*; do \
+    case "$pkg" in node_modules/*) dir="$pkg" ;; *) dir="node_modules/$pkg" ;; esac; \
+    for sub in dist build legacy web cmaps standard_fonts wasm icons chunks; do \
+      rm -rf "$dir/$sub"; \
+    done; \
+  done \
+  && find node_modules \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 
 FROM ${NODE_IMAGE} AS runtime
 ARG OPL_SOURCE_REVISION=local-candidate
