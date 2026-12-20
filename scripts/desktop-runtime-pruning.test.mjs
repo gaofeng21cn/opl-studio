@@ -68,6 +68,8 @@ for (const name of ["electron-builder.yml", "electron-builder.stable.yml"]) {
       "node_modules/@deepseek-ai/dsh-experimental-inspector/lib/devtools/entrypoints/lighthouse_worker/lighthouse_worker.js",
       "node_modules/es-toolkit/dist/index.js",
       "node_modules/react-dom/cjs/react-dom.production.js",
+      "node_modules/@roamhq/wrtc-darwin-arm64/wrtc.node",
+      "node_modules/@mermaid-js/parser/dist/index.js",
     ]) {
       assert.equal(macFilter(path.join(root, pruned), { isDirectory: () => false }), false, `${name} mac must prune ${pruned}`);
     }
@@ -75,13 +77,14 @@ for (const name of ["electron-builder.yml", "electron-builder.stable.yml"]) {
       "node_modules/pnpm/bin/pnpm.mjs",
       "node_modules/pnpm/native-binary.mjs",
       "node_modules/@pnpm/exe.darwin-arm64/pnpm",
-      "node_modules/@roamhq/wrtc-darwin-arm64/wrtc.node",
+      "node_modules/@img/sharp-libvips-darwin-arm64/lib/libvips-cpp.8.17.3.dylib",
       "node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.pdf.js",
     ]) {
       assert.equal(macFilter(path.join(root, kept), { isDirectory: () => false }), true, `${name} mac must keep ${kept}`);
     }
 
     const builderCfg = await getConfig(root, path.join(root, name), null);
+    assert.deepEqual(builderCfg.electronLanguages, ["en", "zh-CN", "zh-TW"], `${name} must trim unused Chromium locales`);
     for (const plat of [Platform.MAC, Platform.WINDOWS, Platform.LINUX]) {
       const platKey = plat.buildConfigurationKey;
       const packagerInfo = {
@@ -139,6 +142,8 @@ test("WSL host node_modules pruning keeps nested runtime dirs like yaml/dist/doc
     "node_modules/@deepseek-ai/dsh-experimental-inspector/lib/index.js",
     "node_modules/es-toolkit/dist/index.js",
     "node_modules/react-dom/index.js",
+    "node_modules/@roamhq/wrtc-linux-x64/wrtc.node",
+    "node_modules/@mermaid-js/parser/dist/index.js",
   ]) {
     assert.equal(isPackagerExcludedNodeModulesEntry(pruned), true, `must prune non-runtime path: ${pruned}`);
   }

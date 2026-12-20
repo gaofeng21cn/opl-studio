@@ -9,6 +9,10 @@ asarUnpack:
   - node_modules/**/*
   - package.json
 npmRebuild: false
+electronLanguages:
+  - en
+  - zh-CN
+  - zh-TW
 directories:
   output: out
 files:
@@ -49,6 +53,8 @@ files:
   - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
   - "!node_modules/es-toolkit/**"
   - "!node_modules/react-dom/**"
+  - "!node_modules/@roamhq/**"
+  - "!node_modules/@mermaid-js/**"
 extraResources:
   - from: resources/opl-branding
     to: branding
@@ -101,6 +107,8 @@ mac:
     - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
     - "!node_modules/es-toolkit/**"
     - "!node_modules/react-dom/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@mermaid-js/**"
     - "!node_modules/**/prebuilds/{win32-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.icns
   category: public.app-category.developer-tools
@@ -145,6 +153,12 @@ win:
     - "!node_modules/{mermaid,cytoscape,cytoscape-fcose,cytoscape-cose-bilkent,cose-base,layout-base,elkjs,simple-icons,lucide-react,shiki,@shikijs/*,@fortune-sheet/*,dagre-d3-es,khroma,katex,pdfjs-dist}/{dist,build,legacy,web,cmaps,standard_fonts,wasm,icons,chunks}/**"
     - "!node_modules/{elkjs,cytoscape-fcose}/lib/**"
     - "!node_modules/simple-icons/{index.js,index.mjs}"
+    - "!node_modules/pnpm/{pnpm,pn,pnpx,pnx,pnpm.cmd,pn.cmd,pnpx.cmd,pnx.cmd,pnpm.exe,pn.exe,pnpx.exe,pnx.exe}"
+    - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
+    - "!node_modules/es-toolkit/**"
+    - "!node_modules/react-dom/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@mermaid-js/**"
     - "!node_modules/**/prebuilds/{darwin-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   target:
@@ -184,6 +198,8 @@ linux:
     - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
     - "!node_modules/es-toolkit/**"
     - "!node_modules/react-dom/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@mermaid-js/**"
     - "!node_modules/**/prebuilds/{darwin-*,win32-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   category: Development

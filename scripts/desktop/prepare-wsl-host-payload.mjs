@@ -30,6 +30,8 @@ const PACKAGER_EXCLUDED_NODE_MODULES_NAMES = new Set([
 const PACKAGER_EXCLUDED_NODE_MODULES_PREFIXES = [
   'node_modules/sherpa-onnx',
   'node_modules/@napi-rs/canvas',
+  'node_modules/@roamhq',
+  'node_modules/@mermaid-js',
 ];
 const PACKAGER_EXCLUDED_EXACT_PACKAGES = [
   'node_modules/@deepseek-ai/dsh-experimental-inspector',

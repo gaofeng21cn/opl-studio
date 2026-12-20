@@ -17,6 +17,10 @@ asarUnpack:
   - node_modules/**/*
   - package.json
 npmRebuild: false
+electronLanguages:
+  - en
+  - zh-CN
+  - zh-TW
 directories:
   output: out
 files:
@@ -58,6 +62,8 @@ files:
   - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
   - "!node_modules/es-toolkit/**"
   - "!node_modules/react-dom/**"
+  - "!node_modules/@roamhq/**"
+  - "!node_modules/@mermaid-js/**"
 extraResources:
   - from: resources/opl-official-profile
     to: opl-official-profile
@@ -114,6 +120,8 @@ mac:
     - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
     - "!node_modules/es-toolkit/**"
     - "!node_modules/react-dom/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@mermaid-js/**"
     - "!node_modules/**/prebuilds/{win32-*,linux-*,android-*}/**"
   icon: assets/branding/opl-studio.icns
   category: public.app-category.developer-tools
@@ -236,6 +244,8 @@ linux:
     - "!node_modules/@deepseek-ai/dsh-experimental-inspector/**"
     - "!node_modules/es-toolkit/**"
     - "!node_modules/react-dom/**"
+    - "!node_modules/@roamhq/**"
+    - "!node_modules/@mermaid-js/**"
     - "!node_modules/**/prebuilds/{darwin-*,win32-*,android-*}/**"
   icon: assets/branding/opl-studio.png
   category: Development
