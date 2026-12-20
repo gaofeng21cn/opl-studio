@@ -3,7 +3,7 @@
 ARG NODE_IMAGE=node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
 ARG OPL_CODEX_NPM_SPEC=@openai/codex@0.177.3
 
-FROM ghcr.io/astral-sh/uv:0.13.15 AS uv-builder
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-builder
 
 FROM ${NODE_IMAGE} AS l0-tools-builder
 ARG TARGETARCH
