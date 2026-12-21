@@ -110,12 +110,15 @@ export async function buildRendererEntry(entrypoint, outdir, format = "esm", { e
       "process.execArgv": "[]",
       "process.env.CORDIS_SHARED": "undefined"
     },
+    esbuild: {
+      keepNames: true,
+    },
     build: {
       target: "es2022",
       outDir: path.resolve(outdir),
       emptyOutDir: false,
-      minify: false,
-      cssMinify: false,
+      minify: "esbuild",
+      cssMinify: true,
       cssCodeSplit: false,
       reportCompressedSize: false,
       lib: {

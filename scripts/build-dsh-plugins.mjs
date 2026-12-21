@@ -48,13 +48,13 @@ export function buildDshPlugins(selected, { skipBuild = false } = {}) {
       const source = path.join(directory, "src/index.mjs");
       if (fs.existsSync(source)) {
         fs.mkdirSync(path.join(directory, "lib"), { recursive: true });
-        const result = spawnSync("bun", ["build", source, "--target=node", "--format=esm", ...packageArgs, "--minify-syntax", "--outfile", path.join(directory, "lib/index.mjs")], { cwd: root, encoding: "utf8" });
+        const result = spawnSync("bun", ["build", source, "--target=node", "--format=esm", ...packageArgs, "--minify-syntax", "--minify-whitespace", "--outfile", path.join(directory, "lib/index.mjs")], { cwd: root, encoding: "utf8" });
         if (result.status !== 0) throw new Error(result.stderr || result.stdout || `Failed to build ${manifest.name}`);
       }
       for (const entrypoint of ["parent-transport", "workbench-profile"]) {
         const source = path.join(directory, `src/${entrypoint}.mjs`);
         if (!fs.existsSync(source)) continue;
-        const result = spawnSync("bun", ["build", source, "--target=node", "--format=esm", ...packageArgs, "--minify-syntax", "--outfile", path.join(directory, `lib/${entrypoint}.mjs`)], { cwd: root, encoding: "utf8" });
+        const result = spawnSync("bun", ["build", source, "--target=node", "--format=esm", ...packageArgs, "--minify-syntax", "--minify-whitespace", "--outfile", path.join(directory, `lib/${entrypoint}.mjs`)], { cwd: root, encoding: "utf8" });
         if (result.status !== 0) throw new Error(result.stderr || result.stdout);
       }
       const client = path.join(directory, "src/client.js");
