@@ -1,9 +1,9 @@
 {
   "package": "@objectivex666/dsh-settings-search",
-  "version": "1.14.1",
-  "upstreamSha256": "527256c09ad9964b416700221db18d9d2d5fc69d6ee854542bb38e4b2f437b7b",
-  "patchSha256": "38c7bd280ba6920db86e3b8ed8ec46d6bf9912953f8afa055e7410a0b7738922",
-  "resultSha256": "ca7830d41fded6de8bd57fe163c4ffa49decdd5691a73778babe824bbe4a4014",
+  "version": "1.14.3",
+  "upstreamSha256": "a193f4c90866bc43584609407e7f30e45fdade1a4657d582cf0be373a76a71c7",
+  "patchSha256": "7826dcca92ffd049aa7ead3bb3e7681fc39c470371265666b303ea3a31a4a4ad",
+  "resultSha256": "3896532de885603f94e99013a5ff802c70becfde57dceba762d79d0fcee2b74e",
   "patch": "settings-search-studio.patch",
   "scope": [
     "local-search-only-model-owner",

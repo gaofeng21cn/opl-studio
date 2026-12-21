@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-host-core",
-  "version": "0.1.49",
+  "version": "0.1.50",
   "description": "Shared OPL application services for desktop and WebUI.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@deepseek-ai/libreoffice-kit": "0.2.4",
-    "@objectivex666/dsh-settings-search": "1.14.1",
+    "@objectivex666/dsh-settings-search": "1.14.3",
     "js-yaml": "4.3.2",
     "semver": "7.8.6"
   },

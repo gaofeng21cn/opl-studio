@@ -17,8 +17,11 @@ test("official settings log store is bounded, isolated, and reports incomplete c
   const appended = decoded(await log(post("append", { lines: ["search fixture", "second line"] })));
   assert.equal(appended.status, 200);
   assert.equal(appended.written, 2);
-  assert.equal(appended.dir, path.join(dshHome, "logs", "dsh-settings-search"));
-  assert.equal(await readFile(appended.file, "utf8"), "search fixture\nsecond line\n");
+  const logDir = path.join(dshHome, "logs", "dsh-settings-search");
+  const logFile = path.join(logDir, appended.file);
+  assert.equal(appended.dir, undefined);
+  assert.equal(path.basename(appended.file), appended.file);
+  assert.equal(await readFile(logFile, "utf8"), "search fixture\nsecond line\n");
   assert.equal(decoded(await log({ method: "GET", count: true })).count, 2);
   assert.match(decoded(await log({ method: "GET" })).text, /search fixture/);
   assert.equal(decoded(await log(post("open"))).status, 403);
@@ -27,15 +30,17 @@ test("official settings log store is bounded, isolated, and reports incomplete c
   assert.equal(decoded(await log(post("append", { lines: ["汉".repeat(100_000)] }))).status, 413);
   assert.equal(decoded(await log({ method: "POST", body: "invalid" })).status, 400);
   assert.equal(decoded(await log(post("clear"))).count, 0);
-  assert.equal(await readFile(appended.file, "utf8"), "");
-  await truncate(appended.file, 100 * 1024 * 1024);
+  assert.equal(await readFile(logFile, "utf8"), "");
+  await truncate(logFile, 100 * 1024 * 1024);
   assert.equal(decoded(await log(post("append", { lines: ["rotated"] }))).status, 200);
   assert.equal(decoded(await log(post("clear"))).status, 200, "clear must survive the official active-file rollover");
-  await mkdir(path.join(appended.dir, "settings-search-2000-01-01.log"));
+  await mkdir(path.join(logDir, "settings-search-2000-01-01.log"));
   const failedClear = decoded(await log(post("clear")));
   assert.equal(failedClear.status, 500);
   assert.equal(failedClear.ok, false);
-  assert.match(failedClear.detail, /incomplete/);
+  assert.equal(failedClear.reason, "internal");
+  assert.equal(failedClear.detail, undefined);
+  assert.match(await readFile(logFile, "utf8"), /incomplete/);
 });
 
 test("settings log HTTP route shares Studio authentication and CSRF without a DSH connection", async t => {
