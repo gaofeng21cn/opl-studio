@@ -8,6 +8,10 @@ import { OplAgyNative } from "@gaofeng21cn/opl-agy-native";
 import { OplExecutionRouter, OplHostCore } from "@gaofeng21cn/opl-host-core";
 import { buildHostMcpTopology, resolveModelExecutionBackend, isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { resolveAgyLaunchEnvironment } from "../../plugins/core/opl-agy-native/src/agy-env.mjs";
+import {
+  normalizeEffortForAgy,
+  parseAgyProviderModelsOutput
+} from "../../plugins/core/opl-agy-native/src/agy-transport.mjs";
 
 const offlineLinkHostClient = {
   probeStatus: async () => null,
@@ -1182,4 +1186,188 @@ test("Regression (SM-052): deleteThread hides and reaps companion tombstones on 
   const rawHandoffClean = JSON.parse(await fs.readFile(path.join(dshHome, "thread-handoff-index.json"), "utf8"));
   assert.equal(rawHandoffClean.anchors[t1.threadId], undefined);
   await agy.close();
+});
+
+test("OplAgyNative computes true intersection with agy CLI provider catalog, derives per-model effort tiers, and clamps carbon/hydrogen efforts on L1 turns", async (t) => {
+  const parsed = parseAgyProviderModelsOutput([
+    'error: invalid model selection (--model "__opl_probe_models__" --effort ""): model __opl_probe_models__ is not recognized',
+    "Available models:",
+    "  Gemini 4 Neon (High)",
+    "  Gemini 4 Neon (XHigh)",
+    "  Gemini 4 Neon (Medium)",
+    "  Gemini 4 Neon (Low)",
+    "  Gemini 4 Carbon (High)",
+    "  Gemini 4 Carbon (Medium)",
+    "  Gemini 4 Carbon (Low)",
+    "  Gemini 4 Hydrogen (High)",
+    "  Gemini 4 Hydrogen (XHigh)",
+    "  Gemini 4 Hydrogen (Medium)",
+    "  Gemini 4 Hydrogen (Low)",
+    "  Gemini 3.6 Flash (High)",
+    "  Gemini 3.6 Flash (Low)"
+  ].join("\n"));
+  assert.deepEqual(
+    parsed.map((item) => ({ id: item.name, efforts: item.supportedEfforts })),
+    [
+      { id: "gemini-4-neon", efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "gemini-4-carbon", efforts: ["low", "medium", "high"] },
+      { id: "gemini-4-hydrogen", efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "gemini-3.6-flash", efforts: ["low", "high"] }
+    ]
+  );
+  assert.equal(normalizeEffortForAgy("gemini-4-carbon", undefined, ["low", "medium", "high"]), "high");
+  assert.equal(normalizeEffortForAgy("gemini-4-carbon", "xhigh", ["low", "medium", "high"]), "high");
+  assert.equal(normalizeEffortForAgy("gemini-4-carbon", "max", ["low", "medium", "high"]), "high");
+  assert.equal(normalizeEffortForAgy("gemini-4-carbon", "medium", ["low", "medium", "high"]), "medium");
+  assert.equal(normalizeEffortForAgy("gemini-4-hydrogen", "max", ["low", "medium", "high", "xhigh"]), "xhigh");
+  assert.equal(normalizeEffortForAgy("gemini-4-hydrogen", "max", null), "xhigh");
+
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-agy-true-intersect-"));
+  const workspaceDir = path.join(rootDir, "workspace");
+  const stateDir = path.join(rootDir, "state");
+  const dshHome = path.join(rootDir, "dsh-home");
+  const binDir = path.join(rootDir, "bin");
+  const probeCountFile = path.join(rootDir, "probe-count.log");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.mkdir(binDir, { recursive: true });
+  t.after(async () => {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  // Strict agy 1.6.1+ L1 simulator: prints provider catalog on sentinel probe and rejects unsupported models/efforts!
+  const strictAgy = path.join(binDir, "agy");
+  await fs.writeFile(strictAgy, [
+    "#!/usr/bin/env node",
+    "import fs from 'node:fs';",
+    "const args = process.argv.slice(2);",
+    "const modelIdx = args.indexOf('--model');",
+    "const effortIdx = args.indexOf('--effort');",
+    "const model = modelIdx !== -1 ? args[modelIdx + 1] : '';",
+    "const effort = effortIdx !== -1 ? args[effortIdx + 1] : '';",
+    "const catalog = {",
+    "  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],",
+    "  'gemini-4-carbon': ['low', 'medium', 'high'],",
+    "  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],",
+    "  'gemini-3.6-flash': ['low', 'medium', 'high']",
+    "};",
+    "if (model === '__opl_probe_models__') {",
+    "  fs.appendFileSync(process.env.AGY_PROBE_LOG, 'probe\\n');",
+    "  process.stderr.write('error: invalid model selection\\nAvailable models:\\n');",
+    "  process.stderr.write('  Gemini 4 Neon (Low)\\n  Gemini 4 Neon (Medium)\\n  Gemini 4 Neon (High)\\n  Gemini 4 Neon (XHigh)\\n');",
+    "  process.stderr.write('  Gemini 4 Carbon (Low)\\n  Gemini 4 Carbon (Medium)\\n  Gemini 4 Carbon (High)\\n');",
+    "  process.stderr.write('  Gemini 4 Hydrogen (Low)\\n  Gemini 4 Hydrogen (Medium)\\n  Gemini 4 Hydrogen (High)\\n  Gemini 4 Hydrogen (XHigh)\\n');",
+    "  process.stderr.write('  Gemini 3.6 Flash (Low)\\n  Gemini 3.6 Flash (Medium)\\n  Gemini 3.6 Flash (High)\\n');",
+    "  process.exit(1);",
+    "}",
+    "if (!catalog[model]) {",
+    "  process.stderr.write(`error: model ${model} is not recognized\\n`);",
+    "  process.exit(1);",
+    "}",
+    "if (!catalog[model].includes(effort)) {",
+    "  process.stderr.write(`error: ${model} has no \"${effort}\" effort\\n`);",
+    "  process.exit(1);",
+    "}",
+    "let buf = '';",
+    "process.stdin.on('data', (c) => { buf += c; });",
+    "process.stdin.on('end', () => {",
+    "  console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'conv-strict-1', status: 'SUCCESS', response: `L1_OK:${model}@${effort}` } }));",
+    "});"
+  ].join("\n") + "\n", { mode: 0o755 });
+
+  let gatewayModels = [
+    { name: "models/gemini-3.6-flash", displayName: "Gemini 3.6 Flash" },
+    { name: "models/gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen" },
+    { name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" },
+    { name: "models/gemini-4-carbon", displayName: "Gemini 4 Carbon" },
+    { name: "models/gemini-4-xenon-unreleased", displayName: "Gemini 4 Xenon Unreleased" }
+  ];
+
+  const agy = new OplAgyNative({
+    workspaceRoot: workspaceDir,
+    stateDir,
+    dshHome,
+    env: {
+      HOME: rootDir,
+      OPL_AGY_BIN: strictAgy,
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      OPL_STATE_DIR: stateDir,
+      GEMINI_API_KEY: "sk-gw-strict",
+      GOOGLE_GEMINI_BASE_URL: ["https:", "", "gateway.medopl.com"].join("/"),
+      AGY_PROBE_LOG: probeCountFile
+    },
+    agyFetch: async (url) => {
+      if (String(url).includes("/v1beta/models") && !String(url).includes(":streamGenerateContent")) {
+        return { ok: true, json: async () => ({ models: gatewayModels }) };
+      }
+      return { ok: false, status: 500, text: async () => "L2 should not be hit" };
+    }
+  });
+  t.after(async () => {
+    await agy.close();
+  });
+  await agy.start();
+
+  // Concurrent listModels calls share a single in-flight CLI catalog probe
+  const [firstList, secondList] = await Promise.all([
+    agy.transport.listModels(),
+    agy.transport.listModels()
+  ]);
+  assert.deepEqual(firstList.data, secondList.data);
+  const probeLines = (await fs.readFile(probeCountFile, "utf8")).trim().split("\n").filter(Boolean);
+  assert.equal(probeLines.length, 1, "provider catalog probe must be single-flight and cached");
+
+  // True intersection: excludes legacy 3.6-flash AND gateway-only 4-xenon-unreleased not in agy CLI
+  assert.deepEqual(
+    firstList.data.map((m) => m.id),
+    ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon"]
+  );
+  const carbonRow = firstList.data.find((m) => m.id === "gemini-4-carbon");
+  assert.equal(carbonRow.defaultReasoningEffort, "high");
+  assert.deepEqual(
+    carbonRow.supportedReasoningEfforts.map((r) => r.reasoningEffort),
+    ["low", "medium", "high"]
+  );
+  const hydrogenRow = firstList.data.find((m) => m.id === "gemini-4-hydrogen");
+  assert.equal(hydrogenRow.defaultReasoningEffort, "xhigh");
+  assert.deepEqual(
+    hydrogenRow.supportedReasoningEfforts.map((r) => r.reasoningEffort),
+    ["low", "medium", "high", "xhigh"]
+  );
+
+  // L1 turn on carbon with default / xhigh / max clamps cleanly to 'high' without falling back to L2
+  const carbonDefaultTurn = await agy.transport.sendMessage({
+    prompt: "Run on Carbon default",
+    model: "gemini-4-carbon",
+    cwd: workspaceDir
+  });
+  assert.equal(carbonDefaultTurn.executionTier, "agy_cli_l1");
+  assert.equal(carbonDefaultTurn.finalMessage, "L1_OK:gemini-4-carbon@high");
+
+  const carbonClampedTurn = await agy.transport.sendMessage({
+    prompt: "Run on Carbon from xhigh",
+    model: "gemini-4-carbon",
+    reasoningEffort: "xhigh",
+    cwd: workspaceDir
+  });
+  assert.equal(carbonClampedTurn.executionTier, "agy_cli_l1");
+  assert.equal(carbonClampedTurn.finalMessage, "L1_OK:gemini-4-carbon@high");
+
+  // Cross-backend handoff effort='max' on Hydrogen clamps cleanly to 'xhigh' on L1
+  const hydrogenHandoffTurn = await agy.transport.sendMessage({
+    prompt: "Run on Hydrogen from GPT max",
+    model: "gemini-4-hydrogen",
+    reasoningEffort: "max",
+    cwd: workspaceDir
+  });
+  assert.equal(hydrogenHandoffTurn.executionTier, "agy_cli_l1");
+  assert.equal(hydrogenHandoffTurn.finalMessage, "L1_OK:gemini-4-hydrogen@xhigh");
+
+  // When Gateway removes gemini-4-carbon upstream, intersection immediately drops carbon and keeps neon + hydrogen
+  gatewayModels = [
+    { name: "models/gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen" },
+    { name: "models/gemini-4-neon", displayName: "Gemini 4 Neon" }
+  ];
+  const postRemovalList = await agy.transport.listModels();
+  assert.deepEqual(postRemovalList.data.map((m) => m.id), ["gemini-4-neon", "gemini-4-hydrogen"]);
 });

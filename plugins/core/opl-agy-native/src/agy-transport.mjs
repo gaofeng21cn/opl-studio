@@ -44,15 +44,42 @@ export const DEFAULT_GEMINI_MODELS = Object.freeze([
 
 const AGY_SUPPORTED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const AGY_EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"];
+const PROVIDER_MODELS_CACHE_CAPACITY = 8;
+const PROVIDER_MODELS_PROBE_SENTINEL = "__opl_probe_models__";
 // Modern AGY CLI (>=1.5.x) advertises Gemini 4+ models; legacy 3.x/2.x gateway entries (e.g. gemini-3.7-flash) fail with 404.
 const AGY_SUPPORTED_GATEWAY_GEMINI_RE = /^gemini-(?:[4-9]|\d{2,})(?:[.-]|$)/i;
+const AGY_LEGACY_GATEWAY_GEMINI_RE = /^gemini-[0-3](?:[.-]|$)/i;
+const AGY_EXCLUDED_MODEL_RE = /embedding|imagen|tts|veo|aqa|robotics|orchestrator/i;
+
+function normalizeAgyEffortToken(rawEffort) {
+  if (typeof rawEffort !== "string") return null;
+  const normalized = rawEffort.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!normalized) return null;
+  if (normalized === "extra high" || normalized === "xhigh") return "xhigh";
+  if (normalized === "maximum" || normalized === "max") return "max";
+  if (AGY_EFFORT_ORDER.includes(normalized)) return normalized;
+  return null;
+}
 
 export function isAgyGatewayModelAdmitted(modelId, env = process.env) {
   const normalized = String(modelId ?? "").replace(/^models\//i, "").trim();
   if (!normalized || !/^gemini(?:-|$)/i.test(normalized)) return false;
-  if (/embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(normalized)) return false;
+  if (AGY_EXCLUDED_MODEL_RE.test(normalized)) return false;
   if (env?.OPL_AGY_ALLOW_LEGACY_MODELS === "1") return true;
   return AGY_SUPPORTED_GATEWAY_GEMINI_RE.test(normalized);
+}
+
+function finalizeGroupedAgyModels(grouped) {
+  return [...grouped.values()].map((entry) => {
+    const supportedEfforts = entry.efforts.size > 0
+      ? AGY_EFFORT_ORDER.filter((effort) => entry.efforts.has(effort))
+      : null;
+    return {
+      name: entry.name,
+      displayName: entry.displayName || formatGeminiDisplayName(entry.name),
+      ...(supportedEfforts ? { supportedEfforts } : {})
+    };
+  });
 }
 
 export function parseNativeAgyModelsOutput(stdout) {
@@ -65,12 +92,12 @@ export function parseNativeAgyModelsOutput(stdout) {
     const legacyMatch = tabMatch ? null : /^(gemini-[a-z0-9._-]+)(?:\s+-\s+(.+))?$/i.exec(line);
     const match = tabMatch ?? legacyMatch;
     if (!match) continue;
-    const rawId = match[1].trim();
-    if (!rawId || /embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(rawId)) continue;
+    const rawId = match[1].trim().toLowerCase();
+    if (!rawId || AGY_EXCLUDED_MODEL_RE.test(rawId)) continue;
     const rawLabel = match[2]?.trim() ?? "";
     const effortMatch = /^(.+)-(low|medium|high|xhigh|max|ultra)$/i.exec(rawId);
     const baseId = effortMatch ? effortMatch[1] : rawId;
-    const parsedEffort = effortMatch ? effortMatch[2].toLowerCase() : null;
+    const parsedEffort = effortMatch ? normalizeAgyEffortToken(effortMatch[2]) : null;
     const cleanedLabel = (effortMatch
       ? rawLabel.replace(/\s*\((?:Low|Medium|High|XHigh|Extra High|Max|Maximum|Ultra)\)\s*$/i, "")
       : rawLabel).trim();
@@ -91,16 +118,63 @@ export function parseNativeAgyModelsOutput(stdout) {
     }
   }
 
-  return [...grouped.values()].map((entry) => {
-    const supportedEfforts = entry.efforts.size > 0
-      ? AGY_EFFORT_ORDER.filter((effort) => entry.efforts.has(effort))
-      : null;
-    return {
-      name: entry.name,
-      displayName: entry.displayName || formatGeminiDisplayName(entry.name),
-      ...(supportedEfforts ? { supportedEfforts } : {})
-    };
-  });
+  return finalizeGroupedAgyModels(grouped);
+}
+
+export function parseAgyProviderModelsOutput(output) {
+  if (typeof output !== "string" || !output.trim()) return [];
+  const grouped = new Map();
+  for (const item of parseNativeAgyModelsOutput(output)) {
+    grouped.set(item.name, {
+      name: item.name,
+      displayName: item.displayName,
+      efforts: new Set(item.supportedEfforts ?? [])
+    });
+  }
+
+  let inAvailableSection = false;
+  for (const rawLine of output.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (/^available models:?$/i.test(trimmed)) {
+      inAvailableSection = true;
+      continue;
+    }
+    if (!inAvailableSection) continue;
+    if (/^(?:error|usage|flags):/i.test(trimmed)) {
+      inAvailableSection = false;
+      continue;
+    }
+    const labelMatch = /^(Gemini\s+[A-Za-z0-9._-]+(?:\s+[A-Za-z0-9._-]+)*?)(?:\s*\(([^)]+)\))?$/i.exec(trimmed);
+    if (!labelMatch) continue;
+    const cleanedLabel = labelMatch[1].trim().replace(/\s+/g, " ");
+    const baseId = cleanedLabel.toLowerCase().replace(/\s+/g, "-");
+    if (!/^gemini(?:-|$)/i.test(baseId) || AGY_EXCLUDED_MODEL_RE.test(baseId)) continue;
+
+    const parsedEfforts = [];
+    if (labelMatch[2]) {
+      const tokens = labelMatch[2].split(",").map((part) => normalizeAgyEffortToken(part));
+      if (tokens.some((token) => token === null)) continue;
+      parsedEfforts.push(...tokens);
+    }
+
+    let entry = grouped.get(baseId);
+    if (!entry) {
+      entry = {
+        name: baseId,
+        displayName: cleanedLabel,
+        efforts: new Set()
+      };
+      grouped.set(baseId, entry);
+    } else if (!entry.displayName && cleanedLabel) {
+      entry.displayName = cleanedLabel;
+    }
+    for (const effort of parsedEfforts) {
+      entry.efforts.add(effort);
+    }
+  }
+
+  return finalizeGroupedAgyModels(grouped);
 }
 
 function readJsonSafe(filePath) {
@@ -162,12 +236,31 @@ function mapPermissionsToAgyFlags(permissions = DEFAULT_PERMISSION_PROFILE) {
   return ["--mode", "accept-edits"];
 }
 
-function normalizeEffortForAgy(modelId, requestedEffort) {
-  if (typeof requestedEffort === "string" && AGY_SUPPORTED_EFFORTS.has(requestedEffort)) {
-    if (modelId === "gemini-4-neon" && requestedEffort === "max") {
+export function normalizeEffortForAgy(modelId, requestedEffort, supportedEfforts = null) {
+  const normalizedRequest = normalizeAgyEffortToken(requestedEffort);
+  const orderedSupported = Array.isArray(supportedEfforts) && supportedEfforts.length > 0
+    ? AGY_EFFORT_ORDER.filter((effort) => supportedEfforts.includes(effort))
+    : [];
+
+  if (orderedSupported.length > 0) {
+    if (normalizedRequest && orderedSupported.includes(normalizedRequest)) {
+      return normalizedRequest;
+    }
+    if (normalizedRequest) {
+      const requestedIdx = AGY_EFFORT_ORDER.indexOf(normalizedRequest);
+      const clamped = [...orderedSupported]
+        .reverse()
+        .find((effort) => AGY_EFFORT_ORDER.indexOf(effort) <= requestedIdx);
+      return clamped ?? orderedSupported[0];
+    }
+    return orderedSupported.at(-1);
+  }
+
+  if (normalizedRequest && AGY_SUPPORTED_EFFORTS.has(normalizedRequest)) {
+    if (/^gemini(?:-|$)/i.test(String(modelId ?? "")) && normalizedRequest === "max") {
       return "xhigh";
     }
-    return requestedEffort;
+    return normalizedRequest;
   }
   return "xhigh";
 }
@@ -365,6 +458,8 @@ export class AgyStreamTransport extends EventEmitter {
     this.disposed = false;
     this.activeTurns = new Map();
     this.deletedThreadIds = new Set();
+    this.providerModelsCache = new Map();
+    this.providerModelsInflight = new Map();
     const indexRoot = dshHome
       ? path.resolve(dshHome)
       : path.join(resolveEffectiveStateDir(stateDir, env), "studio");
@@ -433,11 +528,168 @@ export class AgyStreamTransport extends EventEmitter {
 
   clearModelCache() {
     this.nativeModelsCache = null;
+    this.providerModelsCache.clear();
   }
 
   async close() {
     this.disposed = true;
     await this.stop();
+  }
+
+  #storeProviderModelsCache(cacheKey, modelsMap, ttlMs) {
+    const now = Date.now();
+    for (const [key, entry] of this.providerModelsCache.entries()) {
+      if (entry.expiresAt <= now) this.providerModelsCache.delete(key);
+    }
+    if (this.providerModelsCache.has(cacheKey)) {
+      this.providerModelsCache.delete(cacheKey);
+    }
+    while (this.providerModelsCache.size >= PROVIDER_MODELS_CACHE_CAPACITY) {
+      const oldestKey = this.providerModelsCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.providerModelsCache.delete(oldestKey);
+    }
+    this.providerModelsCache.set(cacheKey, {
+      expiresAt: now + ttlMs,
+      modelsMap
+    });
+  }
+
+  async #resolveProviderModelsCacheKey(executablePath) {
+    try {
+      const realExecPath = await fs.promises.realpath(executablePath);
+      const stat = await fs.promises.stat(realExecPath);
+      return `${realExecPath}:${Math.trunc(stat.mtimeMs)}:${stat.size}`;
+    } catch {
+      return executablePath;
+    }
+  }
+
+  async #probeAgyProviderModels(executablePath, launchEnv) {
+    if (!executablePath) return null;
+    const cacheKey = await this.#resolveProviderModelsCacheKey(executablePath);
+    const now = Date.now();
+    const cached = this.providerModelsCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.modelsMap;
+    }
+    const existingInflight = this.providerModelsInflight.get(cacheKey);
+    if (existingInflight) {
+      return existingInflight;
+    }
+
+    const probePromise = (async () => {
+      let probeSettingsPath = null;
+      try {
+        fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
+        probeSettingsPath = path.join(
+          this.ephemeralSettingsDir,
+          `probe-settings-${process.pid}-${crypto.randomUUID()}.json`
+        );
+        writeJsonAtomic(probeSettingsPath, { modelProvider: "gemini" });
+      } catch {
+        if (probeSettingsPath) fs.rmSync(probeSettingsPath, { force: true });
+        this.#storeProviderModelsCache(cacheKey, null, 15_000);
+        return null;
+      }
+
+      const probeEnv = {
+        ...launchEnv,
+        GEMINI_API_KEY: launchEnv?.GEMINI_API_KEY?.trim() || "opl-provider-catalog-probe"
+      };
+
+      return await new Promise((resolve) => {
+        let settled = false;
+        let stdout = "";
+        let stderr = "";
+        let killEscalationTimer = null;
+        let slotLease = null;
+        const cleanup = () => {
+          slotLease?.releaseSync();
+          slotLease = null;
+          if (killEscalationTimer) {
+            clearTimeout(killEscalationTimer);
+            killEscalationTimer = null;
+          }
+          if (probeSettingsPath) {
+            fs.rmSync(probeSettingsPath, { force: true });
+            probeSettingsPath = null;
+          }
+        };
+        const finish = (modelsMap, ttlMs) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          this.#storeProviderModelsCache(cacheKey, modelsMap, ttlMs);
+          resolve(modelsMap);
+        };
+
+        const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", probeEnv);
+        let child;
+        try {
+          child = spawn(
+            executablePath,
+            [
+              "--print=probe",
+              "--model", PROVIDER_MODELS_PROBE_SENTINEL,
+              "--mode", "plan",
+              "--sandbox",
+              "--settings", probeSettingsPath
+            ],
+            {
+              cwd: this.cwd,
+              env: probeEnv,
+              stdio: ["ignore", "pipe", "pipe"]
+            }
+          );
+        } catch {
+          finish(null, 15_000);
+          return;
+        }
+        slotLease = managedSlot && child.pid
+          ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
+          : null;
+        const timer = setTimeout(() => {
+          if (child.exitCode === null) {
+            child.kill("SIGTERM");
+            killEscalationTimer = setTimeout(() => {
+              if (child.exitCode === null) {
+                try { child.kill("SIGKILL"); } catch {}
+              }
+            }, 500);
+            killEscalationTimer.unref?.();
+          }
+          finish(null, 15_000);
+        }, 3_500);
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => { stdout = `${stdout}${chunk}`.slice(0, 32_000); });
+        child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(0, 32_000); });
+        child.once("error", () => {
+          clearTimeout(timer);
+          finish(null, 15_000);
+        });
+        child.once("exit", () => {
+          clearTimeout(timer);
+          const discovered = parseAgyProviderModelsOutput(`${stdout}\n${stderr}`);
+          if (discovered.length === 0) {
+            finish(null, 15_000);
+            return;
+          }
+          const map = new Map(discovered.map((entry) => [entry.name, entry]));
+          finish(map, 300_000);
+        });
+      });
+    })();
+
+    this.providerModelsInflight.set(cacheKey, probePromise);
+    try {
+      return await probePromise;
+    } finally {
+      if (this.providerModelsInflight.get(cacheKey) === probePromise) {
+        this.providerModelsInflight.delete(cacheKey);
+      }
+    }
   }
 
   async #probeNativeAgyModels(executablePath, launchEnv) {
@@ -515,22 +767,47 @@ export class AgyStreamTransport extends EventEmitter {
     }
 
     const byId = new Map();
-    const recordModel = (raw, { intersectGateway = false } = {}) => {
-      const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim();
+    const recordModel = (raw, { intersectGateway = false, cliCatalog = null } = {}) => {
+      const rawName = String(raw?.name ?? raw?.id ?? "").replace(/^models\//i, "").trim().toLowerCase();
       if (!rawName || !/^gemini(?:-|$)/i.test(rawName)) return;
-      if (/embedding|imagen|tts|veo|aqa|robotics|orchestrator/i.test(rawName)) return;
-      if (intersectGateway && !isAgyGatewayModelAdmitted(rawName, this.env)) return;
+      if (AGY_EXCLUDED_MODEL_RE.test(rawName)) return;
+      if (intersectGateway) {
+        if (cliCatalog && cliCatalog.size > 0) {
+          if (!cliCatalog.has(rawName)) return;
+          if (this.env?.OPL_AGY_ALLOW_LEGACY_MODELS !== "1" && AGY_LEGACY_GATEWAY_GEMINI_RE.test(rawName)) {
+            return;
+          }
+        } else if (!isAgyGatewayModelAdmitted(rawName, this.env)) {
+          return;
+        }
+      }
       if (byId.has(rawName)) return;
-      const supportedEfforts = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
-        ? raw.supportedEfforts
-        : ["low", "medium", "high", "xhigh"];
-      const defaultEffort = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
-        ? supportedEfforts.at(-1)
-        : "xhigh";
+
+      const cliEntry = cliCatalog?.get(rawName) ?? null;
+      const cliEfforts = Array.isArray(cliEntry?.supportedEfforts) && cliEntry.supportedEfforts.length > 0
+        ? cliEntry.supportedEfforts
+        : null;
+      const rawEfforts = Array.isArray(raw?.supportedEfforts) && raw.supportedEfforts.length > 0
+        ? AGY_EFFORT_ORDER.filter((effort) =>
+            raw.supportedEfforts.some((candidate) => normalizeAgyEffortToken(candidate) === effort)
+          )
+        : null;
+      let supportedEfforts;
+      if (cliEfforts && rawEfforts && rawEfforts.length > 0) {
+        const intersectedEfforts = cliEfforts.filter((effort) => rawEfforts.includes(effort));
+        supportedEfforts = intersectedEfforts.length > 0 ? intersectedEfforts : cliEfforts;
+      } else {
+        supportedEfforts = cliEfforts
+          ?? (rawEfforts && rawEfforts.length > 0 ? rawEfforts : ["low", "medium", "high", "xhigh"]);
+      }
+      const defaultEffort = supportedEfforts.at(-1) ?? "xhigh";
       byId.set(rawName, {
         id: rawName,
         model: rawName,
-        displayName: String(raw?.displayName ?? "").trim() || formatGeminiDisplayName(rawName),
+        displayName:
+          String(raw?.displayName ?? "").trim()
+          || cliEntry?.displayName
+          || formatGeminiDisplayName(rawName),
         isDefault: false,
         hidden: false,
         defaultReasoningEffort: defaultEffort,
@@ -545,6 +822,19 @@ export class AgyStreamTransport extends EventEmitter {
         : null);
 
     if ((launch.apiKeyPresent || this.runner) && discoveryBaseUrl && typeof this.fetchImpl === "function") {
+      const executable = !this.runner ? this.#resolveExecutable(launch) : null;
+      const cliCatalogPromise = executable?.path
+        ? this.#probeAgyProviderModels(executable.path, launch.env)
+        : Promise.resolve(null);
+      let cliCatalogResolved = false;
+      let cliCatalog = null;
+      const readCliCatalog = async () => {
+        if (!cliCatalogResolved) {
+          cliCatalog = await cliCatalogPromise;
+          cliCatalogResolved = true;
+        }
+        return cliCatalog;
+      };
       const headers = launch.env.GEMINI_API_KEY
         ? {
             "x-goog-api-key": launch.env.GEMINI_API_KEY,
@@ -568,13 +858,17 @@ export class AgyStreamTransport extends EventEmitter {
               : Array.isArray(payload?.data)
                 ? payload.data
                 : [];
-            for (const raw of rawModels) recordModel(raw, { intersectGateway: true });
+            const resolvedCliCatalog = await readCliCatalog();
+            for (const raw of rawModels) {
+              recordModel(raw, { intersectGateway: true, cliCatalog: resolvedCliCatalog });
+            }
             if (byId.size > 0) break;
           }
         } catch {
           // Strictly fail-open: unauthorized, missing group, or offline yields empty Gemini list.
         }
       }
+      await readCliCatalog().catch(() => null);
     } else if (!launch.apiKeyPresent && !this.runner && launch.nativeAuthPossible) {
       const executable = this.#resolveExecutable(launch);
       if (executable?.path) {
@@ -712,8 +1006,22 @@ export class AgyStreamTransport extends EventEmitter {
     }
 
     const priorTurns = Array.isArray(existingRecord.turns) ? [...existingRecord.turns] : [];
-    const resolvedModel = typeof model === "string" && model.trim() ? model.trim() : "gemini-4-neon";
-    const resolvedEffort = normalizeEffortForAgy(resolvedModel, reasoningEffort);
+    const resolvedModel = typeof model === "string" && model.trim() ? model.trim().toLowerCase() : "gemini-4-neon";
+    let modelSupportedEfforts = null;
+    if (!this.runner && executable?.path) {
+      if (launch.apiKeyPresent || Boolean(launch.env?.GOOGLE_GEMINI_BASE_URL)) {
+        const cliCatalog = await this.#probeAgyProviderModels(executable.path, launch.env);
+        modelSupportedEfforts = cliCatalog?.get(resolvedModel)?.supportedEfforts ?? null;
+      } else if (
+        this.nativeModelsCache
+        && this.nativeModelsCache.executablePath === executable.path
+        && this.nativeModelsCache.expiresAt > Date.now()
+      ) {
+        const matched = this.nativeModelsCache.models.find((entry) => entry.name === resolvedModel);
+        modelSupportedEfforts = matched?.supportedEfforts ?? null;
+      }
+    }
+    const resolvedEffort = normalizeEffortForAgy(resolvedModel, reasoningEffort, modelSupportedEfforts);
     const turnId = `agy-turn-${crypto.randomUUID()}`;
     const contextualPrompt = buildUnifiedPromptInjection({
       prompt,
