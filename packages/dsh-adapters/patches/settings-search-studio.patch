@@ -8,16 +8,16 @@
  /**
   * dsh-settings-search — browser half.
   *
-@@ -136,7 +140,7 @@
+@@ -146,7 +150,7 @@
        aiOllamaErrTimeout: 'Ollama 响应超时，请检查本机服务及模型加载状态',
        logTitle: '日志',
        logCountHint: '磁盘日志文件中的条目数',
--      logDesc: '记录插件运行、搜索与 AI 请求的关键动作，便于排查问题；日志按天写入 DSH 的日志文件夹，文件名带日期。',
-+      logDesc: '记录插件运行与本地搜索的关键动作，便于排查问题；日志按天写入 DSH 的日志文件夹，文件名带日期。',
+-      logDesc: '记录插件运行、搜索与 AI 请求的关键动作，排查问题时用得到；日志按天写进 DSH 的日志文件夹，文件名带日期。',
++      logDesc: '记录插件运行与本地搜索的关键动作，排查问题时用得到；日志按天写进 DSH 的日志文件夹，文件名带日期。',
        logEmpty: '暂无日志',
        logExport: '导出日志',
        logView: '查看日志',
-@@ -149,6 +153,7 @@
+@@ -159,6 +163,7 @@
        logCopyFail: '复制失败，请稍后重试。',
        logClear: '清空日志',
        logCleared: '已清空',
@@ -25,16 +25,16 @@
        logConfirmTitle: '清空日志',
        logConfirm: '确定要清空全部日志吗？磁盘上的日志文件也会一并清空。',
        logConfirmYes: '确认清空',
-@@ -283,7 +288,7 @@
+@@ -296,7 +301,7 @@
        aiOllamaErrTimeout: 'Ollama timed out. Check the local service and model loading status',
        logTitle: 'Logs',
        logCountHint: 'Entries in the log file on disk',
--      logDesc: 'Logs key plugin actions, searches, and AI requests to help troubleshoot; one dated file per day is written to DSH\u2019s log folder.',
-+      logDesc: 'Logs key plugin actions and local searches to help troubleshoot; one dated file per day is written to DSH\u2019s log folder.',
+-      logDesc: 'Records key plugin actions, searches, and AI requests for troubleshooting: one dated file per day lands in DSH\u2019s log folder.',
++      logDesc: 'Records key plugin actions and local searches for troubleshooting: one dated file per day lands in DSH\u2019s log folder.',
        logEmpty: 'No logs yet',
        logExport: 'Export logs',
        logView: 'View logs',
-@@ -296,6 +301,7 @@
+@@ -309,6 +314,7 @@
        logCopyFail: 'Copy failed. Please try again.',
        logClear: 'Clear logs',
        logCleared: 'Cleared',
@@ -42,7 +42,7 @@
        logConfirmTitle: 'Clear logs',
        logConfirm: 'Clear all logs? The log file on disk is truncated as well.',
        logConfirmYes: 'Clear logs',
-@@ -718,7 +724,7 @@
+@@ -739,7 +745,7 @@
      }
  
      /** Truncate the on-disk log. */
@@ -51,15 +51,15 @@
  
      /** Current host-log target and last transport outcome, for the panel. */
      const logTarget = () => ({
-@@ -843,6 +849,7 @@
-     }
+@@ -879,6 +885,7 @@
+       readJsonUnderLimit(response, maxBytes, (message) => new Error(message))
      /** Session-only API key storage avoids durable browser storage exposure. */
      const readApiKey = () => {
 +      if (STUDIO_LOCAL_SEARCH_ONLY) return ''
        const legacy = typeof localStorage !== 'undefined' ? (localStorage.getItem(AI_API_KEY_KEY) ?? '').trim() : ''
        if (legacy !== '') {
          if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(AI_API_KEY_KEY, legacy)
-@@ -852,6 +859,7 @@
+@@ -888,6 +895,7 @@
        return typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem(AI_API_KEY_KEY) ?? '').trim() : ''
      }
      const writeApiKey = (value) => {
@@ -67,7 +67,7 @@
        const apiKey = String(value ?? '').trim()
        if (typeof sessionStorage !== 'undefined') {
          if (apiKey === '') sessionStorage.removeItem(AI_API_KEY_KEY)
-@@ -860,15 +868,18 @@
+@@ -896,15 +904,18 @@
        if (typeof localStorage !== 'undefined') localStorage.removeItem(AI_API_KEY_KEY)
      }
      const aiSearchEnabled = () => {
@@ -86,7 +86,7 @@
        const storage = typeof localStorage === 'undefined' ? null : localStorage
        return normalizeAiConfig({
          provider: (storage?.getItem(AI_PROVIDER_KEY) ?? 'openai').trim(),
-@@ -878,6 +889,7 @@
+@@ -914,6 +925,7 @@
        })
      }
      const setAiConfig = (cfg) => {
@@ -94,7 +94,7 @@
        AI_CACHE.clear()
        if (typeof localStorage === 'undefined' && typeof sessionStorage === 'undefined') return
        const normalized = normalizeAiConfig(cfg)
-@@ -1029,6 +1041,7 @@
+@@ -1068,6 +1080,7 @@
          .filter(Boolean))].slice(0, 500)
      }
      const fetchAiModels = async (cfg, signal) => {
@@ -102,7 +102,7 @@
        cfg = normalizeAiConfig(cfg)
        const { provider, baseUrl, apiKey } = cfg
        const url = modelsUrl(provider, baseUrl)
-@@ -1129,6 +1142,7 @@
+@@ -1168,6 +1181,7 @@
        return data?.choices?.[0]?.message?.content
      }
      const fetchAiData = async (request, provider, signal) => {
@@ -110,7 +110,7 @@
        const controller = new AbortController()
        const abort = () => controller.abort()
        if (signal?.aborted) abort()
-@@ -2351,7 +2365,6 @@
+@@ -2523,7 +2537,6 @@
        const WELCOME_FEATURES = [
          { icon: '🔍', titleKey: 'wlFeature1Title', descKey: 'wlFeature1Desc' },
          { icon: '🔤', titleKey: 'wlFeature2Title', descKey: 'wlFeature2Desc' },
@@ -118,7 +118,7 @@
          { icon: '🧭', titleKey: 'wlFeature4Title', descKey: 'wlFeature4Desc' },
          { icon: '🧾', titleKey: 'wlFeature5Title', descKey: 'wlFeature5Desc' },
          { icon: '⚡', titleKey: 'wlFeature6Title', descKey: 'wlFeature6Desc' },
-@@ -3282,14 +3295,20 @@
+@@ -3467,14 +3480,20 @@
  
          const requestClear = () => setConfirmClear(true)
          const cancelClear = () => setConfirmClear(false)
@@ -141,7 +141,7 @@
          }
  
          /** Read the on-disk tail for the viewer; fall back to this session's ring. */
-@@ -3447,7 +3466,7 @@
+@@ -3632,7 +3651,7 @@
                  }, t('stylePage')),
                ]),
              ]),
@@ -150,8 +150,8 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('span', { className: 'sss-vr-label' }, t('aiSearch')),
                  React.createElement('input', {
-@@ -3493,7 +3512,7 @@
-                 ? React.createElement('p', { className: 'sss-vr-note', style: { color: 'var(--dsw-alias-state-success-primary)' } }, t('indexDone'))
+@@ -3682,7 +3701,7 @@
+                     t('indexFailed').replace('{reason}', indexError))
                  : null,
              ]),
 -            React.createElement('div', { className: 'sss-vr-field sss-vr-form' }, [
@@ -159,12 +159,7 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('label', { className: 'sss-vr-label' }, t('aiProvider')),
                ]),
-@@ -3702,7 +3721,37 @@
-     }
- 
-     exports.apply = apply
--    exports.inject = ['slots', 'locale', 'connection']
-+    exports.inject = ['slots', 'locale']
+@@ -3904,3 +3923,33 @@
      return module.exports
    },
  })
