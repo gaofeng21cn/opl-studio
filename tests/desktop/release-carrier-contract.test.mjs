@@ -89,7 +89,7 @@ test("Studio declares one branded preview carrier for the App-owned desktop rele
     }
   );
   assert.equal(pkg.dependencies["electron-updater"], "6.8.11");
-  assert.equal(pkg.devDependencies.electron, "45.6.1");
+  assert.equal(pkg.devDependencies.electron, "45.7.0");
   assert.equal(pkg.devDependencies["electron-builder"], "26.18.0");
   assert.equal(builder.appId, carrier.bundle_id);
   assert.equal(builder.productName, carrier.product_name);
