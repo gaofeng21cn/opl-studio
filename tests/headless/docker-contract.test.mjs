@@ -55,9 +55,10 @@ test("OCI carrier runs only the Node headless host with persistent non-root defa
   assert.equal(compose.match(/OPL_APP_REF:-([a-f0-9]{40})/)?.[1], appPins[0]);
   const runtime = dockerfile.slice(dockerfile.indexOf("FROM ${NODE_IMAGE} AS runtime"));
   assert.match(runtime, /org\.opencontainers\.image\.revision="\$\{OPL_SOURCE_REVISION\}"/);
-  assert.match(runtime, /COPY (?:--link )?--from=production-dependencies --chown=node:node \/app\/package\.json \.\/package\.json/);
-  assert.match(runtime, /COPY (?:--link )?--from=production-dependencies --chown=node:node \/app\/node_modules \.\/node_modules/);
-  assert.match(runtime, /COPY (?:--link )?--from=renderer-builder --chown=node:node \/app\/plugins \.\/plugins/);
+  assert.match(runtime, /COPY (?:--link )?--from=production-dependencies --chown=(?:node:node|1000:1000) \/app\/package\.json \.\/package\.json/);
+  assert.match(runtime, /COPY (?:--link )?--from=production-dependencies --chown=(?:node:node|1000:1000) \/app\/node_modules \.\/node_modules/);
+  assert.match(runtime, /COPY (?:--link )?--from=renderer-builder --chown=(?:node:node|1000:1000) \/app\/plugins \.\/plugins/);
+  assert.doesNotMatch(dockerfile, /^COPY[^\n]*--link[^\n]*--chown=(?![0-9]+(?::[0-9]+)?\b)/m);
   assert.match(runtime, /NARB_DISABLE_NATIVE_CACHE=1/);
   assert.match(runtime, /ca-certificates curl git gosu ripgrep fd-find jq/);
   assert.match(runtime, /ln -sf \/usr\/bin\/fdfind \/usr\/local\/bin\/fd/);
