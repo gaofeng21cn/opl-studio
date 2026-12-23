@@ -1,4 +1,5 @@
 import { buildDshPlugins } from "../build-dsh-plugins.mjs";
+import { pruneHeadlessNodeModules } from "../oci/prune-headless-node-modules.mjs";
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -219,14 +220,14 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     return result.stdout.trim();
   };
   try {
-    for (const kind of ['node', 'codex']) {
+    for (const kind of ['node']) {
       const pin = pins[kind];
       const archive = path.join(temporary, `${kind}.tgz`);
       run('curl', ['--fail', '--location', '--silent', '--show-error', '--output', archive, pin.url]);
       const bytes = fs.readFileSync(archive);
       if (sha256(bytes) !== pin.sha256) throw new Error('Windows bootstrap archive SHA-256 mismatch');
-      const digest = kind === 'node' ? sha256(bytes) : 'sha512-' + crypto.createHash('sha512').update(bytes).digest('base64');
-      if (digest !== (kind === 'node' ? pin.sha256 : pin.integrity)) throw new Error('Windows bootstrap archive digest mismatch');
+      const digest = sha256(bytes);
+      if (digest !== pin.sha256) throw new Error('Windows bootstrap archive digest mismatch');
       const extracted = path.join(temporary, kind);
       fs.mkdirSync(extracted);
       const entries = run('tar', ['-tzf', archive]).split('\n');
@@ -236,30 +237,65 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       copyMaterializedTree(extracted, destination, fs.realpathSync(extracted));
     }
+    const fullSeedArchive = process.env.OPL_WINDOWS_FULL_SEED_ARCHIVE?.trim();
+    const fullSeedManifest = process.env.OPL_WINDOWS_FULL_SEED_MANIFEST?.trim();
+    const hasFullSeed = Boolean(fullSeedArchive && fullSeedManifest && fs.existsSync(fullSeedArchive) && fs.existsSync(fullSeedManifest));
+    const parsedFullSeed = hasFullSeed ? JSON.parse(fs.readFileSync(fullSeedManifest, 'utf8')) : null;
+    const fullSeedHasCodex = Boolean(
+      parsedFullSeed?.codex_offline_seed?.schema === 'opl_full_codex_offline_seed.v1'
+      && parsedFullSeed?.codex_offline_seed?.archives?.platform?.path
+      && parsedFullSeed?.codex_offline_seed?.archives?.platform?.sha256,
+    );
     const nodeRoot = path.join(staging, 'runtime/node');
     for (const relPrune of ['include', 'share', 'lib/node_modules/npm/docs', 'lib/node_modules/npm/man', 'lib/node_modules/npm/tap-snapshots']) {
       fs.rmSync(path.join(nodeRoot, relPrune), { recursive: true, force: true });
     }
     writeNodeCommandWrappers(nodeRoot);
     const codexPath = 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex';
-    const codexEntry = path.join(staging, codexPath);
     if (run(path.join(nodeRoot, 'bin/node'), ['--version']) !== `v${pins.node.version}`) throw new Error('Pinned guest Node version mismatch');
     run(path.join(nodeRoot, 'bin/npm'), ['--version']);
-    if (!run(codexEntry, ['--version']).includes(pins.codex.version)) throw new Error('Pinned guest Codex version mismatch');
+    const hasPigz = spawnSync('sh', ['-c', 'command -v pigz >/dev/null 2>&1']).status === 0;
     const packRuntimeDir = (sourceDir, archiveFile) => {
       const topEntries = fs.readdirSync(sourceDir).sort((a, b) => a.localeCompare(b));
-      const archive = spawnSync('tar', ['-czf', archiveFile, ...topEntries], {
+      const tarArgs = hasPigz
+        ? ['-I', 'pigz -6', '-cf', archiveFile, ...topEntries]
+        : ['-czf', archiveFile, ...topEntries];
+      const archive = spawnSync('tar', tarArgs, {
         cwd: sourceDir,
         encoding: 'utf8',
-        env: { ...process.env, COPYFILE_DISABLE: '1', GZIP: '-9' }
+        env: { ...process.env, COPYFILE_DISABLE: '1', ...(hasPigz ? {} : { GZIP: '-9' }) }
       });
       if (archive.status !== 0) throw new Error(`Windows bootstrap runtime archive failed: ${archive.stderr || archive.error?.message}`);
     };
     packRuntimeDir(nodeRoot, path.join(staging, 'runtime/node.tar.gz'));
-    packRuntimeDir(path.join(staging, 'runtime/codex'), path.join(staging, 'runtime/codex.tar.gz'));
-    const fullSeedArchive = process.env.OPL_WINDOWS_FULL_SEED_ARCHIVE?.trim();
-    const fullSeedManifest = process.env.OPL_WINDOWS_FULL_SEED_MANIFEST?.trim();
-    const hasFullSeed = Boolean(fullSeedArchive && fullSeedManifest && fs.existsSync(fullSeedArchive) && fs.existsSync(fullSeedManifest));
+    let codexMeta;
+    if (fullSeedHasCodex) {
+      codexMeta = {
+        path: codexPath,
+        source: 'full_seed',
+        version: parsedFullSeed.codex_offline_seed.version,
+      };
+    } else {
+      const pin = pins.codex;
+      const archive = path.join(temporary, 'codex.tgz');
+      run('curl', ['--fail', '--location', '--silent', '--show-error', '--output', archive, pin.url]);
+      const bytes = fs.readFileSync(archive);
+      if (sha256(bytes) !== pin.sha256) throw new Error('Windows bootstrap archive SHA-256 mismatch');
+      const digest = 'sha512-' + crypto.createHash('sha512').update(bytes).digest('base64');
+      if (digest !== pin.integrity) throw new Error('Windows bootstrap archive digest mismatch');
+      const extracted = path.join(temporary, 'codex');
+      fs.mkdirSync(extracted);
+      const entries = run('tar', ['-tzf', archive]).split('\n');
+      if (entries.some(name => name.startsWith('/') || name.split('/').includes('..'))) throw new Error('Windows bootstrap archive path escapes extraction');
+      run('tar', ['-xzf', archive, '--strip-components=1', '-C', extracted]);
+      const destination = path.join(staging, 'runtime/codex');
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      copyMaterializedTree(extracted, destination, fs.realpathSync(extracted));
+      const codexEntry = path.join(staging, codexPath);
+      if (!run(codexEntry, ['--version']).includes(pins.codex.version)) throw new Error('Pinned guest Codex version mismatch');
+      packRuntimeDir(path.join(staging, 'runtime/codex'), path.join(staging, 'runtime/codex.tar.gz'));
+      codexMeta = { path: codexPath, archive: 'runtime/codex.tar.gz', version: pins.codex.version };
+    }
     let agyMeta;
     if (pins.agy && !hasFullSeed) {
       const agyArchive = path.join(temporary, 'agy-cli.tar.gz');
@@ -387,7 +423,7 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
 
     return {
       node: { root: 'runtime/node', archive: 'runtime/node.tar.gz', version: pins.node.version },
-      codex: { path: codexPath, archive: 'runtime/codex.tar.gz', version: pins.codex.version },
+      codex: codexMeta,
       ...(agyMeta ? { agy: agyMeta } : {}),
       ...(l0ToolsMeta ? { l0_tools: l0ToolsMeta } : {}),
       framework_ref: frameworkRef,
@@ -403,7 +439,6 @@ const V2_REQUIRED_NTFS_FILES = [
   'package-lock.json',
   'guest-host.tar.gz',
   'runtime/node.tar.gz',
-  'runtime/codex.tar.gz',
   'runtime/opl-install.sh',
   'desktop/windows-bootstrap.sh',
   'desktop/windows-guest-stage.mjs',
@@ -446,11 +481,13 @@ export function validateWslHostPayload(directory, expectedShellRef) {
     throw new Error('Windows guest Host payload identity mismatch');
   }
   const bootstrap = manifest.bootstrap;
+  const codexFromFullSeed = Boolean(bootstrap?.full_seed && bootstrap?.codex?.source === 'full_seed');
   if (bootstrap?.node?.root !== 'runtime/node' || !/^\d+\.\d+\.\d+$/.test(bootstrap?.node?.version ?? '')
     || bootstrap?.codex?.path !== 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'
     || !/^\d+\.\d+\.\d+$/.test(bootstrap?.codex?.version ?? '')
     || !/^[0-9a-f]{40}$/.test(bootstrap?.framework_ref ?? '') || bootstrap?.framework_installer !== 'runtime/opl-install.sh'
-    || bootstrap?.node?.archive !== 'runtime/node.tar.gz' || bootstrap?.codex?.archive !== 'runtime/codex.tar.gz') {
+    || bootstrap?.node?.archive !== 'runtime/node.tar.gz'
+    || (!codexFromFullSeed && bootstrap?.codex?.archive !== 'runtime/codex.tar.gz')) {
     throw new Error('Windows guest Host first-install bootstrap identity is missing');
   }
   if (fs.existsSync(path.join(directory, 'node_modules'))) {
@@ -458,6 +495,9 @@ export function validateWslHostPayload(directory, expectedShellRef) {
   }
   for (const relative of V2_REQUIRED_NTFS_FILES) {
     if (!fs.statSync(path.join(directory, relative)).isFile()) throw new Error(`Missing Windows guest Host payload: ${relative}`);
+  }
+  if (!codexFromFullSeed && !fs.statSync(path.join(directory, 'runtime/codex.tar.gz')).isFile()) {
+    throw new Error('Missing Windows guest Host payload: runtime/codex.tar.gz');
   }
   assertValidInventoryEntries(manifest.archive_files, 'Windows guest Host v2 archive inventory is invalid');
   const archivedPaths = new Set(manifest.archive_files.map(entry => entry.path));
@@ -552,6 +592,7 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       cwd: staging, stdio: 'inherit', env: process.env,
     });
     if (install.status !== 0) throw new Error(`Windows guest Host production dependencies failed: ${install.error?.message ?? install.status}`);
+    pruneHeadlessNodeModules(path.join(staging, 'node_modules'), { platform: 'linux' });
     // Materialize into an isolated tree so symlinks become regular files before smoke & archiving.
     const materialized = path.join(os.tmpdir(), `opl-wsl-host-mat-${process.pid}-${Date.now()}`);
     try {
@@ -566,16 +607,20 @@ export function prepareWslHostPayload({ root = repositoryRoot, shellRef, appRoot
       const list = path.join(staging, 'guest-host-files');
       fs.writeFileSync(list, archiveEntries.map(item => item.path).join('\0') + '\0');
       fs.mkdirSync(output, { recursive: true });
-      const archive = spawnSync('tar', ['-czf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list], {
+      const hasPigz = spawnSync('sh', ['-c', 'command -v pigz >/dev/null 2>&1']).status === 0;
+      const archiveArgs = hasPigz
+        ? ['-I', 'pigz -6', '-cf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list]
+        : ['-czf', path.join(output, 'guest-host.tar.gz'), '--null', '-T', list];
+      const archive = spawnSync('tar', archiveArgs, {
         cwd: materialized,
         encoding: 'utf8',
-        env: { ...process.env, COPYFILE_DISABLE: '1', GZIP: '-9' }
+        env: { ...process.env, COPYFILE_DISABLE: '1', ...(hasPigz ? {} : { GZIP: '-9' }) }
       });
       if (archive.status !== 0) throw new Error(`Windows guest Host archive failed: ${archive.stderr || archive.error?.message}`);
       const ntfsSources = [
         'package-lock.json',
         'runtime/node.tar.gz',
-        'runtime/codex.tar.gz',
+        ...(fs.existsSync(path.join(materialized, 'runtime/codex.tar.gz')) ? ['runtime/codex.tar.gz'] : []),
         ...(fs.existsSync(path.join(materialized, 'runtime/agy.tar.gz')) ? ['runtime/agy.tar.gz'] : []),
         ...(fs.existsSync(path.join(materialized, 'runtime/l0-tools.tar.gz')) ? ['runtime/l0-tools.tar.gz'] : []),
         'runtime/opl-install.sh',

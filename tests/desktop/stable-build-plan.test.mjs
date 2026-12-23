@@ -461,3 +461,40 @@ test('deferred macOS build skips metadata finalization until post-notarization z
     fs.rmSync(outRoot, { recursive: true, force: true });
   }
 });
+
+test('Stable build allows disabling NSIS differentialPackage for Full installers', () => {
+  const plan = resolveStableBuildPlan(
+    ['--platform', 'win32', '--arch', 'x64', '--config.nsis.differentialPackage=false'],
+    env,
+  );
+  assert.ok(plan.args.includes('--config.nsis.differentialPackage=false'));
+});
+
+test('validateWslHostPayload allows omitting runtime/codex.tar.gz only when codex is sourced from full_seed', () => {
+  const payloadRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-codex-dedup-'));
+  try {
+    const manifest = writePackagedWslHostPayload(payloadRoot);
+    fs.rmSync(path.join(payloadRoot, 'runtime/codex.tar.gz'));
+    manifest.bootstrap.full_seed = {
+      schema: 'opl_full_offline_seed.v1',
+      version: '1.0.9',
+      archive: 'full-runtime/opl-offline-seed.tar.zst',
+      manifest: 'full-runtime/manifest/full-package-manifest.json',
+    };
+    manifest.bootstrap.codex = {
+      path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex',
+      source: 'full_seed',
+      version: '0.177.3',
+    };
+    manifest.files = manifest.files.filter((entry) => entry.path !== 'runtime/codex.tar.gz');
+    fs.writeFileSync(path.join(payloadRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    assert.equal(validateWslHostPayload(payloadRoot, 'a'.repeat(40)).bootstrap.codex.source, 'full_seed');
+
+    // Without full_seed, omitting runtime/codex.tar.gz must still fail closed.
+    delete manifest.bootstrap.full_seed;
+    fs.writeFileSync(path.join(payloadRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    assert.throws(() => validateWslHostPayload(payloadRoot, 'a'.repeat(40)), /bootstrap identity|runtime\/codex\.tar\.gz/i);
+  } finally {
+    fs.rmSync(payloadRoot, { recursive: true, force: true });
+  }
+});

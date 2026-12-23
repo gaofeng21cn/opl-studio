@@ -189,8 +189,10 @@ export async function stageCatalogSeed({
 
   const byId = new Map(catalogIndex.packages.map((entry) => [entry.package_id, entry]));
   const resolvedPackages = expandRequiredPackageClosure(packages, byId);
-  const packageRecords = [];
-  for (const packageId of resolvedPackages) {
+  const packageRecords = new Array(resolvedPackages.length);
+  const concurrency = Math.min(4, Math.max(1, resolvedPackages.length));
+  let nextIndex = 0;
+  async function stageOne(packageId) {
     const entry = byId.get(packageId);
     const release = entry?.manifest?.v2_release;
     if (!entry || entry.visibility !== "public" || !release?.version || !release?.payload_manifest_ref || !release?.payload_sha256) {
@@ -250,7 +252,7 @@ export async function stageCatalogSeed({
       }
       fs.writeFileSync(archivePath, blobBuffer);
     }
-    packageRecords.push({
+    return {
       package_id: packageId,
       version: release.version,
       payload_manifest_ref: release.payload_manifest_ref,
@@ -258,8 +260,15 @@ export async function stageCatalogSeed({
       archive: `archives/${archiveFileName}`,
       archive_sha256: expectedArchiveSha,
       archive_size_bytes: fs.statSync(archivePath).size,
-    });
+    };
   }
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (nextIndex < resolvedPackages.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      packageRecords[idx] = await stageOne(resolvedPackages[idx]);
+    }
+  }));
 
   const seedManifest = {
     schema: "opl_universal_catalog_seed.v1",
