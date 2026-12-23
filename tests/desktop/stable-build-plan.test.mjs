@@ -10,6 +10,7 @@ import { parse } from 'yaml';
 import crypto from 'node:crypto';
 import { validateDesktopPackage } from '../../scripts/validate-desktop-package.mjs';
 import { validateWslHostPayload, copyMaterializedTree, isPackagerExcludedNodeModulesEntry } from '../../scripts/desktop/prepare-wsl-host-payload.mjs';
+import { pruneHeadlessNodeModules } from '../../scripts/oci/prune-headless-node-modules.mjs';
 const env = { OPL_RELEASE_VERSION: '26.9.24', OPL_UPDATER_VERSION: '26.9.2491' };
 
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -496,5 +497,26 @@ test('validateWslHostPayload allows omitting runtime/codex.tar.gz only when code
     assert.throws(() => validateWslHostPayload(payloadRoot, 'a'.repeat(40)), /bootstrap identity|runtime\/codex\.tar\.gz/i);
   } finally {
     fs.rmSync(payloadRoot, { recursive: true, force: true });
+  }
+});
+
+test('pruneHeadlessNodeModules removes dangling .bin symlinks so copyMaterializedTree succeeds', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-dangling-symlink-'));
+  try {
+    const src = path.join(root, 'src');
+    const dst = path.join(root, 'dst');
+    fs.mkdirSync(path.join(src, 'node_modules/pnpm'), { recursive: true });
+    fs.mkdirSync(path.join(src, 'node_modules/.bin'), { recursive: true });
+    fs.mkdirSync(path.join(src, 'node_modules/keep'), { recursive: true });
+    fs.writeFileSync(path.join(src, 'node_modules/pnpm/pn'), '#!/bin/sh\n');
+    fs.symlinkSync('../pnpm/pn', path.join(src, 'node_modules/.bin/pn'));
+    fs.writeFileSync(path.join(src, 'node_modules/keep/index.js'), 'export const ok = true;\n');
+    pruneHeadlessNodeModules(path.join(src, 'node_modules'), { platform: 'linux' });
+    assert.equal(fs.lstatSync(path.join(src, 'node_modules/.bin/pn'), { throwIfNoEntry: false }), undefined);
+    copyMaterializedTree(src, dst, fs.realpathSync(src));
+    assert.equal(fs.existsSync(path.join(dst, 'node_modules/keep/index.js')), true);
+    assert.equal(fs.lstatSync(path.join(dst, 'node_modules/.bin/pn'), { throwIfNoEntry: false }), undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

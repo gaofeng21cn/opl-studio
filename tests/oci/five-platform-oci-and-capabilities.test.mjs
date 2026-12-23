@@ -463,3 +463,80 @@ test("carrier-capabilities and Linux desktop link fallback align across all 5 pl
   const dockerEntrypoint = fs.readFileSync(path.join(STUDIO_ROOT, "scripts", "headless", "docker-entrypoint.sh"), "utf8");
   assert.match(dockerEntrypoint, /OPL_FULL_RUNTIME_HOME="\$\{OPL_FULL_RUNTIME_HOME:-\/opt\/opl\/full-seed\}"/);
 });
+
+test("stageCatalogSeed fetches a fresh upstream GHCR token on fallback and never forwards mirror placeholder tokens", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-catalog-seed-fallback-"));
+  try {
+    const pkgId = "opl-autocast";
+    const repoPath = `gaofeng21cn/one-person-lab-packages/${pkgId}`;
+    const archiveBytes = zlib.gzipSync(Buffer.from("upstream-archive-payload", "utf8"));
+    const archiveSha = `sha256:${sha256Hex(archiveBytes)}`;
+    const payloadJson = Buffer.from(JSON.stringify({
+      package_id: pkgId,
+      version: "0.7.0",
+      archive_sha256: archiveSha,
+    }), "utf8");
+    const payloadRef = `payloads/${pkgId}-0.7.0.json`;
+    const payloadSha = `sha256:${sha256Hex(payloadJson)}`;
+    const catalogIndexBytes = Buffer.from(JSON.stringify({
+      schema_version: "opl_software_catalog_index.v1",
+      packages: [{
+        package_id: pkgId,
+        visibility: "public",
+        manifest: {
+          v2_release: {
+            version: "0.7.0",
+            payload_manifest_ref: payloadRef,
+            payload_sha256: payloadSha,
+          },
+        },
+      }],
+    }), "utf8");
+
+    const seenAuth = [];
+    const fetchImpl = async (targetUrl, options = {}) => {
+      if (targetUrl.endsWith("/catalog/catalog-index.json")) return catalogIndexBytes;
+      if (targetUrl.endsWith(`/catalog/packages/${payloadRef}`)) return payloadJson;
+      if (targetUrl.startsWith(`${MIRROR_ORIGIN}/ghcr/token`)) {
+        return Buffer.from(JSON.stringify({ token: "anonymous-edge-proxy" }), "utf8");
+      }
+      if (targetUrl.startsWith(`${MIRROR_ORIGIN}/ghcr/v2/${repoPath}/manifests/0.7.0`)) {
+        return Buffer.from(JSON.stringify({
+          schemaVersion: 2,
+          layers: [{ mediaType: "application/vnd.onepersonlab.package.source.v2+gzip", digest: archiveSha }],
+        }), "utf8");
+      }
+      if (targetUrl.startsWith(`${MIRROR_ORIGIN}/ghcr/v2/${repoPath}/blobs/${archiveSha}`)) {
+        throw new Error("HTTP 502 from mirror blob");
+      }
+      if (targetUrl.startsWith(`${PROTO}ghcr.io/token`)) {
+        return Buffer.from(JSON.stringify({ token: "real-ghcr-token" }), "utf8");
+      }
+      if (targetUrl.startsWith(`${PROTO}ghcr.io/v2/${repoPath}/`)) {
+        seenAuth.push({ url: targetUrl, auth: options.headers?.Authorization });
+        assert.equal(options.headers?.Authorization, "Bearer real-ghcr-token");
+        if (targetUrl.endsWith("/manifests/0.7.0")) {
+          return Buffer.from(JSON.stringify({
+            schemaVersion: 2,
+            layers: [{ mediaType: "application/vnd.onepersonlab.package.source.v2+gzip", digest: archiveSha }],
+          }), "utf8");
+        }
+        if (targetUrl.endsWith(`/blobs/${archiveSha}`)) return archiveBytes;
+      }
+      throw new Error(`Unexpected URL: ${targetUrl}`);
+    };
+
+    const result = await stageCatalogSeed({
+      destinationDir: path.join(tmpDir, "dest"),
+      cacheDir: path.join(tmpDir, "cache"),
+      mirrorOrigin: MIRROR_ORIGIN,
+      packages: [pkgId],
+      fetchImpl,
+      preferDirectUpstream: false,
+    });
+    assert.equal(result.manifest.packages.length, 1);
+    assert.equal(seenAuth.length, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

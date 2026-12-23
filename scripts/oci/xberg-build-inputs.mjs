@@ -61,4 +61,5 @@ export async function resolveXbergBuildInput(architecture, readJson = null, env 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const input = await resolveXbergBuildInput(process.argv[2]);
   console.log(process.argv[3] === "--shell" ? [input.url, input.sha256, input.version].join(" ") : JSON.stringify(input));
+  process.exit(0);
 }
