@@ -63,7 +63,13 @@ function pruneFilesRecursive(dir) {
     }
     for (const entry of entries) {
       const fullPath = path.join(current, entry.name);
-      if (entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink()) {
+        if (!fs.existsSync(fullPath)) {
+          fs.rmSync(fullPath, { force: true });
+          removed += 1;
+        }
+        continue;
+      }
       if (entry.isDirectory()) {
         stack.push(fullPath);
       } else if (entry.isFile() && PRUNE_FILE_SUFFIXES.some((suffix) => entry.name.endsWith(suffix))) {

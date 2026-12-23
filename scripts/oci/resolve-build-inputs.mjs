@@ -134,7 +134,7 @@ export function resolveDockerBuildInputs() {
   const agyPlatform = frozenAgy || OPL_AGY_ARCHIVE_URL || OPL_AGY_PLATFORM_SHA256
     ? validateAgyBuildInput(override, { frozen: frozenAgy })
     : JSON.parse(execFileSync(process.execPath, [path.join(root, "scripts/oci/agy-build-inputs.mjs"), architecture], {
-      encoding: "utf8", timeout: 10_000
+      encoding: "utf8", timeout: 30_000
     }));
   const { OPL_XBERG_VERSION, OPL_XBERG_ARCHIVE_URL, OPL_XBERG_PLATFORM_SHA256 } = process.env;
   const frozenXberg = fs.existsSync(path.join(root, ".opl-frozen-inputs", "xberg-cli.tar.gz"));
@@ -142,7 +142,7 @@ export function resolveDockerBuildInputs() {
   const xbergPlatform = frozenXberg || OPL_XBERG_ARCHIVE_URL || OPL_XBERG_PLATFORM_SHA256
     ? validateXbergBuildInput(xbergOverride, { frozen: frozenXberg })
     : JSON.parse(execFileSync(process.execPath, [path.join(root, "scripts/oci/xberg-build-inputs.mjs"), architecture], {
-      encoding: "utf8", timeout: 15_000
+      encoding: "utf8", timeout: 30_000
     }));
   return {
     appRef, frameworkRef, sourceRevision, platform, codexVersion: match[1], codexSpec,

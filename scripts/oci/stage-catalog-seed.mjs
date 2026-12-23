@@ -149,15 +149,36 @@ async function readBufferWithFallback(urls, options = {}, customReader = null) {
   throw lastError ?? new Error("All download sources failed");
 }
 
-async function resolveOciToken(mirrorOrigin, repoPath, customReader) {
-  const raw = await readBufferWithFallback([
-    `${mirrorOrigin}/ghcr/token?service=ghcr.io&scope=${encodeURIComponent(`repository:${repoPath}:pull`)}`,
-    `${UPSTREAM_GHCR}/token?service=ghcr.io&scope=${encodeURIComponent(`repository:${repoPath}:pull`)}`,
-  ], { timeoutMs: 20_000 }, customReader);
-  const json = JSON.parse(raw.toString("utf8"));
-  const token = json.token || json.access_token;
-  if (!token) throw new Error(`Empty OCI token for ${repoPath}`);
-  return token;
+async function fetchOciArchiveFromOrigin({ tokenUrl, apiBase, repoPath, version, expectedArchiveSha, fetchImpl }) {
+  const tokenRaw = await readBufferWithFallback([tokenUrl], { timeoutMs: 20_000 }, fetchImpl);
+  const tokenJson = JSON.parse(tokenRaw.toString("utf8"));
+  const token = tokenJson.token || tokenJson.access_token;
+  if (!token) throw new Error(`Empty OCI token from ${tokenUrl} for ${repoPath}`);
+  const manifestRaw = await readBufferWithFallback([
+    `${apiBase}/v2/${repoPath}/manifests/${version}`,
+  ], {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+    },
+    timeoutMs: 30_000,
+  }, fetchImpl);
+  const manifest = JSON.parse(manifestRaw.toString("utf8"));
+  const layer = (manifest.layers ?? []).find((item) => item.digest === expectedArchiveSha)
+    ?? (manifest.layers ?? []).find((item) => item.mediaType === "application/vnd.onepersonlab.package.source.v2+gzip");
+  if (!layer || layer.digest !== expectedArchiveSha) {
+    throw new Error(`OCI manifest layer mismatch from ${apiBase} for ${repoPath}@${version}`);
+  }
+  const blobBuffer = await readBufferWithFallback([
+    `${apiBase}/v2/${repoPath}/blobs/${layer.digest}`,
+  ], {
+    headers: { Authorization: `Bearer ${token}` },
+    timeoutMs: 300_000,
+  }, fetchImpl);
+  if (`sha256:${sha256Hex(blobBuffer)}` !== expectedArchiveSha) {
+    throw new Error(`OCI archive SHA-256 mismatch from ${apiBase} for ${repoPath}@${version}`);
+  }
+  return blobBuffer;
 }
 
 export async function stageCatalogSeed({
@@ -170,16 +191,23 @@ export async function stageCatalogSeed({
   packages = readDesiredPackagesFromAppRepo(repoRoot),
   forceRefresh = false,
   fetchImpl = null,
+  preferDirectUpstream = null,
 } = {}) {
   const targetSeedDir = path.join(destinationDir, "opl", "catalog-seed");
   const cacheSeedDir = path.join(cacheDir, "opl", "catalog-seed");
   fs.mkdirSync(path.join(cacheSeedDir, "packages", "payloads"), { recursive: true });
   fs.mkdirSync(path.join(cacheSeedDir, "archives"), { recursive: true });
 
-  const catalogBuffer = await readBufferWithFallback([
-    `${mirrorOrigin}/catalog/catalog-index.json`,
-    `${UPSTREAM_CATALOG_RAW}/catalog-index.json`,
-  ], { timeoutMs: 30_000 }, fetchImpl);
+  const directFirst = preferDirectUpstream ?? (
+    fetchImpl === null
+    && !process.env.OPL_MIRROR_BASE_URL
+    && (process.env.GITHUB_ACTIONS === "true" || process.env.OPL_DIRECT_UPSTREAM === "1")
+  );
+  const catalogUrls = directFirst
+    ? [`${UPSTREAM_CATALOG_RAW}/catalog-index.json`, `${mirrorOrigin}/catalog/catalog-index.json`]
+    : [`${mirrorOrigin}/catalog/catalog-index.json`, `${UPSTREAM_CATALOG_RAW}/catalog-index.json`];
+
+  const catalogBuffer = await readBufferWithFallback(catalogUrls, { timeoutMs: 30_000 }, fetchImpl);
   const catalogSha256 = sha256Hex(catalogBuffer);
   const catalogIndex = JSON.parse(catalogBuffer.toString("utf8"));
   if (catalogIndex?.schema_version !== "opl_software_catalog_index.v1" || !Array.isArray(catalogIndex.packages)) {
@@ -201,10 +229,10 @@ export async function stageCatalogSeed({
     const payloadPath = path.join(cacheSeedDir, "packages", release.payload_manifest_ref);
     let payloadBuffer = !forceRefresh && fs.existsSync(payloadPath) ? fs.readFileSync(payloadPath) : null;
     if (!payloadBuffer || `sha256:${sha256Hex(payloadBuffer)}` !== release.payload_sha256) {
-      payloadBuffer = await readBufferWithFallback([
-        `${mirrorOrigin}/catalog/packages/${release.payload_manifest_ref}`,
-        `${UPSTREAM_CATALOG_RAW}/packages/${release.payload_manifest_ref}`,
-      ], { timeoutMs: 30_000 }, fetchImpl);
+      const payloadUrls = directFirst
+        ? [`${UPSTREAM_CATALOG_RAW}/packages/${release.payload_manifest_ref}`, `${mirrorOrigin}/catalog/packages/${release.payload_manifest_ref}`]
+        : [`${mirrorOrigin}/catalog/packages/${release.payload_manifest_ref}`, `${UPSTREAM_CATALOG_RAW}/packages/${release.payload_manifest_ref}`];
+      payloadBuffer = await readBufferWithFallback(payloadUrls, { timeoutMs: 30_000 }, fetchImpl);
       if (`sha256:${sha256Hex(payloadBuffer)}` !== release.payload_sha256) {
         throw new Error(`Payload digest mismatch for ${packageId}@${release.version}`);
       }
@@ -223,32 +251,34 @@ export async function stageCatalogSeed({
       && `sha256:${sha256Hex(fs.readFileSync(archivePath))}` === expectedArchiveSha;
     if (!existingOk) {
       const repoPath = `gaofeng21cn/one-person-lab-packages/${packageId}`;
-      const token = await resolveOciToken(mirrorOrigin, repoPath, fetchImpl);
-      const manifestRaw = await readBufferWithFallback([
-        `${mirrorOrigin}/ghcr/v2/${repoPath}/manifests/${release.version}`,
-        `${UPSTREAM_GHCR}/v2/${repoPath}/manifests/${release.version}`,
-      ], {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
-        },
-        timeoutMs: 30_000,
-      }, fetchImpl);
-      const manifest = JSON.parse(manifestRaw.toString("utf8"));
-      const layer = (manifest.layers ?? []).find((item) => item.digest === expectedArchiveSha)
-        ?? (manifest.layers ?? []).find((item) => item.mediaType === "application/vnd.onepersonlab.package.source.v2+gzip");
-      if (!layer || layer.digest !== expectedArchiveSha) {
-        throw new Error(`OCI manifest layer mismatch for ${packageId}@${release.version}`);
+      const scope = encodeURIComponent(`repository:${repoPath}:pull`);
+      const mirrorSource = {
+        tokenUrl: `${mirrorOrigin}/ghcr/token?service=ghcr.io&scope=${scope}`,
+        apiBase: `${mirrorOrigin}/ghcr`,
+      };
+      const upstreamSource = {
+        tokenUrl: `${UPSTREAM_GHCR}/token?service=ghcr.io&scope=${scope}`,
+        apiBase: UPSTREAM_GHCR,
+      };
+      const sources = directFirst ? [upstreamSource, mirrorSource] : [mirrorSource, upstreamSource];
+      let blobBuffer = null;
+      let lastError = null;
+      for (const source of sources) {
+        try {
+          blobBuffer = await fetchOciArchiveFromOrigin({
+            ...source,
+            repoPath,
+            version: release.version,
+            expectedArchiveSha,
+            fetchImpl,
+          });
+          break;
+        } catch (error) {
+          lastError = error;
+        }
       }
-      const blobBuffer = await readBufferWithFallback([
-        `${mirrorOrigin}/ghcr/v2/${repoPath}/blobs/${layer.digest}`,
-        `${UPSTREAM_GHCR}/v2/${repoPath}/blobs/${layer.digest}`,
-      ], {
-        headers: { Authorization: `Bearer ${token}` },
-        timeoutMs: 180_000,
-      }, fetchImpl);
-      if (`sha256:${sha256Hex(blobBuffer)}` !== expectedArchiveSha) {
-        throw new Error(`OCI archive SHA-256 mismatch for ${packageId}@${release.version}`);
+      if (!blobBuffer) {
+        throw lastError ?? new Error(`Failed to download OCI archive for ${packageId}@${release.version}`);
       }
       fs.writeFileSync(archivePath, blobBuffer);
     }
