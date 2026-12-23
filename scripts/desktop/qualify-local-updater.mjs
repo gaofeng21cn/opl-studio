@@ -616,8 +616,21 @@ export async function qualifyLocalUpdater({ baseAppPath, targetArtifactsRoot, id
     await stopApp(relaunched);
     await stopApp(running);
     if (feed) await new Promise((resolve) => feed.server.close(resolve));
-    await rm(runRoot, { recursive: true, force: true });
-    if (!baseAppPath) await rm(globalShipItCache, { recursive: true, force: true });
+    // Reap stray helper daemons (e.g., Fleet Bridge or model manager helpers) spawned under runRoot
+    // so recursive cleanup does not fail an otherwise passed qualification run with ENOTEMPTY.
+    if (process.platform !== "win32") {
+      spawnSync("/usr/bin/pkill", ["-TERM", "-f", runRoot], { stdio: "ignore" });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      spawnSync("/usr/bin/pkill", ["-KILL", "-f", runRoot], { stdio: "ignore" });
+    }
+    try {
+      await rm(runRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (cleanupError) {
+      console.warn(`Warning: failed to remove qualification scratch directory ${runRoot}: ${cleanupError?.message ?? cleanupError}`);
+    }
+    if (!baseAppPath) {
+      await rm(globalShipItCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    }
   }
 }
 

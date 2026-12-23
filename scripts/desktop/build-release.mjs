@@ -43,7 +43,7 @@ export function resolveStableBuildPlan(argv, env = process.env, host = { platfor
       else if (token.name === 'skip-vite') reuseRenderer = true;
       else if (token.name === 'platform') platform = token.value;
       else if (token.name === 'arch') arch = token.value;
-      else if (token.name === 'config.nsis.differentialPackage' && token.inlineValue && token.value === 'true') builderOptions.push('--config.nsis.differentialPackage=true');
+      else if (token.name === 'config.nsis.differentialPackage' && token.inlineValue && (token.value === 'true' || token.value === 'false')) builderOptions.push(`--config.nsis.differentialPackage=${token.value}`);
       else throw new Error(`Unsupported Stable build option: ${token.rawName}${token.inlineValue ? `=${token.value}` : ''}`);
     } else {
       throw new Error('Unsupported Stable build option: --');

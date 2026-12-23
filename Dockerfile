@@ -7,9 +7,11 @@ FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-builder
 
 FROM ${NODE_IMAGE} AS l0-tools-builder
 ARG TARGETARCH
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
-  && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl
 RUN set -eu; \
   case "${TARGETARCH}" in \
     amd64) \
@@ -45,9 +47,11 @@ ARG TARGETARCH
 ARG OPL_XBERG_VERSION
 ARG OPL_XBERG_ARCHIVE_URL
 ARG OPL_XBERG_PLATFORM_SHA256
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
-  && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl
 COPY scripts/oci/xberg-build-inputs.mjs /tmp/xberg-build-inputs.mjs
 RUN --mount=type=bind,target=/mnt/build-context \
   set -eu; \
@@ -81,9 +85,11 @@ RUN --mount=type=bind,target=/mnt/build-context \
   node -e 'require("fs").writeFileSync("/opt/xberg/metadata.json", JSON.stringify({version: process.argv[1], source: process.argv[2], archive_sha256: process.argv[3]}, null, 2) + "\n")' "${xb_ver}" "${xb_source}" "${OPL_XBERG_PLATFORM_SHA256}"
 
 FROM ${NODE_IMAGE} AS source-builder-base
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git \
-  && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git
 
 FROM source-builder-base AS framework-builder
 ARG OPL_FRAMEWORK_REPOSITORY=https://github.com/gaofeng21cn/one-person-lab.git
@@ -111,6 +117,7 @@ ARG OPL_CODEX_PLATFORM_VERSION
 ARG OPL_CODEX_PLATFORM_SHA256
 ARG OPL_CODEX_PLATFORM_INTEGRITY
 RUN --mount=type=bind,target=/mnt/build-context \
+  --mount=type=cache,target=/root/.npm \
   set -eu; \
   OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION:-${OPL_CODEX_NPM_SPEC##*@}}"; \
   node -e 'if (!/^\d+\.\d+\.\d+$/.test(process.argv[2]) || process.argv[1] !== "@openai/codex@" + process.argv[2]) throw new Error("Missing exact Framework-resolved Codex version")' "${OPL_CODEX_NPM_SPEC}" "${OPL_CODEX_PACKAGE_VERSION}"; \
@@ -135,9 +142,11 @@ ARG TARGETARCH
 ARG OPL_AGY_VERSION
 ARG OPL_AGY_ARCHIVE_URL
 ARG OPL_AGY_PLATFORM_SHA256
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
-  && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl
 COPY scripts/oci/agy-build-inputs.mjs /tmp/agy-build-inputs.mjs
 RUN --mount=type=bind,target=/mnt/build-context \
   set -eu; \
@@ -230,29 +239,8 @@ RUN --mount=type=bind,target=/mnt/build-context \
     npm ci --omit=dev --ignore-scripts \
     && npm cache clean --force; \
   fi
-RUN rm -rf \
-  node_modules/pnpm/pnpm node_modules/pnpm/pn node_modules/pnpm/pnpx node_modules/pnpm/pnx \
-  node_modules/pnpm/pnpm.cmd node_modules/pnpm/pn.cmd node_modules/pnpm/pnpx.cmd node_modules/pnpm/pnx.cmd \
-  node_modules/pnpm/pnpm.exe node_modules/pnpm/pn.exe node_modules/pnpm/pnpx.exe node_modules/pnpm/pnx.exe \
-  node_modules/@deepseek-ai/dsh-experimental-inspector \
-  node_modules/es-toolkit \
-  node_modules/react-dom \
-  node_modules/@deepseek-ai/libreoffice-kit-* \
-  node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding \
-  node_modules/sherpa-onnx* \
-  node_modules/@napi-rs/canvas* \
-  node_modules/@typescript/typescript-* \
-  node_modules/elkjs/lib \
-  node_modules/cytoscape-fcose/lib \
-  node_modules/simple-icons/index.js \
-  node_modules/simple-icons/index.mjs \
-  && for pkg in mermaid cytoscape cytoscape-fcose cytoscape-cose-bilkent cose-base layout-base elkjs simple-icons lucide-react shiki dagre-d3-es khroma katex pdfjs-dist node_modules/@shikijs/* node_modules/@fortune-sheet/*; do \
-    case "$pkg" in node_modules/*) dir="$pkg" ;; *) dir="node_modules/$pkg" ;; esac; \
-    for sub in dist build legacy web cmaps standard_fonts wasm icons chunks; do \
-      rm -rf "$dir/$sub"; \
-    done; \
-  done \
-  && find node_modules \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
+COPY scripts/oci/prune-headless-node-modules.mjs /tmp/prune-headless-node-modules.mjs
+RUN node /tmp/prune-headless-node-modules.mjs node_modules && rm -f /tmp/prune-headless-node-modules.mjs
 
 FROM ${NODE_IMAGE} AS runtime
 ARG OPL_SOURCE_REVISION=local-candidate
@@ -263,19 +251,21 @@ LABEL org.opencontainers.image.title="One Person Lab" \
   org.opencontainers.image.source="https://github.com/gaofeng21cn/opl-studio" \
   org.opencontainers.image.revision="${OPL_SOURCE_REVISION}"
 
-RUN apt-get update \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git gosu ripgrep fd-find jq python3 \
-  && rm -rf /var/lib/apt/lists/* \
   && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
   && mkdir -p /data/codex /data/inputs /projects \
   && chown -R node:node /data /projects
 
-COPY --from=framework-builder /opt/opl-framework /opt/opl-framework
-COPY --from=codex-builder /opt/codex /opt/codex
-COPY --from=agy-builder /opt/agy /opt/agy
-COPY --from=xberg-builder /opt/xberg /opt/xberg
-COPY --from=uv-builder /uv /uvx /usr/local/bin/
-COPY --from=l0-tools-builder /opt/l0-bin/ /usr/local/bin/
+COPY --link --from=framework-builder /opt/opl-framework /opt/opl-framework
+COPY --link --from=codex-builder /opt/codex /opt/codex
+COPY --link --from=agy-builder /opt/agy /opt/agy
+COPY --link --from=xberg-builder /opt/xberg /opt/xberg
+COPY --link --from=uv-builder /uv /uvx /usr/local/bin/
+COPY --link --from=l0-tools-builder /opt/l0-bin/ /usr/local/bin/
 RUN ln -sf /opt/xberg/xberg /usr/local/bin/xberg
 RUN --mount=type=bind,target=/mnt/build-context \
   if [ -f /mnt/build-context/.opl-frozen-inputs/catalog-seed/opl/catalog-seed/catalog-index.json ]; then \
@@ -285,7 +275,7 @@ RUN --mount=type=bind,target=/mnt/build-context \
     mkdir -p /opt/opl/full-seed/opl \
     && cp -a /mnt/build-context/.opl-frozen-inputs/android-full-seed/opl/catalog-seed /opt/opl/full-seed/opl/; \
   fi
-COPY --from=app-product-profile /opt/opl/resources /opt/opl/resources
+COPY --link --from=app-product-profile /opt/opl/resources /opt/opl/resources
 COPY scripts/headless/image-manifest.mjs /tmp/image-manifest.mjs
 ARG OPL_FRAMEWORK_REF=b0a340b8850f36bfcdb881b1e4ec706bef3fe69b
 ARG OPL_APP_REF=6c611eea7ef5f016322680cd625a924700ca7909
@@ -294,14 +284,14 @@ ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
 RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_APP_VERSION="${OPL_APP_VERSION}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
   && rm /tmp/image-manifest.mjs
-COPY --from=production-dependencies --chown=node:node /app/package.json ./package.json
-COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --from=renderer-builder --chown=node:node /app/plugins ./plugins
-COPY --from=renderer-builder --chown=node:node /app/dist/webui ./dist/webui
-COPY --from=renderer-builder --chown=node:node /app/scripts/headless ./scripts/headless
-COPY --from=renderer-builder --chown=node:node /app/src/host ./src/host
-COPY --from=renderer-builder --chown=node:node /app/packages/host-kit ./packages/host-kit
-COPY --from=renderer-builder --chown=node:node /app/packages/host-contracts/thread-error.mjs ./packages/host-contracts/thread-error.mjs
+COPY --link --from=production-dependencies --chown=node:node /app/package.json ./package.json
+COPY --link --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
+COPY --link --from=renderer-builder --chown=node:node /app/plugins ./plugins
+COPY --link --from=renderer-builder --chown=node:node /app/dist/webui ./dist/webui
+COPY --link --from=renderer-builder --chown=node:node /app/scripts/headless ./scripts/headless
+COPY --link --from=renderer-builder --chown=node:node /app/src/host ./src/host
+COPY --link --from=renderer-builder --chown=node:node /app/packages/host-kit ./packages/host-kit
+COPY --link --from=renderer-builder --chown=node:node /app/packages/host-contracts/thread-error.mjs ./packages/host-contracts/thread-error.mjs
 
 ENV NODE_ENV=production \
   NARB_DISABLE_NATIVE_CACHE=1 \

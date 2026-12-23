@@ -11,7 +11,7 @@ payload=${1:?Missing packaged Linux payload}
 [[ "$(id -u)" == 0 ]] || { printf 'OPL guest bootstrap requires root.\n' >&2; exit 64; }
 
 runtime_root="${OPL_STUDIO_RUNTIME_ROOT:-/opt/opl/studio-runtime}"
-if [[ ! -f "$payload/runtime/node.tar.gz" || ! -f "$payload/runtime/codex.tar.gz" ]]; then
+if [[ ! -f "$payload/runtime/node.tar.gz" ]] || { [[ ! -f "$payload/runtime/codex.tar.gz" ]] && [[ ! -f "$payload/full-runtime/opl-offline-seed.tar.zst" ]]; }; then
   printf 'Packaged Linux Node is unavailable.\n' >&2
   exit 69
 fi
@@ -41,14 +41,17 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 const root=process.argv[2], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 const b=manifest.bootstrap;
+const codexFromFullSeed = Boolean(b?.full_seed && b?.codex?.source === 'full_seed');
 if(manifest.schema!=='opl_studio_windows_guest_host.v2'
   ||b?.node?.root!=='runtime/node'||b?.node?.archive!=='runtime/node.tar.gz'
-  ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'||b?.codex?.archive!=='runtime/codex.tar.gz'
+  ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'
+  ||(!codexFromFullSeed && b?.codex?.archive!=='runtime/codex.tar.gz')
   ||b?.framework_installer!=='runtime/opl-install.sh'
   ||!/^v?\d+\.\d+\.\d+$/.test(b.node.version)||!/^\d+\.\d+\.\d+$/.test(b.codex.version)
   ||!/^[0-9a-f]{40}$/.test(b.framework_ref)) throw Error('Invalid bootstrap manifest');
 const optionalArchives = [b.agy?.archive, b.l0_tools?.archive].filter(Boolean);
-for(const relative of ['runtime/node.tar.gz','runtime/codex.tar.gz',...optionalArchives,b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs']) {
+const requiredFiles = ['runtime/node.tar.gz', ...(codexFromFullSeed ? [] : ['runtime/codex.tar.gz']), ...optionalArchives, b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs'];
+for(const relative of requiredFiles) {
   const expected=manifest.files.find(item=>item.path===relative)?.sha256;
   if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
 }
@@ -111,17 +114,20 @@ fi
 mv "$runtime_root/node.pending" "$runtime_root/node"
 rm -rf "$runtime_root/codex-root.pending"
 mkdir -p "$runtime_root/codex-root.pending"
-tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "$runtime_root/codex-root.pending"
-chmod +x "$runtime_root/node/bin/node" "$runtime_root/node/bin/npm" "$runtime_root/node/bin/npx" || true
-chmod +x "$runtime_root/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex" || true
-if [[ -e "$runtime_root/codex-root" ]]; then
-  rm -rf "$runtime_root/codex-root.previous"
-  mv "$runtime_root/codex-root" "$runtime_root/codex-root.previous"
+if [[ -f "$payload/runtime/codex.tar.gz" ]]; then
+  tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "$runtime_root/codex-root.pending"
+  chmod +x "$runtime_root/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex" || true
+  if [[ -e "$runtime_root/codex-root" ]]; then
+    rm -rf "$runtime_root/codex-root.previous"
+    mv "$runtime_root/codex-root" "$runtime_root/codex-root.previous"
+  fi
+  mv "$runtime_root/codex-root.pending" "$runtime_root/codex-root"
+  ln -sfn "$runtime_root/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
+else
+  rm -rf "$runtime_root/codex-root.pending"
 fi
-mv "$runtime_root/codex-root.pending" "$runtime_root/codex-root"
 install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
 for command in node npm npx; do ln -sfn "$runtime_root/node/bin/$command" "/usr/local/bin/$command"; done
-ln -sfn "$runtime_root/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
 if [[ -f "$payload/runtime/agy.tar.gz" ]]; then
   rm -rf "$runtime_root/agy.pending"
   mkdir -p "$runtime_root/agy.pending"
@@ -218,6 +224,34 @@ for (const rel of ['bin/uv', 'uv/bin/uv', 'bin/xberg', 'bin/rg', 'bin/fd', 'bin/
     const dst = path.join('/usr/local/bin', path.basename(src));
     try { fs.unlinkSync(dst); } catch {}
     fs.symlinkSync(src, dst);
+  }
+}
+const codexRel = fullManifest.codex_offline_seed?.archives?.platform?.path;
+if (!fs.existsSync('/usr/local/bin/codex') && typeof codexRel === 'string' && codexRel.trim()) {
+  const resolvedTarget = path.resolve(target);
+  const codexArchivePath = path.resolve(resolvedTarget, codexRel);
+  if (codexArchivePath.startsWith(resolvedTarget + path.sep) && fs.existsSync(codexArchivePath)) {
+    const expectedCodexSha = fullManifest.codex_offline_seed?.archives?.platform?.sha256;
+    if (expectedCodexSha) {
+      const h = crypto.createHash('sha256');
+      for await (const chunk of fs.createReadStream(codexArchivePath)) h.update(chunk);
+      if (h.digest('hex') !== expectedCodexSha) throw new Error('Full Codex seed archive SHA-256 mismatch');
+    }
+    const codexPending = '/opt/opl/studio-runtime/codex-root.pending';
+    const codexDir = '/opt/opl/studio-runtime/codex-root';
+    const codexPrev = '/opt/opl/studio-runtime/codex-root.previous';
+    fs.rmSync(codexPending, { recursive: true, force: true });
+    fs.mkdirSync(codexPending, { recursive: true });
+    const unpackCodex = spawn('tar', ['-xzf', codexArchivePath, '--strip-components=1', '--no-same-owner', '-C', codexPending], { stdio: ['ignore', 'inherit', 'inherit'] });
+    await new Promise((resolve, reject) => unpackCodex.once('close', code => code === 0 ? resolve() : reject(new Error(`tar codex exited ${code}`))));
+    const codexBin = path.join(codexPending, 'vendor/x86_64-unknown-linux-musl/bin/codex');
+    if (fs.existsSync(codexBin)) fs.chmodSync(codexBin, 0o755);
+    fs.rmSync(codexPrev, { recursive: true, force: true });
+    if (fs.existsSync(codexDir)) fs.renameSync(codexDir, codexPrev);
+    fs.renameSync(codexPending, codexDir);
+    fs.rmSync(codexPrev, { recursive: true, force: true });
+    try { fs.unlinkSync('/usr/local/bin/codex'); } catch {}
+    fs.symlinkSync(path.join(codexDir, 'vendor/x86_64-unknown-linux-musl/bin/codex'), '/usr/local/bin/codex');
   }
 }
 const agyRel = fullManifest.agy_offline_seed?.archive?.path;
