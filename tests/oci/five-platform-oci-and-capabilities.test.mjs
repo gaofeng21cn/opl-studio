@@ -76,7 +76,10 @@ test("xberg-build-inputs resolves Linux x64 and arm64 archives with strict SHA-2
 
 test("stageCatalogSeed produces platform-agnostic opl_universal_catalog_seed.v1 and preserves stageAndroidFullSeed alias", async () => {
   assert.equal(stageAndroidFullSeed, stageCatalogSeed);
-  assert.equal(DEFAULT_ROOT_PACKAGES.length, 8);
+  assert.equal(DEFAULT_ROOT_PACKAGES.length, 11);
+  for (const required of ["mas-scholar-skills", "opl-autocast", "opl-autocast-assets"]) {
+    assert.equal(DEFAULT_ROOT_PACKAGES.includes(required), true);
+  }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-catalog-seed-test-"));
   try {
@@ -157,6 +160,91 @@ test("stageCatalogSeed produces platform-agnostic opl_universal_catalog_seed.v1 
     assert.equal(fs.existsSync(path.join(result.seedDir, "seed-manifest.json")), true);
     assert.equal(fs.existsSync(path.join(result.seedDir, "archives", "mas-1.2.0.tar.gz")), true);
     assert.equal(fs.existsSync(path.join(result.seedDir, "archives", "mac-media-assets-1.2.0.tar.gz")), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("stageCatalogSeed expands transitive required dependencies automatically", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opl-catalog-seed-deps-"));
+  try {
+    const graph = {
+      "med-autocast": ["opl-autocast", "mac-media-assets"],
+      "opl-autocast": ["opl-autocast-assets"],
+      "mac-media-assets": [],
+      "opl-autocast-assets": [],
+    };
+    const allIds = Object.keys(graph);
+    const archivesByPkg = new Map();
+    const payloadsByPkg = new Map();
+    for (const pkgId of allIds) {
+      const archiveBytes = zlib.gzipSync(Buffer.from(`tar-${pkgId}`, "utf8"));
+      const archiveSha = `sha256:${sha256Hex(archiveBytes)}`;
+      archivesByPkg.set(pkgId, { bytes: archiveBytes, digest: archiveSha });
+      const payloadJson = Buffer.from(JSON.stringify({
+        package_id: pkgId,
+        version: "1.0.0",
+        archive_sha256: archiveSha,
+      }), "utf8");
+      payloadsByPkg.set(pkgId, {
+        ref: `payloads/${pkgId}-1.0.0.json`,
+        bytes: payloadJson,
+        digest: `sha256:${sha256Hex(payloadJson)}`,
+      });
+    }
+    const catalogIndexBytes = Buffer.from(JSON.stringify({
+      schema_version: "opl_software_catalog_index.v1",
+      packages: allIds.map((pkgId) => ({
+        package_id: pkgId,
+        visibility: "public",
+        manifest: {
+          requires: graph[pkgId].map((dep) => ({ package_id: dep, presence: "required" })),
+          v2_release: {
+            version: "1.0.0",
+            payload_manifest_ref: payloadsByPkg.get(pkgId).ref,
+            payload_sha256: payloadsByPkg.get(pkgId).digest,
+          },
+        },
+      })),
+    }), "utf8");
+    const fetchImpl = async (targetUrl) => {
+      if (targetUrl.endsWith("/catalog/catalog-index.json")) return catalogIndexBytes;
+      for (const [pkgId, payload] of payloadsByPkg.entries()) {
+        if (targetUrl.endsWith(`/catalog/packages/${payload.ref}`)) return payload.bytes;
+        const repoPath = `gaofeng21cn/one-person-lab-packages/${pkgId}`;
+        if (targetUrl.includes("/ghcr/token") && targetUrl.includes(encodeURIComponent(repoPath))) {
+          return Buffer.from(JSON.stringify({ token: `tok-${pkgId}` }), "utf8");
+        }
+        if (targetUrl.endsWith(`/ghcr/v2/${repoPath}/manifests/1.0.0`)) {
+          return Buffer.from(JSON.stringify({
+            schemaVersion: 2,
+            layers: [{
+              mediaType: "application/vnd.onepersonlab.package.source.v2+gzip",
+              digest: archivesByPkg.get(pkgId).digest,
+            }],
+          }), "utf8");
+        }
+        if (targetUrl.endsWith(`/ghcr/v2/${repoPath}/blobs/${archivesByPkg.get(pkgId).digest}`)) {
+          return archivesByPkg.get(pkgId).bytes;
+        }
+      }
+      throw new Error(`Unexpected URL: ${targetUrl}`);
+    };
+    const result = await stageCatalogSeed({
+      destinationDir: path.join(tmpDir, "dest"),
+      cacheDir: path.join(tmpDir, "cache"),
+      mirrorOrigin: MIRROR_ORIGIN,
+      packages: ["med-autocast"],
+      fetchImpl,
+    });
+    assert.deepEqual(
+      result.packages.sort(),
+      ["mac-media-assets", "med-autocast", "opl-autocast", "opl-autocast-assets"],
+    );
+    assert.equal(result.manifest.packages.length, 4);
+    for (const pkgId of allIds) {
+      assert.equal(fs.existsSync(path.join(result.seedDir, "archives", `${pkgId}-1.0.0.tar.gz`)), true);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
