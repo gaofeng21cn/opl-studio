@@ -284,14 +284,14 @@ ARG OPL_CODEX_NPM_SPEC
 ARG OPL_CODEX_PACKAGE_VERSION
 RUN OPL_FRAMEWORK_REF="${OPL_FRAMEWORK_REF}" OPL_APP_REF="${OPL_APP_REF}" OPL_APP_VERSION="${OPL_APP_VERSION}" OPL_CODEX_NPM_SPEC="${OPL_CODEX_NPM_SPEC}" OPL_CODEX_PACKAGE_VERSION="${OPL_CODEX_PACKAGE_VERSION}" OPL_SOURCE_REVISION="${OPL_SOURCE_REVISION}" node /tmp/image-manifest.mjs \
   && rm /tmp/image-manifest.mjs
-COPY --link --from=production-dependencies --chown=node:node /app/package.json ./package.json
-COPY --link --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --link --from=renderer-builder --chown=node:node /app/plugins ./plugins
-COPY --link --from=renderer-builder --chown=node:node /app/dist/webui ./dist/webui
-COPY --link --from=renderer-builder --chown=node:node /app/scripts/headless ./scripts/headless
-COPY --link --from=renderer-builder --chown=node:node /app/src/host ./src/host
-COPY --link --from=renderer-builder --chown=node:node /app/packages/host-kit ./packages/host-kit
-COPY --link --from=renderer-builder --chown=node:node /app/packages/host-contracts/thread-error.mjs ./packages/host-contracts/thread-error.mjs
+COPY --link --from=production-dependencies --chown=1000:1000 /app/package.json ./package.json
+COPY --link --from=production-dependencies --chown=1000:1000 /app/node_modules ./node_modules
+COPY --link --from=renderer-builder --chown=1000:1000 /app/plugins ./plugins
+COPY --link --from=renderer-builder --chown=1000:1000 /app/dist/webui ./dist/webui
+COPY --link --from=renderer-builder --chown=1000:1000 /app/scripts/headless ./scripts/headless
+COPY --link --from=renderer-builder --chown=1000:1000 /app/src/host ./src/host
+COPY --link --from=renderer-builder --chown=1000:1000 /app/packages/host-kit ./packages/host-kit
+COPY --link --from=renderer-builder --chown=1000:1000 /app/packages/host-contracts/thread-error.mjs ./packages/host-contracts/thread-error.mjs
 
 ENV NODE_ENV=production \
   NARB_DISABLE_NATIVE_CACHE=1 \
