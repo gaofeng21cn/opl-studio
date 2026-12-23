@@ -18,8 +18,46 @@ export const DEFAULT_ROOT_PACKAGES = [
   "obf",
   "med-autocast",
   "opl-flow",
+  "mas-scholar-skills",
   "mac-media-assets",
+  "opl-autocast",
+  "opl-autocast-assets",
 ];
+
+export function expandRequiredPackageClosure(initialPackageIds, byId) {
+  const ordered = [];
+  const seen = new Set();
+  const queue = [...new Set(initialPackageIds)];
+  while (queue.length > 0) {
+    const pkgId = queue.shift();
+    if (!pkgId || seen.has(pkgId)) continue;
+    seen.add(pkgId);
+    ordered.push(pkgId);
+    const manifest = byId.get(pkgId)?.manifest;
+    if (!manifest || typeof manifest !== "object") continue;
+    const deps = [
+      ...(Array.isArray(manifest.requires)
+        ? manifest.requires
+            .filter((item) => item && item.presence !== "optional" && typeof item.package_id === "string")
+            .map((item) => item.package_id)
+        : []),
+      ...(Array.isArray(manifest.capability_dependencies)
+        ? manifest.capability_dependencies
+            .filter((item) => item && item.required !== false && typeof item.package_id === "string")
+            .map((item) => item.package_id)
+        : []),
+      ...(Array.isArray(manifest.dependencies?.packages)
+        ? manifest.dependencies.packages
+            .filter((item) => item && item.optional !== true && item.presence !== "optional" && typeof item.id === "string")
+            .map((item) => item.id)
+        : []),
+    ];
+    for (const depId of deps) {
+      if (!seen.has(depId)) queue.push(depId);
+    }
+  }
+  return ordered;
+}
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -36,6 +74,18 @@ export function readDesiredPackagesFromAppRepo(repoRoot = path.resolve(import.me
     path.resolve(repoRoot, "../..", "one-person-lab-app"),
   ].filter(Boolean);
   for (const appRoot of candidates) {
+    const ssotPath = path.join(appRoot, "contracts", "app-five-platform-packaging-ssot.json");
+    if (fs.existsSync(ssotPath)) {
+      try {
+        const ssot = JSON.parse(fs.readFileSync(ssotPath, "utf8"));
+        const seedIds = ssot?.universal_catalog_seed?.package_ids;
+        if (Array.isArray(seedIds) && seedIds.length > 0) {
+          return [...new Set(seedIds)];
+        }
+      } catch {
+        // Fall through to app-product-profile.json.
+      }
+    }
     const profilePath = path.join(appRoot, "contracts", "app-product-profile.json");
     if (!fs.existsSync(profilePath)) continue;
     try {
@@ -43,7 +93,7 @@ export function readDesiredPackagesFromAppRepo(repoRoot = path.resolve(import.me
       const roots = parsed?.official_profile?.desired_root_package_ids;
       const mediaId = parsed?.official_profile?.distribution_forms?.full?.catalog_media_dependency?.package_id;
       if (Array.isArray(roots) && roots.length > 0) {
-        return [...new Set([...roots, ...(mediaId ? [mediaId] : ["mac-media-assets"])])];
+        return [...new Set([...roots, "mas-scholar-skills", mediaId || "mac-media-assets", "opl-autocast", "opl-autocast-assets"])];
       }
     } catch {
       // Fall back to default official package list.
@@ -138,8 +188,9 @@ export async function stageCatalogSeed({
   fs.writeFileSync(path.join(cacheSeedDir, "catalog-index.json"), catalogBuffer);
 
   const byId = new Map(catalogIndex.packages.map((entry) => [entry.package_id, entry]));
+  const resolvedPackages = expandRequiredPackageClosure(packages, byId);
   const packageRecords = [];
-  for (const packageId of packages) {
+  for (const packageId of resolvedPackages) {
     const entry = byId.get(packageId);
     const release = entry?.manifest?.v2_release;
     if (!entry || entry.visibility !== "public" || !release?.version || !release?.payload_manifest_ref || !release?.payload_sha256) {
@@ -228,7 +279,7 @@ export async function stageCatalogSeed({
   fs.cpSync(cacheSeedDir, targetSeedDir, { recursive: true });
   return {
     seedDir: targetSeedDir,
-    packages,
+    packages: resolvedPackages,
     seedDigest: finalizedManifest.seed_digest,
     manifest: finalizedManifest,
   };
