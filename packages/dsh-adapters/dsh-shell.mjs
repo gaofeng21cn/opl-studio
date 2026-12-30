@@ -34,7 +34,7 @@ export function createPluginHeaderRef() {
 export { createSettingsShellStore } from "../../vendor/deepseek-harness/packages/client/ui-settings-general/src/client/shell-store.ts";
 
 export { createPanelPins } from "../../vendor/deepseek-harness/packages/client/ui-sidebar/src/client/panel-pins";
-export { PanelIcon } from "../../vendor/deepseek-harness/packages/client/ui-sidebar/src/client/PanelIcon.tsx";
+export { PanelIcon, PanelTrailing } from "../../vendor/deepseek-harness/packages/client/ui-sidebar/src/client/PanelIcon.tsx";
 export { HeaderLeadingControls } from "../../vendor/deepseek-harness/packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx";
 
 export { ConversationContent } from "../../vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx";

@@ -31,11 +31,26 @@ PRUNED_PREFIXES = (
     "usr/share/man/",
     "usr/share/info/",
     "usr/share/lintian/",
+    "usr/local/share/doc/",
+    "usr/local/share/man/",
+    "usr/local/include/",
+    "usr/local/lib/node_modules/npm/docs/",
+    "usr/local/lib/node_modules/npm/man/",
+    "usr/local/lib/node_modules/npm/tap-snapshots/",
+    "usr/local/lib/node_modules/corepack/tests/",
     "var/lib/apt/lists/",
     "var/cache/apt/",
     "usr/include/",
     "opt/codex/lib/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/voice/",
 )
+PRUNED_PYTHON_STDLIB_TOP_DIRS = frozenset({
+    "test",
+    "tests",
+    "idlelib",
+    "tkinter",
+    "turtledemo",
+    "pydoc_data",
+})
 NODE_MODULES_PREFIXES = (
     "app/node_modules/",
     "opt/opl-framework/runtime/node_modules/",
@@ -107,6 +122,21 @@ PRUNED_DOC_BASENAMES = ("readme", "changelog", "changes", "history", "contributi
 KEEP_LOCALES = ("en", "zh", "locale.alias")
 
 
+def _is_pruned_python_tree_entry(normalized, is_dir):
+    for py_prefix in ("usr/lib/python3", "usr/local/lib/python3"):
+        if not normalized.startswith(py_prefix):
+            continue
+        parts = pathlib.PurePosixPath(normalized).parts
+        lib_idx = 2 if parts[0] == "usr" and parts[1] == "lib" else 3
+        if len(parts) > lib_idx + 1 and parts[lib_idx + 1] in PRUNED_PYTHON_STDLIB_TOP_DIRS:
+            return True
+        if "__pycache__" in parts:
+            return True
+        if not is_dir and normalized.endswith((".pyc", ".pyo")):
+            return True
+    return False
+
+
 def should_prune(name, is_dir):
     normalized = name[2:] if name.startswith("./") else name
     if normalized == ".dockerenv":
@@ -119,6 +149,8 @@ def should_prune(name, is_dir):
         base = prefix.rstrip("/")
         if normalized == base or normalized.startswith(prefix):
             return True
+    if _is_pruned_python_tree_entry(normalized, is_dir):
+        return True
     if normalized.startswith("usr/share/locale/"):
         remainder = normalized[len("usr/share/locale/"):]
         head = remainder.split("/", 1)[0]

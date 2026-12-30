@@ -520,3 +520,57 @@ test('pruneHeadlessNodeModules removes dangling .bin symlinks so copyMaterialize
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('validateWslHostPayload accepts guest-host.tar.zst, codex.tar.zst, and full_seed node deduplication', () => {
+  const payloadRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-wsl-zst-full-dedup-'));
+  try {
+    const manifest = writePackagedWslHostPayload(payloadRoot);
+    fs.renameSync(path.join(payloadRoot, 'guest-host.tar.gz'), path.join(payloadRoot, 'guest-host.tar.zst'));
+    fs.renameSync(path.join(payloadRoot, 'runtime/codex.tar.gz'), path.join(payloadRoot, 'runtime/codex.tar.zst'));
+    manifest.bootstrap.codex.archive = 'runtime/codex.tar.zst';
+    manifest.files = manifest.files.map((entry) => {
+      if (entry.path === 'guest-host.tar.gz') return { ...entry, path: 'guest-host.tar.zst' };
+      if (entry.path === 'runtime/codex.tar.gz') return { ...entry, path: 'runtime/codex.tar.zst' };
+      return entry;
+    }).sort((a, b) => a.path.localeCompare(b.path));
+    fs.writeFileSync(path.join(payloadRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    assert.equal(validateWslHostPayload(payloadRoot, 'a'.repeat(40)).bootstrap.codex.archive, 'runtime/codex.tar.zst');
+
+    // Full installer deduplicating both node and codex against full-runtime/opl-offline-seed.tar.zst
+    fs.rmSync(path.join(payloadRoot, 'runtime/node.tar.gz'));
+    fs.rmSync(path.join(payloadRoot, 'runtime/codex.tar.zst'));
+    fs.mkdirSync(path.join(payloadRoot, 'full-runtime/manifest'), { recursive: true });
+    fs.writeFileSync(path.join(payloadRoot, 'full-runtime/opl-offline-seed.tar.zst'), 'seed-zst');
+    fs.writeFileSync(path.join(payloadRoot, 'full-runtime/manifest/full-package-manifest.json'), '{"version":"1.0.12"}');
+    manifest.bootstrap.full_seed = {
+      schema: 'opl_full_offline_seed.v1',
+      version: '1.0.12',
+      archive: 'full-runtime/opl-offline-seed.tar.zst',
+      manifest: 'full-runtime/manifest/full-package-manifest.json',
+    };
+    manifest.bootstrap.node = { root: 'runtime/node', source: 'full_seed', version: '24.21.0' };
+    manifest.bootstrap.codex = {
+      path: 'runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex',
+      source: 'full_seed',
+      version: '0.180.0',
+    };
+    manifest.files = manifest.files
+      .filter((entry) => entry.path !== 'runtime/node.tar.gz' && entry.path !== 'runtime/codex.tar.zst')
+      .concat([
+        { path: 'full-runtime/opl-offline-seed.tar.zst', sha256: sha256('seed-zst') },
+        { path: 'full-runtime/manifest/full-package-manifest.json', sha256: sha256('{"version":"1.0.12"}') },
+      ])
+      .sort((a, b) => a.path.localeCompare(b.path));
+    fs.writeFileSync(path.join(payloadRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    const validated = validateWslHostPayload(payloadRoot, 'a'.repeat(40));
+    assert.equal(validated.bootstrap.node.source, 'full_seed');
+    assert.equal(validated.bootstrap.codex.source, 'full_seed');
+
+    // Missing full-runtime seed archive on disk must fail closed when node.source === 'full_seed'
+    fs.rmSync(path.join(payloadRoot, 'full-runtime/opl-offline-seed.tar.zst'));
+    assert.throws(() => validateWslHostPayload(payloadRoot, 'a'.repeat(40)), /ENOENT|Full seed payload/i);
+  } finally {
+    fs.rmSync(payloadRoot, { recursive: true, force: true });
+  }
+});
+

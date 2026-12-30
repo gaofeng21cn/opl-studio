@@ -11,21 +11,79 @@ payload=${1:?Missing packaged Linux payload}
 [[ "$(id -u)" == 0 ]] || { printf 'OPL guest bootstrap requires root.\n' >&2; exit 64; }
 
 runtime_root="${OPL_STUDIO_RUNTIME_ROOT:-/opt/opl/studio-runtime}"
-if [[ ! -f "$payload/runtime/node.tar.gz" ]] || { [[ ! -f "$payload/runtime/codex.tar.gz" ]] && [[ ! -f "$payload/full-runtime/opl-offline-seed.tar.zst" ]]; }; then
+has_node_tar=0
+[[ -f "$payload/runtime/node.tar.gz" ]] && has_node_tar=1
+has_codex_tar=0
+{ [[ -f "$payload/runtime/codex.tar.zst" ]] || [[ -f "$payload/runtime/codex.tar.gz" ]]; } && has_codex_tar=1
+has_full_seed=0
+{ [[ -f "$payload/full-runtime/opl-offline-seed.tar.zst" ]] && [[ -f "$payload/full-runtime/manifest/full-package-manifest.json" ]]; } && has_full_seed=1
+
+if [[ "$has_node_tar" == 0 && "$has_full_seed" == 0 ]] || [[ "$has_codex_tar" == 0 && "$has_full_seed" == 0 ]]; then
   printf 'Packaged Linux Node is unavailable.\n' >&2
   exit 69
 fi
 install -d -m 0755 "$runtime_root"
 rm -rf "$runtime_root/node.pending"
-mkdir -p "$runtime_root/node.pending"
-tar -xzf "$payload/runtime/node.tar.gz" --no-same-owner -C "$runtime_root/node.pending"
+full_seed_preunpacked=""
+
+export DEBIAN_FRONTEND=noninteractive
+if [[ "$has_node_tar" == 1 ]]; then
+  mkdir -p "$runtime_root/node.pending"
+  tar -xzf "$payload/runtime/node.tar.gz" --no-same-owner -C "$runtime_root/node.pending"
+else
+  full_seed_preunpacked="/opt/opl/full-runtime/current.pending-$$"
+  rm -rf "$full_seed_preunpacked"
+  mkdir -p "$full_seed_preunpacked"
+  existing_node=""
+  for candidate_node in /usr/local/bin/node /opt/opl/studio-runtime/node/bin/node /opt/opl/full-runtime/current/node/bin/node; do
+    if [[ -x "$candidate_node" ]] && "$candidate_node" -v >/dev/null 2>&1; then
+      existing_node="$candidate_node"
+      break
+    fi
+  done
+  if ! command -v zstd >/dev/null 2>&1 && [[ -z "$existing_node" ]] && command -v apt-get >/dev/null 2>&1; then
+    stage system_dependencies
+    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+    apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends zstd libatomic1
+    stage payload_validation
+  fi
+  if command -v zstd >/dev/null 2>&1; then
+    zstd -dc -- "$payload/full-runtime/opl-offline-seed.tar.zst" | tar -xf - --no-same-owner -C "$full_seed_preunpacked"
+  elif [[ -n "$existing_node" ]]; then
+    "$existing_node" --input-type=module - "$payload/full-runtime/opl-offline-seed.tar.zst" "$full_seed_preunpacked" <<'NODE'
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { spawn } from 'node:child_process';
+const tar = spawn('tar', ['-xf', '-', '--no-same-owner', '-C', process.argv[3]], { stdio: ['pipe', 'inherit', 'inherit'] });
+await Promise.all([
+  pipeline(fs.createReadStream(process.argv[2]), zlib.createZstdDecompress(), tar.stdin),
+  new Promise((resolve, reject) => tar.once('close', code => code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))))
+]);
+NODE
+  else
+    rm -rf "$full_seed_preunpacked"
+    printf 'Packaged Linux Node Zstd extractor is unavailable.\n' >&2
+    exit 69
+  fi
+  [[ -d "$full_seed_preunpacked/node/bin" ]] || { rm -rf "$full_seed_preunpacked"; printf 'Full offline seed is missing node runtime.\n' >&2; exit 69; }
+  for wrapper in npm npx; do
+    cat > "$full_seed_preunpacked/node/bin/$wrapper" <<EOF
+#!/bin/sh
+node_bin=\$(dirname "\$(readlink -f "\$0")")
+exec "\$node_bin/node" "\$node_bin/../lib/node_modules/npm/bin/${wrapper}-cli.js" "\$@"
+EOF
+    chmod 0755 "$full_seed_preunpacked/node/bin/$wrapper"
+  done
+  cp -al "$full_seed_preunpacked/node" "$runtime_root/node.pending"
+fi
+
 bootstrap_node="$runtime_root/node.pending/bin/node"
-[[ -x "$bootstrap_node" ]] || { printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
+[[ -x "$bootstrap_node" ]] || { rm -rf "$runtime_root/node.pending" ${full_seed_preunpacked:+"$full_seed_preunpacked"}; printf 'Packaged Linux Node is unavailable.\n' >&2; exit 69; }
 
 legacy_identity=0
 if [[ -f /etc/opl/identity.json ]] || [[ -f /etc/opl-studio/identity.json ]]; then legacy_identity=1; fi
 
-export DEBIAN_FRONTEND=noninteractive
 if ! "$bootstrap_node" -v >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
   stage system_dependencies
   apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
@@ -41,27 +99,44 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 const root=process.argv[2], manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 const b=manifest.bootstrap;
+const nodeFromFullSeed = Boolean(b?.full_seed && b?.node?.source === 'full_seed');
 const codexFromFullSeed = Boolean(b?.full_seed && b?.codex?.source === 'full_seed');
+const validCodexArchive = b?.codex?.archive === 'runtime/codex.tar.zst' || b?.codex?.archive === 'runtime/codex.tar.gz';
 if(manifest.schema!=='opl_studio_windows_guest_host.v2'
-  ||b?.node?.root!=='runtime/node'||b?.node?.archive!=='runtime/node.tar.gz'
+  ||b?.node?.root!=='runtime/node'||(!nodeFromFullSeed && b?.node?.archive!=='runtime/node.tar.gz')
   ||b?.codex?.path!=='runtime/codex/vendor/x86_64-unknown-linux-musl/bin/codex'
-  ||(!codexFromFullSeed && b?.codex?.archive!=='runtime/codex.tar.gz')
+  ||(!codexFromFullSeed && !validCodexArchive)
   ||b?.framework_installer!=='runtime/opl-install.sh'
   ||!/^v?\d+\.\d+\.\d+$/.test(b.node.version)||!/^\d+\.\d+\.\d+$/.test(b.codex.version)
   ||!/^[0-9a-f]{40}$/.test(b.framework_ref)) throw Error('Invalid bootstrap manifest');
 const optionalArchives = [b.agy?.archive, b.l0_tools?.archive].filter(Boolean);
-const requiredFiles = ['runtime/node.tar.gz', ...(codexFromFullSeed ? [] : ['runtime/codex.tar.gz']), ...optionalArchives, b.framework_installer,'desktop/windows-guest-inspect.mjs','desktop/windows-framework-install.mjs','packages/host-kit/official-profile.mjs'];
+const fullSeedFiles = (nodeFromFullSeed || codexFromFullSeed)
+  ? ['full-runtime/opl-offline-seed.tar.zst', 'full-runtime/manifest/full-package-manifest.json']
+  : [];
+const requiredFiles = [
+  ...(nodeFromFullSeed ? [] : ['runtime/node.tar.gz']),
+  ...(codexFromFullSeed ? [] : [b.codex.archive]),
+  ...fullSeedFiles,
+  ...optionalArchives,
+  b.framework_installer,
+  'desktop/windows-guest-inspect.mjs',
+  'desktop/windows-framework-install.mjs',
+  'packages/host-kit/official-profile.mjs',
+];
 for(const relative of requiredFiles) {
   const expected=manifest.files.find(item=>item.path===relative)?.sha256;
-  if(!expected||crypto.createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
+  if(!expected) throw Error(`Missing bootstrap digest: ${relative}`);
+  const hash=crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(path.join(root,relative))) hash.update(chunk);
+  if(hash.digest('hex')!==expected) throw Error(`Bootstrap byte mismatch: ${relative}`);
 }
 console.log(b.framework_ref);console.log(b.node.version);console.log(b.codex.version);
 NODE
 ); then
-  rm -rf "$runtime_root/node.pending"
+  rm -rf "$runtime_root/node.pending" ${full_seed_preunpacked:+"$full_seed_preunpacked"}
   exit 65
 fi
-[[ ${#binding[@]} == 3 ]] || { rm -rf "$runtime_root/node.pending"; printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
+[[ ${#binding[@]} == 3 ]] || { rm -rf "$runtime_root/node.pending" ${full_seed_preunpacked:+"$full_seed_preunpacked"}; printf 'Incomplete OPL bootstrap binding.\n' >&2; exit 65; }
 framework_ref=${binding[0]}
 
 stage system_dependencies
@@ -106,16 +181,41 @@ if ! id opl >/dev/null 2>&1; then useradd --create-home --shell /bin/bash opl; f
 [[ "$(getent passwd opl | cut -d: -f6)" == /home/opl ]] || { printf 'OPL guest user has an unexpected home.\n' >&2; exit 65; }
 install -d -m 0755 "$runtime_root" /opt/opl/studio-bootstrap /etc/opl-studio
 stage runtime_install
-# $runtime_root/node.pending was already extracted from node.tar.gz inside Linux.
 if [[ -e "$runtime_root/node" ]]; then
   rm -rf "$runtime_root/node.previous"
   mv "$runtime_root/node" "$runtime_root/node.previous"
 fi
 mv "$runtime_root/node.pending" "$runtime_root/node"
+install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
+for command in node npm npx; do ln -sfn "$runtime_root/node/bin/$command" "/usr/local/bin/$command"; done
+
+extract_runtime_archive() {
+  local archive_file="$1" target_dir="$2"
+  if [[ "$archive_file" == *.tar.zst ]]; then
+    /usr/local/bin/node --input-type=module - "$archive_file" "$target_dir" <<'NODE'
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { spawn } from 'node:child_process';
+const tar = spawn('tar', ['-xf', '-', '--no-same-owner', '-C', process.argv[3]], { stdio: ['pipe', 'inherit', 'inherit'] });
+await Promise.all([
+  pipeline(fs.createReadStream(process.argv[2]), zlib.createZstdDecompress(), tar.stdin),
+  new Promise((resolve, reject) => tar.once('close', code => code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))))
+]);
+NODE
+  else
+    tar -xzf "$archive_file" --no-same-owner -C "$target_dir"
+  fi
+}
+
+codex_archive=""
+if [[ -f "$payload/runtime/codex.tar.zst" ]]; then codex_archive="$payload/runtime/codex.tar.zst";
+elif [[ -f "$payload/runtime/codex.tar.gz" ]]; then codex_archive="$payload/runtime/codex.tar.gz"; fi
+
 rm -rf "$runtime_root/codex-root.pending"
-mkdir -p "$runtime_root/codex-root.pending"
-if [[ -f "$payload/runtime/codex.tar.gz" ]]; then
-  tar -xzf "$payload/runtime/codex.tar.gz" --no-same-owner -C "$runtime_root/codex-root.pending"
+if [[ -n "$codex_archive" ]]; then
+  mkdir -p "$runtime_root/codex-root.pending"
+  extract_runtime_archive "$codex_archive" "$runtime_root/codex-root.pending"
   chmod +x "$runtime_root/codex-root.pending/vendor/x86_64-unknown-linux-musl/bin/codex" || true
   if [[ -e "$runtime_root/codex-root" ]]; then
     rm -rf "$runtime_root/codex-root.previous"
@@ -123,25 +223,29 @@ if [[ -f "$payload/runtime/codex.tar.gz" ]]; then
   fi
   mv "$runtime_root/codex-root.pending" "$runtime_root/codex-root"
   ln -sfn "$runtime_root/codex-root/vendor/x86_64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
-else
-  rm -rf "$runtime_root/codex-root.pending"
 fi
-install -m 0644 "$payload/desktop/windows-guest-inspect.mjs" /opt/opl/studio-bootstrap/inspect.mjs
-for command in node npm npx; do ln -sfn "$runtime_root/node/bin/$command" "/usr/local/bin/$command"; done
-if [[ -f "$payload/runtime/agy.tar.gz" ]]; then
+
+agy_archive=""
+if [[ -f "$payload/runtime/agy.tar.zst" ]]; then agy_archive="$payload/runtime/agy.tar.zst";
+elif [[ -f "$payload/runtime/agy.tar.gz" ]]; then agy_archive="$payload/runtime/agy.tar.gz"; fi
+if [[ -n "$agy_archive" ]]; then
   rm -rf "$runtime_root/agy.pending"
   mkdir -p "$runtime_root/agy.pending"
-  tar -xzf "$payload/runtime/agy.tar.gz" --no-same-owner -C "$runtime_root/agy.pending"
+  extract_runtime_archive "$agy_archive" "$runtime_root/agy.pending"
   chmod +x "$runtime_root/agy.pending/bin/agy" || true
   rm -rf "$runtime_root/agy.previous"
   if [[ -e "$runtime_root/agy" ]]; then mv "$runtime_root/agy" "$runtime_root/agy.previous"; fi
   mv "$runtime_root/agy.pending" "$runtime_root/agy"
   ln -sfn "$runtime_root/agy/bin/agy" /usr/local/bin/agy
 fi
-if [[ -f "$payload/runtime/l0-tools.tar.gz" ]]; then
+
+l0_archive=""
+if [[ -f "$payload/runtime/l0-tools.tar.zst" ]]; then l0_archive="$payload/runtime/l0-tools.tar.zst";
+elif [[ -f "$payload/runtime/l0-tools.tar.gz" ]]; then l0_archive="$payload/runtime/l0-tools.tar.gz"; fi
+if [[ -n "$l0_archive" ]]; then
   rm -rf "$runtime_root/l0-tools.pending"
   mkdir -p "$runtime_root/l0-tools.pending"
-  tar -xzf "$payload/runtime/l0-tools.tar.gz" --no-same-owner -C "$runtime_root/l0-tools.pending"
+  extract_runtime_archive "$l0_archive" "$runtime_root/l0-tools.pending"
   chmod -R a+rX "$runtime_root/l0-tools.pending" || true
   chmod +x "$runtime_root/l0-tools.pending/bin/"* "$runtime_root/l0-tools.pending/xberg/xberg" "$runtime_root/l0-tools.pending/xberg/xberg.bin" 2>/dev/null || true
   rm -rf "$runtime_root/l0-tools.previous"
@@ -165,7 +269,7 @@ captureOfficialProfileAdmission({homeDir:'/home/opl',env:{HOME:'/home/opl',CODEX
 NODE
 stage framework_install
 if [[ -f "$payload/full-runtime/opl-offline-seed.tar.zst" && -f "$payload/full-runtime/manifest/full-package-manifest.json" ]]; then
-  /usr/local/bin/node --input-type=module - "$payload" "$framework_ref" <<'NODE'
+  /usr/local/bin/node --input-type=module - "$payload" "$framework_ref" "$full_seed_preunpacked" <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -175,6 +279,7 @@ import { spawn } from 'node:child_process';
 
 const payload = process.argv[2];
 const frameworkRef = process.argv[3];
+const preunpacked = process.argv[4] || '';
 const manifest = JSON.parse(fs.readFileSync(path.join(payload, 'manifest.json'), 'utf8'));
 const seedArchive = path.join(payload, 'full-runtime', 'opl-offline-seed.tar.zst');
 const seedManifest = path.join(payload, 'full-runtime', 'manifest', 'full-package-manifest.json');
@@ -191,15 +296,17 @@ for (const [rel, file] of [
 const fullManifest = JSON.parse(fs.readFileSync(seedManifest, 'utf8'));
 const fullBase = '/opt/opl/full-runtime';
 const target = `${fullBase}/current`;
-const tmp = `${target}.pending-${process.pid}`;
+const tmp = preunpacked && fs.existsSync(preunpacked) ? preunpacked : `${target}.pending-${process.pid}`;
 const prev = `${target}.previous-${process.pid}`;
-fs.rmSync(tmp, { recursive: true, force: true });
-fs.mkdirSync(tmp, { recursive: true });
-const tar = spawn('tar', ['-xf', '-', '-C', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
-await Promise.all([
-  pipeline(fs.createReadStream(seedArchive), zlib.createZstdDecompress(), tar.stdin),
-  new Promise((resolve, reject) => tar.once('close', code => code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))))
-]);
+if (!preunpacked || !fs.existsSync(preunpacked)) {
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  const tar = spawn('tar', ['-xf', '-', '-C', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
+  await Promise.all([
+    pipeline(fs.createReadStream(seedArchive), zlib.createZstdDecompress(), tar.stdin),
+    new Promise((resolve, reject) => tar.once('close', code => code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))))
+  ]);
+}
 fs.mkdirSync(path.join(tmp, 'manifest'), { recursive: true });
 fs.copyFileSync(seedManifest, path.join(tmp, 'manifest', 'full-package-manifest.json'));
 fs.writeFileSync(path.join(tmp, '.opl-full-runtime-installed.json'), JSON.stringify({
