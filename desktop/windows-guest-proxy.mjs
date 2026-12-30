@@ -52,7 +52,10 @@ export async function createWindowsGuestHost({ windowsRuntime, resourcesPath, us
   if (manifest.schema !== "opl_studio_windows_guest_host.v2" || manifest.platform !== "linux" || manifest.arch !== "x64"
     || manifest.entry !== "desktop/windows-guest-host.mjs" || !/^[0-9a-f]{40}$/.test(manifest.shell_ref)
     || !/^[0-9a-f]{64}$/.test(manifest.package_lock_sha256)) throw new Error("Packaged Windows guest Host manifest is invalid");
-  await verifyPayload(hostRoot, manifest, { paths: ["guest-host.tar.gz", "desktop/windows-guest-stage.mjs", "package-lock.json"] });
+  const guestArchive = manifest.files?.some(entry => entry.path === "guest-host.tar.zst")
+    ? "guest-host.tar.zst"
+    : "guest-host.tar.gz";
+  await verifyPayload(hostRoot, manifest, { paths: [guestArchive, "desktop/windows-guest-stage.mjs", "package-lock.json"] });
   const guestRoot = await windowsRuntime.projectHostPath(hostRoot);
   const guestDataRoot = await windowsRuntime.projectHostPath(userDataPath);
   const entry = await windowsRuntime.stageGuestHost(guestRoot, crypto.createHash("sha256").update(manifestBytes).digest("hex"));

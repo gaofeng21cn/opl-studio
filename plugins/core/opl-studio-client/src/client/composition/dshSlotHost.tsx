@@ -25,7 +25,7 @@ import {
 } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import type { Context } from "@deepseek-ai/cordis";
 import { installIconSprite } from "../integrations/deepseek-harness/iconSprite.mjs";
-import { PanelIcon } from "../integrations/deepseek-harness/sidebarComponents.mjs";
+import { PanelIcon, PanelTrailing } from "../integrations/deepseek-harness/sidebarComponents.mjs";
 import { createComposerFileIntake } from "@opl-vendor/dsh-file-intake";
 import { CodexThreadScope } from "./codexThreadScope";
 import type { OplStudioSurface } from "./oplStudioSurface";
@@ -254,6 +254,7 @@ export class OplStudioDshSlotHost {
     registerComputerUseSettingsSlot(this.core);
     register({ name: "sidebar", registrant: "dsh-ui-sidebar", children: { "sidebar.brand.mark": { kind: "single", scope: "root" }, "sidebar.brand.name": { kind: "single", scope: "root" }, "sidebar.workspaces": { kind: "single", scope: "root", inject: { hooks: { sectionScroller: (_standard: unknown, hookContext: any) => hookContext.useSectionScroller } } }, "sidebar.session.action": { kind: "hoc", scope: "root" }, "sidebar.settings": { kind: "single", scope: "root" }, "sidebar.footer.action": { kind: "list", scope: "root" }, "sidebar.panellist.actions": { kind: "list", scope: "root" }, "sidebar.toggle.badge": { kind: "single", scope: "root" } } }, SidebarSlot);
     registerFactory({ name: "sidebar.panel.icon", scope: "root", children: { "sidebar.panellist": { kind: "list", scope: "root" } } }, PanelIcon);
+    registerFactory({ name: "sidebar.panel.trailing", scope: "root", inline: true, children: { "sidebar.panellist.trailing": { kind: "list", scope: "root", inline: true } } }, PanelTrailing);
     register({ name: "sidebar.footer.action", id: "opl-first-run-resume", registrant: "opl-studio" }, FirstRunSidebarEntry);
     register({ name: "sidebar.panellist.actions", id: "opl-sidebar-panel-actions", registrant: "opl-studio" }, SidebarPanelActionsSlot);
     register({ name: "sidebar.panellist", id: "applications", order: 10, registrant: "opl-studio" }, ({ size }: { size: number }) => <IconAppsAddOutlineRegular size={size} />);
@@ -261,7 +262,7 @@ export class OplStudioDshSlotHost {
     register({ name: "shell.leading", registrant: "dsh-ui-sidebar" }, SidebarLeadingSlot);
     register({ name: "sidebar.brand.mark", registrant: "opl-studio" }, OplBrandMarkSlot);
     register({ name: "sidebar.brand.name", registrant: "opl-studio" }, OplBrandNameSlot);
-    register({ name: "sidebar.workspaces", registrant: "opl-studio", children: { "sidebar.workspaces.directoryFlow": { kind: "single", scope: "root" }, "sidebar.workspaces.session.row.action": { kind: "list", scope: "root" }, "sidebar.session.row.leading": { kind: "list", scope: "root", inline: true }, "sidebar.session.row.trailing": { kind: "list", scope: "root", inline: true }, "sidebar.session.row.hover": { kind: "list", scope: "root" } } }, SidebarWorkspacesSlot);
+    register({ name: "sidebar.workspaces", registrant: "opl-studio", children: { "sidebar.workspaces.directoryFlow": { kind: "single", scope: "root" }, "sidebar.workspaces.header.action": { kind: "list", scope: "root" }, "sidebar.workspaces.session.row.action": { kind: "list", scope: "root" }, "sidebar.session.row.leading": { kind: "list", scope: "root", inline: true }, "sidebar.session.row.trailing": { kind: "list", scope: "root", inline: true }, "sidebar.session.row.hover": { kind: "list", scope: "root" } } }, SidebarWorkspacesSlot);
     register({ name: "sidebar.settings", registrant: "dsh-ui-settings", store: createSettingsShellStore, children: { "settings.launcher": { kind: "single", scope: "root" }, "settings.notice": { kind: "single", scope: "root" }, "settings.trigger": { kind: "single", scope: "root" }, "settings.header": { kind: "single", scope: "root" }, "settings.action": { kind: "list", scope: "root" }, "settings.close": { kind: "single", scope: "root" }, "settings.section.icon": { kind: "list", scope: "root", inline: true }, "settings.onboarding": { kind: "list", scope: "root" } } }, SettingsSlot);
     const settingsPages = settingsDestinations("en");
     registerFactory({ name: "settings.section.view", scope: "root" },
@@ -288,11 +289,14 @@ export class OplStudioDshSlotHost {
     register({ name: "main", key: "conversation", registrant: "dsh-ui-conversation", children: {
       "conversation.header": { kind: "single", scope: "root" },
       "conversation.session": { kind: "single", scope: "root" },
+      "conversation.composer": { kind: "chain", scope: "root" },
       "conversation.composer.bar": { kind: "single", scope: "root" },
       "conversation.input.dock": { kind: "list", scope: "root" },
       "conversation.hero.frame": { kind: "hoc", scope: "root" },
       "conversation.hero.brand.mark": { kind: "single", scope: "root" },
+      "conversation.hero.headline": { kind: "hoc", scope: "root", inline: true },
       "conversation.hero.workspace": { kind: "single", scope: "root" },
+      "conversation.hero.workspace.mark": { kind: "list", scope: "root", inline: true },
       "conversation.hero.agentPreset": { kind: "single", scope: "root" },
       "conversation.hero.options": { kind: "list", scope: "root" },
     } }, ConversationSlot);
@@ -304,7 +308,7 @@ export class OplStudioDshSlotHost {
     register({ name: "sidebar.workspaces.directoryFlow", registrant: "dsh-ui-directory-picker-native" }, StudioDirectoryFlow);
     register({ name: "conversation.header", registrant: "opl-studio" }, ConversationHeaderSlot);
     register({ name: "conversation.session", registrant: "opl-studio" }, ConversationBodySlot);
-    register({ name: "conversation.composer.bar", registrant: "dsh-ui-conversation", inject: () => ({ registerFileIntake: fileIntake }), children: { "conversation.input.attachments": { kind: "single", scope: "root" }, "conversation.input.permission": { kind: "single", scope: "root" }, "conversation.input.plan": { kind: "single", scope: "root" }, "conversation.input.model": { kind: "single", scope: "root" }, "conversation.input.activity": { kind: "single", scope: "root" }, "conversation.input.overlay": { kind: "single", scope: "root" }, "conversation.input.left": { kind: "list", scope: "root" }, "conversation.input.right": { kind: "list", scope: "root" }, "conversation.composer.dock": { kind: "list", scope: "root" }, "conversation.input.placeholder": { kind: "chain", scope: "root", inline: true } } }, InputBarSlot);
+    register({ name: "conversation.composer.bar", registrant: "dsh-ui-conversation", inject: () => ({ registerFileIntake: fileIntake }), children: { "conversation.input.attachments": { kind: "single", scope: "root" }, "conversation.input.permission": { kind: "single", scope: "root" }, "conversation.input.plan": { kind: "single", scope: "root" }, "conversation.input.model": { kind: "single", scope: "root" }, "conversation.input.activity": { kind: "single", scope: "root" }, "conversation.input.overlay": { kind: "single", scope: "root" }, "conversation.input.left": { kind: "list", scope: "root" }, "conversation.input.right": { kind: "list", scope: "root" }, "conversation.composer.dock": { kind: "list", scope: "root" }, "conversation.input.reference.icon": { kind: "keyed", scope: "root", inline: true }, "conversation.input.placeholder": { kind: "chain", scope: "root", inline: true } } }, InputBarSlot);
     register({ name: "conversation.input.attachments", registrant: "opl-studio" }, EmptyAttachmentSlot);
     register({ name: "conversation.input.overlay", registrant: "opl-studio" }, ComposerOverlaySlot);
     register({ name: "conversation.input.model", registrant: "opl-studio" }, ComposerModelSlot);

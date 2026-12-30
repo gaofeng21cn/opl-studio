@@ -220,7 +220,7 @@ with tarfile.open(sys.argv[1], "w") as archive:
         entry.size = 1
         archive.addfile(entry, io.BytesIO(b"x"))
 `, tarFile]);
-  execFileSync("sh", ["-c", "zstd -1 -q -c -- \"$1\" > \"$2\"", "sh", tarFile, zstFile]);
+  execFileSync("sh", ["-c", "zstd -19 --long=27 -q -c -- \"$1\" > \"$2\"", "sh", tarFile, zstFile]);
   const expandedBytes = Number(execFileSync("python3", [verifier, zstFile, "--print-expanded-bytes"], { encoding: "utf8" }));
   assert.equal(expandedBytes, fs.statSync(tarFile).size);
   const manifest = createAndroidRuntimeManifest(zstFile, expandedBytes, {
@@ -228,4 +228,51 @@ with tarfile.open(sys.argv[1], "w") as archive:
   });
   assert.equal(manifest.compression, "zstd");
   assert.equal(manifest.artifact.name, "valid.tar.zst");
+});
+
+test("rootfs normalizer prunes non-headless Python stdlib test/GUI packages and usr/local docs while preserving unittest and runtime stdlib", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "opl-rootfs-py-prune-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const source = path.join(directory, "source.tar");
+  const normalized = path.join(directory, "normalized.tar");
+  execFileSync("python3", ["-c", `
+import io, sys, tarfile
+files = [
+    ("usr/lib/python3.11/json/__init__.py", b"json"),
+    ("usr/lib/python3.11/unittest/mock.py", b"mock"),
+    ("usr/lib/python3.11/test/test_bigmem.py", b"dead-test"),
+    ("usr/lib/python3.11/tkinter/__init__.py", b"dead-tk"),
+    ("usr/lib/python3.11/idlelib/idle.py", b"dead-idle"),
+    ("usr/lib/python3.11/turtledemo/__main__.py", b"dead-turtle"),
+    ("usr/lib/python3.11/pydoc_data/topics.py", b"dead-pydoc"),
+    ("usr/lib/python3.11/json/__pycache__/__init__.cpython-311.pyc", b"dead-pyc"),
+    ("usr/local/include/node/v8.h", b"dead-header"),
+    ("usr/local/share/man/man1/node.1", b"dead-man"),
+    ("usr/local/lib/node_modules/npm/docs/content/commands/npm.md", b"dead-npm-doc"),
+    ("usr/local/lib/node_modules/npm/bin/npm-cli.js", b"keep-npm-cli"),
+]
+with tarfile.open(sys.argv[1], "w") as archive:
+    for name, body in files:
+        entry = tarfile.TarInfo(name)
+        entry.size = len(body)
+        archive.addfile(entry, io.BytesIO(body))
+`, source]);
+  execFileSync("python3", [normalizer, source, normalized]);
+  execFileSync("python3", ["-c", `
+import sys, tarfile
+with tarfile.open(sys.argv[1], "r:") as archive:
+    names = set(archive.getnames())
+    assert "usr/lib/python3.11/json/__init__.py" in names
+    assert "usr/lib/python3.11/unittest/mock.py" in names
+    assert "usr/local/lib/node_modules/npm/bin/npm-cli.js" in names
+    assert "usr/lib/python3.11/test/test_bigmem.py" not in names
+    assert "usr/lib/python3.11/tkinter/__init__.py" not in names
+    assert "usr/lib/python3.11/idlelib/idle.py" not in names
+    assert "usr/lib/python3.11/turtledemo/__main__.py" not in names
+    assert "usr/lib/python3.11/pydoc_data/topics.py" not in names
+    assert "usr/lib/python3.11/json/__pycache__/__init__.cpython-311.pyc" not in names
+    assert "usr/local/include/node/v8.h" not in names
+    assert "usr/local/share/man/man1/node.1" not in names
+    assert "usr/local/lib/node_modules/npm/docs/content/commands/npm.md" not in names
+`, normalized]);
 });

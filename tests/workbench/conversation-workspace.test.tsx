@@ -116,7 +116,12 @@ beforeEach(async () => {
     document: browser.document,
     navigator: browser.navigator,
     HTMLElement: browser.HTMLElement,
+    Element: browser.Element,
+    SVGElement: browser.SVGElement,
     Node: browser.Node,
+    DOMParser: browser.DOMParser,
+    MutationObserver: browser.MutationObserver,
+    ResizeObserver: browser.ResizeObserver,
     IS_REACT_ACT_ENVIRONMENT: true
   };
   originals = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -323,3 +328,217 @@ test("directory-flow occupancy survives capability toggles without a hook-order 
     await ctx.fiber.dispose();
   }
 });
+
+test("DSH 0.4.0-rc.2 blank hero conversation mounts session header and composer run-state with zero undeclared child-slot errors", async () => {
+  const prevPolicy = globalThis.__OPL_CODEX_MODEL_POLICY__;
+  if (!prevPolicy) {
+    globalThis.__OPL_CODEX_MODEL_POLICY__ = {
+      source: "one-person-lab-app/test",
+      defaultModel: "gpt-5.4",
+      defaultReasoningEffort: "medium",
+      visibleModels: [{ id: "gpt-5.4", label_zh: "GPT-5.4", label_en: "GPT-5.4" }],
+      reasoningEfforts: ["low", "medium", "high"],
+      autoLabel: { zh: "自动", en: "Auto" },
+      knownModelReasoningEffortOverrides: {},
+      acceptUnknownCatalogDefault: false,
+      useHighestSupportedReasoningForUnknown: true,
+      customModelAccess: {
+        defaultEnabled: false,
+        label: { zh: "自定义模型", en: "Custom models" },
+        description: { zh: "允许目录外模型", en: "Allow custom catalog models" },
+      },
+    };
+  }
+  const { OplStudioDshSlotHost } = await import("../../plugins/core/opl-studio-client/src/client/composition/dshSlotHost.tsx");
+  const hostSource = readSource("plugins/core/opl-studio-client/src/client/composition/dshSlotHost.tsx");
+  for (const requiredSlot of [
+    "conversation.hero.headline",
+    "conversation.hero.workspace.mark",
+    "conversation.composer",
+    "conversation.input.reference.icon",
+    "sidebar.panel.trailing",
+    "sidebar.workspaces.header.action",
+  ]) {
+    expect(hostSource).toContain(`"${requiredSlot}"`);
+  }
+
+  const { createSlotRenderer } = await import("../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx");
+  const { CodexThreadScope } = await import("../../plugins/core/opl-studio-client/src/client/composition/codexThreadScope.ts");
+  const extraGlobals = {
+    localStorage: (browser as any).localStorage,
+    HTMLInputElement: (browser as any).HTMLInputElement,
+    HTMLSelectElement: (browser as any).HTMLSelectElement,
+    HTMLTextAreaElement: (browser as any).HTMLTextAreaElement,
+    Event: (browser as any).Event,
+    getComputedStyle: (browser as any).getComputedStyle,
+  };
+  const savedGlobals = new Map(Object.keys(extraGlobals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const previousFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  for (const [key, value] of Object.entries(extraGlobals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { addEventListener() {}, removeEventListener() {} }
+  });
+
+  const hostCtx = new Context();
+  const contributions = {
+    detailsTabs: [],
+    subscribe: () => () => undefined,
+    updateHostState: () => undefined,
+  } as any;
+  const slotHost = new OplStudioDshSlotHost(hostCtx, contributions);
+
+  const renderCtx = new Context();
+  new SlotRegistry(renderCtx);
+  const slots = renderCtx.get("slots") as SlotRegistry;
+  slots.installScope("session", new CodexThreadScope(renderCtx));
+  slots.install(createSlotRenderer());
+  slots.provideRoot({
+    keyedHooks: {
+      mediaQuery: () => ({ getSnapshot: () => false, subscribe: () => () => {} }),
+    },
+    props: {
+      useDocumentPortal: () => (({ children }: { children: ReactNode }) => <>{children}</>) as any,
+      useDocumentViewport: () => ({ width: 1280, height: 800 }),
+      useMobile: () => false,
+    },
+  });
+
+  slots.register(
+    { name: "root", registrant: "test", children: { main: { kind: "keyed", scope: "root" } } } as any,
+    (({ renderSlot }: { renderSlot: (key: string, owner: object, options?: object) => ReactNode }) =>
+      renderSlot("main", {}, { entryKey: "conversation" })) as any
+  );
+  const conversationEntry = slotHost.core.entries("main").find(entry => entry.options.key === "conversation")!;
+  expect(conversationEntry).toBeDefined();
+  slots.register(
+    {
+      name: "main",
+      key: "conversation",
+      registrant: conversationEntry.registrant,
+      inject: conversationEntry.inject,
+      children: conversationEntry.children,
+    } as any,
+    conversationEntry.component as any
+  );
+  for (const childSlot of [
+    "conversation.header",
+    "conversation.session",
+    "conversation.composer.bar",
+    "conversation.hero.brand.mark",
+    "conversation.hero.workspace",
+    "conversation.hero.workspace.directoryFlow",
+    "conversation.hero.agentPreset",
+    "conversation.input.attachments",
+    "conversation.input.overlay",
+    "conversation.input.model",
+    "conversation.input.dock",
+  ]) {
+    for (const entry of slotHost.core.entries(childSlot)) {
+      slots.register(
+        {
+          ...entry.options,
+          name: childSlot,
+          registrant: entry.registrant,
+          inject: entry.inject,
+          children: entry.children,
+        } as any,
+        entry.component as any
+      );
+    }
+  }
+
+  const entryErrors: Array<{ slot: string; error: unknown }> = [];
+  const offError = slots.onEntryError((key, _entry, error) => {
+    entryErrors.push({ slot: key, error });
+  });
+  const boundaryErrors: unknown[] = [];
+
+  const mockSurface = {
+    locale: "zh",
+    primaryView: "conversation",
+    openPrimaryView: () => undefined,
+    currentThreadId: undefined,
+    sessionTitle: "新对话",
+    sessionSubpath: undefined,
+    projectTitle: "默认工作区",
+    workspacePath: "/tmp/workspace",
+    pendingWorkspacePath: undefined,
+    selectedProjectId: undefined,
+    threadProjects: [],
+    threadDirectoryStatus: "ready",
+    threadDirectoryError: null,
+    reloadThreadDirectory: () => undefined,
+    directoryPickerAvailable: true,
+    pickDirectory: async () => null,
+    createWorkspace: async () => undefined,
+    selectSessionWorkspace: async () => undefined,
+    conversationBlank: true,
+    installationState: { stage: "ready" },
+    conversationBody: <div data-testid="opl-conversation-body" />,
+    sending: false,
+    prompt: "",
+    promptRevision: 0,
+    updatePrompt: () => undefined,
+    submitPrompt: () => undefined,
+    stopTurn: () => undefined,
+    queue: [],
+    steerQueue: () => undefined,
+    updateQueue: async () => undefined,
+    notifyQueue: () => undefined,
+    composerImages: [],
+    addComposerImages: async () => undefined,
+    removeComposerImage: () => undefined,
+    agentPermissions: ":workspace",
+    setAgentPermissions: () => undefined,
+    openComposerPalette: () => undefined,
+    composerOverlay: <div data-testid="opl-composer-run-state">idle</div>,
+    composerAccessory: null,
+    modelOptions: [{ id: "gpt-5.4", label_zh: "GPT-5.4", label_en: "GPT-5.4", available: true, defaultReasoningEffort: "medium" }],
+    resolvedModelId: "gpt-5.4",
+    modelSelection: "__auto",
+    reasoningSelection: "medium",
+    reasoningOptions: ["low", "medium", "high"],
+    selectModel: async () => undefined,
+    agentPresets: [],
+    selectedAgentPresetId: "",
+    selectAgentPreset: async () => undefined,
+    narrow: false,
+    detailsOpen: false,
+    toggleSidebar: () => undefined,
+    closeDetails: () => undefined,
+  } as unknown as StudioContextValue;
+
+  try {
+    await render(
+      <CaptureBoundary onError={error => { boundaryErrors.push(error); }}>
+        <StudioContext.Provider value={mockSurface}>
+          <SlotCoreContext.Provider value={slots}>
+            {slots.renderSlot("root", {}) as ReactElement}
+          </SlotCoreContext.Provider>
+        </StudioContext.Provider>
+      </CaptureBoundary>
+    );
+
+    expect(boundaryErrors).toEqual([]);
+    expect(entryErrors).toEqual([]);
+    expect(document.querySelector('[data-testid="opl-session-header"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="opl-composer-run-state"]')).not.toBeNull();
+    expect(document.querySelector('[data-content-phase="hero"]')).not.toBeNull();
+  } finally {
+    offError();
+    await act(async () => root.unmount());
+    mounted = false;
+    await renderCtx.fiber.dispose();
+    await hostCtx.fiber.dispose();
+    if (previousFonts) Object.defineProperty(document, "fonts", previousFonts);
+    else Reflect.deleteProperty(document, "fonts");
+    for (const [key, descriptor] of savedGlobals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+

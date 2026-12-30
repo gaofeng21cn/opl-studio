@@ -29,6 +29,7 @@ export type {
 } from "@deepseek-ai/dsh-client-ui-slots/client";
 
 export const PanelIcon: ComponentType<Record<string, any>>;
+export const PanelTrailing: ComponentType<Record<string, any>>;
 export const HeaderLeadingControls: ComponentType<Record<string, any>>;
 
 export const ConversationContent: ComponentType<Record<string, any>>;

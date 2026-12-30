@@ -79,7 +79,7 @@ export function createAndroidRuntimeManifest(archive, rootfsBytes, inputs, studi
   };
 }
 
-function exportRootfs(image, archive, manifest, inputs, studioVersion = version, { format = "zst", zstdLevel = "15" } = {}) {
+function exportRootfs(image, archive, manifest, inputs, studioVersion = version, { format = "zst", zstdLevel = "19", zstdLong = "27" } = {}) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), "opl-studio-android-rootfs-"));
   let container;
   const rawArchive = path.join(staging, "rootfs.tar");
@@ -90,7 +90,8 @@ function exportRootfs(image, archive, manifest, inputs, studioVersion = version,
     execFileSync("docker", ["export", "--output", rawArchive, container]);
     execFileSync("python3", [path.join(root, "scripts/oci/normalize-android-rootfs.py"), rawArchive, normalizedArchive]);
     if (format === "zst") {
-      execFileSync("sh", ["-c", `zstd -T0 -${Number(zstdLevel)} -q -c -- "$1" > "$2"`, "sh", normalizedArchive, archive]);
+      const longArg = zstdLong ? ` --long=${Number(zstdLong)}` : "";
+      execFileSync("sh", ["-c", `zstd -T0 -${Number(zstdLevel)}${longArg} -q -c -- "$1" > "$2"`, "sh", normalizedArchive, archive]);
     } else {
       execFileSync("sh", ["-c", "gzip -n -c -- \"$1\" > \"$2\"", "sh", normalizedArchive, archive]);
     }
@@ -112,7 +113,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!["zst", "gz"].includes(formatOption)) {
     throw new Error("--format must be zst or gz");
   }
-  const zstdLevel = option("--zstd-level", "15");
+  const zstdLevel = option("--zstd-level", "19");
+  const zstdLong = option("--zstd-long", "27");
   const ext = formatOption === "zst" ? "tar.zst" : "tar.gz";
   const versionedDefault = `opl-studio-android-${studioVersion}-linux-arm64.${ext}`;
   const archive = path.resolve(explicitOutput || path.join(os.tmpdir(), versionedDefault));
@@ -130,7 +132,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       inputs.fullSeedDir = seedStaging;
     }
     buildLocalDockerImage(image, inputs);
-    exportRootfs(image, archive, manifest, inputs, studioVersion, { format: formatOption, zstdLevel });
+    exportRootfs(image, archive, manifest, inputs, studioVersion, { format: formatOption, zstdLevel, zstdLong });
   } finally {
     if (seedStaging) fs.rmSync(seedStaging, { recursive: true, force: true });
   }

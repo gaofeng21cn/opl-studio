@@ -64,8 +64,8 @@ export function createWindowsProvisioner({ userDataPath, resourcesPath, env = pr
       if (!manifest.bootstrap || !/^[0-9a-f]{40}$/.test(manifest.bootstrap.framework_ref)) throw fail("wsl_bootstrap_payload_unavailable");
       await verifyPayload(payload, manifest, { paths: manifest.files.filter(entry =>
         entry.path.startsWith("runtime/") || entry.path.startsWith("resources/") || entry.path.startsWith("full-runtime/")
-        || entry.path.startsWith("desktop/") || entry.path === "packages/host-kit/official-profile.mjs"
-        || entry.path === "guest-host.tar.gz" || entry.path === "package-lock.json").map(entry => entry.path) });
+        || entry.path === "desktop/windows-bootstrap.sh" || entry.path.startsWith("desktop/") || entry.path === "packages/host-kit/official-profile.mjs"
+        || entry.path === "guest-host.tar.zst" || entry.path === "guest-host.tar.gz" || entry.path === "package-lock.json").map(entry => entry.path) });
       let status = await run(wsl, ["--status"], { timeoutMs: 30000 });
       if (status.exitCode !== 0 || status.timedOut) {
         if (resumeExecutable) successful(await ps("$ErrorActionPreference='Stop';$path='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';New-Item -Path $path -Force|Out-Null;New-ItemProperty -Path $path -Name 'OnePersonLabSetup' -PropertyType String -Value ('\"'+$env:OPL_SETUP_RESUME_EXE+'\"') -Force|Out-Null", { extraEnv: { OPL_SETUP_RESUME_EXE: resumeExecutable } }), "wsl_resume_registration_failed");

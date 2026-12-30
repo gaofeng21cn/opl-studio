@@ -1,1 +1,1 @@
-export { HeaderLeadingControls, PanelIcon } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
+export { HeaderLeadingControls, PanelIcon, PanelTrailing } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";

@@ -126,3 +126,46 @@ test('guest shutdown discards late Codex events and rejects new requests', async
  assert.doesNotThrow(()=>rpc.emit({method:'host/availability',params:{available:false}}));
  assert.equal(written,'');await assert.rejects(rpc.request('invoke'),{code:'guest_host_closed'});
 });
+test('guest Host staging natively extracts guest-host.tar.zst compressed with zstd -19 --long=27', async context => {
+ const zlib = await import('node:zlib');
+ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opl-stage-zst-test-'));
+ context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+ const source = path.join(root, 'source');
+ const archiveSrc = path.join(root, 'archive-src');
+ const cache = path.join(root, 'cache');
+ fs.mkdirSync(source, { recursive: true });
+ fs.mkdirSync(path.join(archiveSrc, 'desktop'), { recursive: true });
+ fs.mkdirSync(path.join(archiveSrc, 'node_modules/pkg'), { recursive: true });
+ const entry = 'desktop/windows-guest-host.mjs';
+ const dep = 'node_modules/pkg/index.js';
+ fs.writeFileSync(path.join(archiveSrc, entry), 'export const zstdHost = true;\n');
+ fs.writeFileSync(path.join(archiveSrc, dep), 'export const zstdDep = 42;\n');
+ const rawTar = path.join(root, 'guest-host.tar');
+ assert.equal(spawnSync('tar', ['-cf', rawTar, entry, dep], {
+   cwd: archiveSrc,
+   env: { ...process.env, COPYFILE_DISABLE: '1' },
+ }).status, 0);
+ const zstBytes = zlib.zstdCompressSync(fs.readFileSync(rawTar), {
+   params: {
+     [zlib.constants.ZSTD_c_compressionLevel]: 19,
+     [zlib.constants.ZSTD_c_windowLog]: 27,
+   },
+ });
+ fs.writeFileSync(path.join(source, 'guest-host.tar.zst'), zstBytes);
+ const archiveFiles = [entry, dep]
+   .map(name => ({ path: name, sha256: sha(fs.readFileSync(path.join(archiveSrc, name))) }))
+   .sort((a, b) => a.path.localeCompare(b.path));
+ const files = [{ path: 'guest-host.tar.zst', sha256: sha(zstBytes) }];
+ const manifest = JSON.stringify({
+   schema: 'opl_studio_windows_guest_host.v2',
+   entry,
+   files,
+   archive_files: archiveFiles,
+ });
+ fs.writeFileSync(path.join(source, 'manifest.json'), manifest);
+ const digest = sha(manifest);
+ const first = await stageWindowsGuestHost(source, digest, cache);
+ assert.equal(first.reused, false);
+ assert.equal(fs.readFileSync(first.entry, 'utf8'), 'export const zstdHost = true;\n');
+ assert.equal((await stageWindowsGuestHost(source, digest, cache)).reused, true);
+});
