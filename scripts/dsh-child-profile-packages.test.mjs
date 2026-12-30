@@ -100,7 +100,7 @@ test("Superagent child profile boots with the packed Codex Agents dependency clo
   const agentManifest = JSON.parse(await fs.readFile(path.join(agentDir, "package.json"), "utf8"));
   // DSH's installation-scope resolver supplies carrier peers even when a
   // profile package omits them, so keep the declaration contract explicit.
-  assert.equal(agentManifest.peerDependencies?.["@deepseek-ai/dsh-llm"], "0.3.0-rc.3");
+  assert.equal(agentManifest.peerDependencies?.["@deepseek-ai/dsh-llm"], "0.4.0-rc.2");
 
   const installed = await createProfile({ temp: path.join(temp, "after"), codexAgentsTarball, superagentTarball });
   const host = await bootProfile(installed.home, temp);

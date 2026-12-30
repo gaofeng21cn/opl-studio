@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-host-core",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "description": "Shared OPL application services for desktop and WebUI.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -14,18 +14,18 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.16.0",
-    "dsh": "0.3.0-rc.3"
+    "dsh": "0.4.0-rc.2"
   },
   "dsh": {
     "manifestVersion": 1
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.1"
+    "@deepseek-ai/cordis": "4.3.0"
   },
   "dependencies": {
-    "@deepseek-ai/libreoffice-kit": "0.2.4",
-    "@objectivex666/dsh-settings-search": "1.14.3",
-    "js-yaml": "4.3.2",
+    "@deepseek-ai/libreoffice-kit": "0.2.5",
+    "@objectivex666/dsh-settings-search": "1.14.4",
+    "js-yaml": "5.6.0",
     "semver": "7.8.6"
   },
   "publishConfig": {

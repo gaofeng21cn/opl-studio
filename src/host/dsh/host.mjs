@@ -125,6 +125,15 @@ export async function bootOplStudioHost(options = {}, { web = false } = {}) {
       await context.fiber.dispose();
       throw error;
     }
+    const hostEnv = options.env ?? process.env;
+    if (hostEnv?.OPL_DESKTOP_CARRIER === "1") {
+      import("../../../packages/host-kit/flow-agy-prewarm.mjs")
+        .then(({ prewarmInstalledFlowAgy }) => prewarmInstalledFlowAgy({
+          client: core.framework?.client,
+          env: hostEnv
+        }))
+        .catch(() => {});
+    }
     return { context, core };
   }
 

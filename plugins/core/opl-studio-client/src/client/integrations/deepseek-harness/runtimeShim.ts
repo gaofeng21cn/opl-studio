@@ -66,6 +66,7 @@ export function indexSubagentDescendants(
 
 export type WorkspaceView = {
   workspaceId: WorkspaceId;
+  defaultEnvironmentId: string;
   path: string;
   title: string;
   sessionIds: SessionId[];

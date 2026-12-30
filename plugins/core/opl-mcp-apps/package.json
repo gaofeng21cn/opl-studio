@@ -1,6 +1,6 @@
 {
   "name": "@gaofeng21cn/opl-mcp-apps",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -22,14 +22,14 @@
   "description": "Standard MCP Apps host using canonical Codex connections and sandboxed client views.",
   "engines": {
     "node": ">=20",
-    "dsh": "0.3.0-rc.3"
+    "dsh": "0.4.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/cordis": "4.3.0",
     "react": "19.3.1"
   },
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "2.0.4"
+    "@modelcontextprotocol/ext-apps": "2.2.0"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",

@@ -84,9 +84,14 @@ declare module "@opl-vendor/dsh-workspace-browser" {
   import type { ReactNode } from "react";
   import type { SnapshotSelectorHook } from "@deepseek-ai/dsh-client-ui-slots/client";
   export interface StudioWorkspaceBrowserProps {
+    wide: boolean;
+    collapsed: boolean;
     useRemoteAccess(action: string): boolean;
     useSessionAccess(sessionId: string, action: string): boolean;
     useWorkspaceAccess(workspaceId: string, action: string): boolean;
+    useHeaderActionCount: SnapshotSelectorHook<number>;
+    useSearchRetryMs: SnapshotSelectorHook<number | undefined>;
+    useSearchRetryMaxMs: SnapshotSelectorHook<number | undefined>;
     useContextMenu(): import("./studioMenus.mjs").ContextMenuBindings;
     useContextMenuTarget: SnapshotSelectorHook<import("./studioMenus.mjs").ContextMenuTarget | null>;
     useWorkspaceActionRequest: SnapshotSelectorHook<import("./studioMenus.mjs").WorkspaceActionRequest | null>;

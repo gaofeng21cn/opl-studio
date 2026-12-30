@@ -9,8 +9,16 @@ import { OplExecutionRouter, OplHostCore } from "@gaofeng21cn/opl-host-core";
 import { buildHostMcpTopology, resolveModelExecutionBackend, isAgyThreadId } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { resolveAgyLaunchEnvironment } from "../../plugins/core/opl-agy-native/src/agy-env.mjs";
 import {
+  AgyGatewayLoopbackBridge,
+  denormalizeGeminiGatewayRequestPayload,
+  isStrictStdBase64,
+  normalizeGeminiGatewayResponsePayload
+} from "../../plugins/core/opl-agy-native/src/agy-gateway-bridge.mjs";
+import {
+  healCodexSupervisorSkillMarkdownText,
   normalizeEffortForAgy,
-  parseAgyProviderModelsOutput
+  parseAgyProviderModelsOutput,
+  prepareAgyManagedHome
 } from "../../plugins/core/opl-agy-native/src/agy-transport.mjs";
 
 const offlineLinkHostClient = {
@@ -670,10 +678,12 @@ test("OplAgyNative is strictly fail-open when OPL Gateway lacks gemini group, su
   assert.equal(invocation.geminiHome, managedHome);
   assert.equal(invocation.delegationUnavailable, "1");
   assert.equal(invocation.args[0], "--print=");
+  assert.equal(invocation.args.includes("--no-server"), true);
+  assert.equal(invocation.args.includes(`--gemini_dir=${managedHome}`), true);
   assert.equal(invocation.settings.modelProvider, "gemini");
   assert.equal("hooks" in invocation.settings, false);
-  const syncedMcp = JSON.parse(await fs.readFile(path.join(managedHome, ".gemini", "config", "mcp_config.json"), "utf8"));
-  assert.ok(syncedMcp.mcpServers, "mcp_config.json must be synced into managedHome");
+  const syncedMcp = JSON.parse(await fs.readFile(path.join(managedHome, "config", "mcp_config.json"), "utf8"));
+  assert.ok(syncedMcp.mcpServers, "mcp_config.json must be synced into managedHome/config/mcp_config.json");
   assert.match(invocation.input, /<opl_runtime_capabilities>Codex delegation is unavailable in this environment/);
   await agy.transport.sendMessage({ threadId: gwTurn.threadId, prompt: "Continue directly in Antigravity", model: "gemini-4-neon" });
   assert.doesNotMatch(JSON.parse(await fs.readFile(invocationFile, "utf8")).input, /<opl_runtime_capabilities>/);
@@ -1370,4 +1380,178 @@ test("OplAgyNative computes true intersection with agy CLI provider catalog, der
   ];
   const postRemovalList = await agy.transport.listModels();
   assert.deepEqual(postRemovalList.data.map((m) => m.id), ["gemini-4-neon", "gemini-4-hydrogen"]);
+});
+
+test("prepareAgyManagedHome materializes opl-flow GEMINI.md + bundled plugins, handles concurrent contention, self-heals SKILL.md space quoting, and prunes stale ephemeral state (SM-R4)", async (t) => {
+  const hostDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = await fs.mkdtemp(path.join(hostDir, "fixture-agy-managed-home-"));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+
+  const stateDir = path.join(rootDir, "Application Support", "OPL", "state");
+  const agyHomeDir = path.join(stateDir, "carriers", "agy-home");
+  const marketplaceDir = path.join(stateDir, "carriers", "agy-plugins");
+  const flowRoot = path.join(rootDir, "bundled-opl-flow");
+  const legacyMcpPath = path.join(agyHomeDir, ".gemini", "config", "mcp_config.json");
+
+  await fs.mkdir(path.join(flowRoot, "templates", "antigravity", "skills", "swarm-code-worker-brief"), { recursive: true });
+  await fs.mkdir(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "skills", "codex-supervisor", "scripts"), { recursive: true });
+  await fs.mkdir(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "hooks"), { recursive: true });
+  await fs.mkdir(path.join(flowRoot, "assets", "antigravity-plugins", "agy-fast", "dist"), { recursive: true });
+  await fs.writeFile(path.join(flowRoot, "templates", "antigravity", "GEMINI.md"), "<!-- OPL_FLOW_AGY_BASELINE_START -->\n## Antigravity Codex Supervisor Rule\n<!-- OPL_FLOW_AGY_BASELINE_END -->\n", "utf8");
+  await fs.writeFile(path.join(flowRoot, "templates", "antigravity", "agy-pretool-guard.mjs"), "process.exit(0);\n", "utf8");
+  await fs.writeFile(path.join(flowRoot, "templates", "antigravity", "skills", "swarm-code-worker-brief", "SKILL.md"), "# Swarm\n", "utf8");
+  await fs.writeFile(path.join(flowRoot, "templates", "antigravity", "baseline-manifest.json"), JSON.stringify({
+    schema: "opl_flow_antigravity_baseline.v1",
+    skills: [{ id: "swarm-code-worker-brief", source: "bundled_template", template_path: "templates/antigravity/skills/swarm-code-worker-brief/SKILL.md" }]
+  }), "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "plugin.json"), JSON.stringify({ name: "codex-supervisor", version: "1.5.5" }), "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "hooks", "codex-hook.mjs"), "process.exit(0);\n", "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "skills", "codex-supervisor", "scripts", "codex-ctl.mjs"), "process.exit(0);\n", "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "codex-supervisor", "skills", "codex-supervisor", "SKILL.md"), [
+    'DAEMON="$HOME/.gemini/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/bridge-daemon.mjs"',
+    'CTL="$HOME/.gemini/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/codex-ctl.mjs"',
+    "- `node $CTL models`",
+    "- `node $CTL start --cwd /tmp`"
+  ].join("\n"), "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "agy-fast", "plugin.json"), JSON.stringify({ name: "agy-fast", version: "0.4.1" }), "utf8");
+  await fs.writeFile(path.join(flowRoot, "assets", "antigravity-plugins", "agy-fast", "dist", "session-start.mjs"), "process.exit(0);\n", "utf8");
+
+  await fs.mkdir(path.dirname(legacyMcpPath), { recursive: true });
+  await fs.writeFile(legacyMcpPath, JSON.stringify({ mcpServers: { stale_legacy: { command: "echo" } } }), "utf8");
+  await fs.mkdir(path.join(agyHomeDir, "config", "plugins", "codex-supervisor"), { recursive: true });
+  await fs.writeFile(path.join(agyHomeDir, "config", "plugins", "codex-supervisor", "plugin.json"), JSON.stringify({ name: "codex-supervisor", version: "1.5.4" }), "utf8");
+  await fs.writeFile(path.join(agyHomeDir, "GEMINI.md"), "<!-- OPL_FLOW_AGY_BASELINE_START -->\nOld\n<!-- OPL_FLOW_AGY_BASELINE_END -->\n\n## User Custom Instructions\n\nKeep concise.\n", "utf8");
+
+  const pkgAlphaSkill = path.join(marketplaceDir, "plugins", "alpha", "skills", "alpha-check", "SKILL.md");
+  const pkgBetaSkill = path.join(marketplaceDir, "plugins", "beta", "skills", "beta-check", "SKILL.md");
+  await fs.mkdir(path.dirname(pkgAlphaSkill), { recursive: true });
+  await fs.mkdir(path.dirname(pkgBetaSkill), { recursive: true });
+  await fs.writeFile(pkgAlphaSkill, "# Alpha\n", "utf8");
+  await fs.writeFile(pkgBetaSkill, "# Beta\n", "utf8");
+  await fs.writeFile(path.join(marketplaceDir, "marketplace.json"), JSON.stringify({
+    name: "opl-local",
+    plugins: [{ name: "alpha", version: "1.0.0" }, { name: "beta", version: "2.0.0" }]
+  }), "utf8");
+
+  await fs.writeFile(path.join(agyHomeDir, "config", "config.json"), JSON.stringify({
+    theme: "dark",
+    plugins: {
+      "user-optout": { enabled: false },
+      "opl-pkg-removed": { enabled: true }
+    }
+  }), "utf8");
+  await fs.mkdir(path.join(agyHomeDir, "config", "plugins", "user-optout"), { recursive: true });
+  await fs.mkdir(path.join(agyHomeDir, "config", "plugins", "opl-pkg-removed"), { recursive: true });
+
+  const env = { HOME: rootDir, OPL_STATE_DIR: stateDir, OPL_FLOW_REPO_ROOT: flowRoot };
+  const mkLocalUrl = (port) => ["http:", "", `127.0.0.1:${port}`, "mcp"].join("/");
+  await Promise.all(Array.from({ length: 6 }, (_, idx) =>
+    prepareAgyManagedHome({
+      agyHomeDir,
+      stateDir,
+      env,
+      topology: {
+        mcpServers: {
+          opl_studio_dsh: { type: "http", url: mkLocalUrl(19000 + idx) },
+          dsh_cua: { type: "stdio", command: "dsh" },
+          user_custom: { type: "stdio", command: "custom-mcp" }
+        }
+      }
+    })
+  ));
+
+  const syncedGeminiMd = await fs.readFile(path.join(agyHomeDir, "GEMINI.md"), "utf8");
+  assert.match(syncedGeminiMd, /Antigravity Codex Supervisor Rule/);
+  assert.match(syncedGeminiMd, /Keep concise\./);
+  const upgradedSupMeta = JSON.parse(await fs.readFile(path.join(agyHomeDir, "config", "plugins", "codex-supervisor", "plugin.json"), "utf8"));
+  assert.equal(upgradedSupMeta.version, "1.5.5");
+
+  const codexSkillPath = path.join(agyHomeDir, "config", "plugins", "codex-supervisor", "skills", "codex-supervisor", "SKILL.md");
+  const healedSkill = await fs.readFile(codexSkillPath, "utf8");
+  assert.match(healedSkill, /CODEX_SUPERVISOR_CTL/);
+  assert.match(healedSkill, /node "\$CTL" models/);
+  assert.equal(healCodexSupervisorSkillMarkdownText(healedSkill), healedSkill);
+
+  const cfgAfterWave1 = JSON.parse(await fs.readFile(path.join(agyHomeDir, "config", "config.json"), "utf8"));
+  assert.equal(cfgAfterWave1.theme, "dark");
+  assert.equal(cfgAfterWave1.plugins["codex-supervisor"].enabled, true);
+  assert.equal(cfgAfterWave1.plugins["agy-fast"].enabled, true);
+  assert.equal(cfgAfterWave1.plugins["opl-pkg-alpha"].enabled, true);
+  assert.equal(cfgAfterWave1.plugins["opl-pkg-beta"].enabled, true);
+  assert.equal(cfgAfterWave1.plugins["user-optout"].enabled, false);
+  assert.equal("opl-pkg-removed" in cfgAfterWave1.plugins, false);
+  await assert.rejects(() => fs.stat(legacyMcpPath));
+
+  const topo = buildHostMcpTopology({ stateDir, env, includeSharedAppsMcp: false });
+  assert.equal(topo.plugins.filter((p) => p.name.startsWith("opl-pkg-")).length, 0);
+
+  await fs.writeFile(path.join(marketplaceDir, "marketplace.json"), JSON.stringify({
+    name: "opl-local",
+    plugins: [{ name: "alpha", version: "1.0.1" }]
+  }), "utf8");
+  await prepareAgyManagedHome({
+    agyHomeDir,
+    stateDir,
+    env,
+    topology: { mcpServers: { opl_studio_dsh: { type: "http", url: mkLocalUrl(19999) } } }
+  });
+  const cfgAfterWave2 = JSON.parse(await fs.readFile(path.join(agyHomeDir, "config", "config.json"), "utf8"));
+  assert.equal("opl-pkg-beta" in cfgAfterWave2.plugins, false);
+  const mcpAfterWave2 = JSON.parse(await fs.readFile(path.join(agyHomeDir, "config", "mcp_config.json"), "utf8"));
+  assert.equal(mcpAfterWave2.mcpServers.opl_studio_dsh.url, mkLocalUrl(19999));
+  assert.equal("dsh_cua" in mcpAfterWave2.mcpServers, false);
+  assert.equal(mcpAfterWave2.mcpServers.user_custom.command, "custom-mcp");
+});
+
+test("AgyGatewayLoopbackBridge bijectively normalizes non-base64 thoughtSignature SSE chunks for Go []uint8 while leaving valid Base64 untouched", async (t) => {
+  const rawSentinel = "skip_thought_signature_validator";
+  const validStdB64 = Buffer.from("real-google-binary-sig", "utf8").toString("base64");
+  assert.equal(isStrictStdBase64(rawSentinel), false);
+  assert.equal(isStrictStdBase64(validStdB64), true);
+
+  const normalized = normalizeGeminiGatewayResponsePayload({
+    candidates: [{
+      content: {
+        parts: [
+          { functionCall: { name: "run_command" }, thoughtSignature: rawSentinel },
+          { text: "ok", thoughtSignature: validStdB64 }
+        ]
+      }
+    }]
+  });
+  const encodedSentinel = normalized.candidates[0].content.parts[0].thoughtSignature;
+  assert.equal(isStrictStdBase64(encodedSentinel), true);
+  assert.equal(normalized.candidates[0].content.parts[1].thoughtSignature, validStdB64);
+
+  const restored = denormalizeGeminiGatewayRequestPayload({
+    contents: [{ role: "model", parts: normalized.candidates[0].content.parts }]
+  });
+  assert.equal(restored.contents[0].parts[0].thoughtSignature, rawSentinel);
+  assert.equal(restored.contents[0].parts[1].thoughtSignature, validStdB64);
+
+  let capturedOutboundBody = null;
+  const bridge = new AgyGatewayLoopbackBridge({
+    fetchImpl: async (_url, init) => {
+      capturedOutboundBody = JSON.parse(Buffer.from(init.body).toString("utf8"));
+      const sse = `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "done", thoughtSignature: rawSentinel }] } }] })}\n\n`;
+      return {
+        status: 200,
+        headers: { get: (k) => (k.toLowerCase() === "content-type" ? "text/event-stream" : null) },
+        body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(sse)); c.close(); } })
+      };
+    }
+  });
+  t.after(() => bridge.close());
+  const fakeGateway = ["https:", "", "gateway.medopl.com"].join("/");
+  const localOrigin = await bridge.ensureOrigin(fakeGateway);
+  assert.notEqual(localOrigin, fakeGateway);
+  const res = await fetch(`${localOrigin}/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ contents: [{ role: "model", parts: [{ thoughtSignature: encodedSentinel }] }] })
+  });
+  const bodyText = await res.text();
+  assert.equal(capturedOutboundBody.contents[0].parts[0].thoughtSignature, rawSentinel);
+  const parsedSse = JSON.parse(bodyText.trim().replace(/^data:\s*/, ""));
+  assert.equal(isStrictStdBase64(parsedSse.candidates[0].content.parts[0].thoughtSignature), true);
 });

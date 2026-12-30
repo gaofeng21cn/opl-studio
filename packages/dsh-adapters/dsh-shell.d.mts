@@ -9,7 +9,7 @@ export { bindDocumentViewport, type DocumentViewport } from "../../vendor/deepse
 export { DocumentStyles } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/styles/document-styles.ts";
 
 export { createNavigationStore } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/navigation-store.ts";
-export { createPluginHeaderRef } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/header-scroll.ts";
+export function createPluginHeaderRef(): (element: HTMLDivElement | null) => void;
 
 export { createSettingsShellStore } from "../../vendor/deepseek-harness/packages/client/ui-settings-general/src/client/shell-store.ts";
 export { createPanelPins } from "../../vendor/deepseek-harness/packages/client/ui-sidebar/src/client/panel-pins";
@@ -51,6 +51,7 @@ export type WorkspacePickerProps = {
 
 export const WorkspacePicker: ComponentType<WorkspacePickerProps>;
 export function SessionRenameDialog(props: Record<string, any>): ReactNode;
+export function EditProjectDialog(props: Record<string, any>): ReactNode;
 
 export const TaskManagerPage: ComponentType<Record<string, unknown>>;
 export function createCatalogSource(deps: Record<string, unknown>): any;

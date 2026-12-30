@@ -6,7 +6,30 @@ export { bindDocumentViewport } from "../../vendor/deepseek-harness/packages/cli
 export { DocumentStyles } from "../../vendor/deepseek-harness/packages/client/ui-renderer/src/client/styles/document-styles.ts";
 
 export { createNavigationStore } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/navigation-store.ts";
-export { createPluginHeaderRef } from "../../vendor/deepseek-harness/packages/client/ui-plugin-manager/src/client/header-scroll.ts";
+export function createPluginHeaderRef() {
+  let dispose;
+  return (bar) => {
+    dispose?.();
+    dispose = undefined;
+    const body = bar?.parentElement;
+    if (!bar || !body) return;
+    const update = () => {
+      body.style.setProperty("--plugin-page-scrollbar-width", `${body.offsetWidth - body.clientWidth}px`);
+      bar.toggleAttribute("data-scrolled", body.scrollTop > 0);
+      bar.toggleAttribute("data-compact", body.scrollTop >= 24);
+    };
+    bar.setAttribute("data-natural", "");
+    update();
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(update) : null;
+    resize?.observe(body);
+    body.addEventListener("scroll", update, { passive: true });
+    dispose = () => {
+      resize?.disconnect();
+      body.removeEventListener("scroll", update);
+      body.style.removeProperty("--plugin-page-scrollbar-width");
+    };
+  };
+}
 
 export { createSettingsShellStore } from "../../vendor/deepseek-harness/packages/client/ui-settings-general/src/client/shell-store.ts";
 
@@ -19,6 +42,7 @@ export { ConversationContent } from "../../vendor/deepseek-harness/packages/clie
 export { WorkspacePicker } from "../../vendor/deepseek-harness/packages/client/ui-workspace/src/client/WorkspacePicker.tsx";
 export { createWorkspaceViewStore } from "../../vendor/deepseek-harness/packages/client/ui-workspace/src/client/stores.ts";
 export { SessionRenameDialog } from "../../vendor/deepseek-harness/packages/client/ui-workspace/src/client/session-actions/RenameSession.tsx";
+export { EditProjectDialog } from "../../vendor/deepseek-harness/packages/client/ui-workspace/src/client/EditProjectDialog.tsx";
 
 export { TaskManagerPage } from "../../vendor/deepseek-harness/packages/client/ui-schedule/src/client/TaskManagerPage.tsx";
 export { createCatalogSource } from "../../vendor/deepseek-harness/packages/client/ui-schedule/src/client/catalog-source.ts";

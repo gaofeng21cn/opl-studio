@@ -48,10 +48,9 @@ export interface ContextMenus {
 }
 export interface SessionRenameTarget { sessionId: string; currentTitle: string }
 export interface WorkspaceActionRequest {
-  readonly action: "rename" | "delete";
+  readonly action: "delete";
   readonly workspaceId: string;
   readonly displayTitle: string;
-  readonly storedTitle: string;
 }
 export function applyContextMenus(ctx: Context, config?: { resolutionTimeoutMs?: number }): void;
 export function createContextMenuBindings(
@@ -64,3 +63,4 @@ export function SessionRenameDialog(props: {
   renameSession(sessionId: string, title: string): Promise<void>;
   t(key: string, params?: Record<string, unknown>): string;
 }): ReactNode;
+export function EditProjectDialog(props: Record<string, any>): ReactNode;

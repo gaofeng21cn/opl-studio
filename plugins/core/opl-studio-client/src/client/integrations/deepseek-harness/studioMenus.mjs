@@ -3,5 +3,6 @@
 export {
   applyContextMenus,
   createContextMenuBindings,
+  EditProjectDialog,
   SessionRenameDialog
 } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
