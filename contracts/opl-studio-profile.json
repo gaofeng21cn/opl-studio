@@ -35,8 +35,8 @@
   "application_host": {
     "role": "deepseek_harness_cordis_application_host",
     "implementation_status": "source_implemented_release_admission_separate",
-    "upstream_version": "0.3.0-rc.3",
-    "upstream_ref": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+    "upstream_version": "0.4.0-rc.2",
+    "upstream_ref": "29eacede0b60be1d4943f53ab40854d55a207ffd",
     "profile": "opl-studio",
     "profile_source": "src/host/dsh/cordis.yml",
     "web_overlay": "src/host/dsh/web.patch.yml",

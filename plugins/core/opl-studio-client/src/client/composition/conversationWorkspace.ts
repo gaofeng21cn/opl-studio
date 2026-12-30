@@ -1,5 +1,6 @@
 import { brandString } from "@deepseek-ai/dsh-brand";
 import type {
+  EnvironmentId as EnvironmentIdBrand,
   WorkspaceView,
   WorkspaceId as WorkspaceIdBrand
 } from "@deepseek-ai/dsh-api-workspace-controller/client";
@@ -16,6 +17,7 @@ export const NO_PROJECT_WORKSPACE_ID = "__opl_no_project__";
 
 const SessionId = (id: string) => brandString<SessionIdBrand>(id);
 const WorkspaceId = (id: string) => brandString<WorkspaceIdBrand>(id);
+const EnvironmentId = (id: string) => brandString<EnvironmentIdBrand>(id);
 
 const projectionTimestamp = "1970-01-01T00:00:00.000Z";
 
@@ -51,8 +53,10 @@ export function createConversationWorkspaceView(path: string, projects: readonly
     ? projectForWorkspace(selection.selectedProjectId, projects)
     : undefined;
   const workspacePath = project?.workspace ?? selection.pendingWorkspacePath ?? normalized;
+  const id = project?.id ?? workspacePath;
   return {
-    workspaceId: WorkspaceId(project?.id ?? workspacePath),
+    workspaceId: WorkspaceId(id),
+    defaultEnvironmentId: EnvironmentId(`env:${id}`),
     path: workspacePath,
     title: project?.label ?? directoryLabel(workspacePath),
     sessionIds: [],
@@ -90,6 +94,7 @@ export function buildConversationWorkspaceItems(input: {
         ?? projects.find(project => (project.workspace ?? project.label) === input.workspacePath)));
   const items: WorkspaceView[] = projects.map(project => ({
     workspaceId: WorkspaceId(project.id),
+    defaultEnvironmentId: EnvironmentId(`env:${project.id}`),
     path: project.workspace ?? project.label,
     title: project.label,
     sessionIds: [
@@ -103,6 +108,7 @@ export function buildConversationWorkspaceItems(input: {
     && !items.some(item => item.workspaceId === input.pendingWorkspacePath || item.path === input.pendingWorkspacePath)) {
     items.unshift({
       workspaceId: WorkspaceId(input.pendingWorkspacePath),
+      defaultEnvironmentId: EnvironmentId(`env:${input.pendingWorkspacePath}`),
       path: input.pendingWorkspacePath,
       title: directoryLabel(input.pendingWorkspacePath),
       sessionIds: [SessionId(input.sessionId)],
@@ -114,6 +120,7 @@ export function buildConversationWorkspaceItems(input: {
     const ownedByProjectOrPending = items.some(item => item.sessionIds.includes(SessionId(input.sessionId)));
     items.unshift({
       workspaceId: WorkspaceId(NO_PROJECT_WORKSPACE_ID),
+      defaultEnvironmentId: EnvironmentId(`env:${NO_PROJECT_WORKSPACE_ID}`),
       path: "",
       title: input.noProjectLabel ?? "No project",
       sessionIds: ownedByProjectOrPending ? [] : [SessionId(input.sessionId)],
@@ -124,6 +131,7 @@ export function buildConversationWorkspaceItems(input: {
   if (items.length === 0) {
     items.push({
       workspaceId: WorkspaceId("opl-workspace"),
+      defaultEnvironmentId: EnvironmentId("env:opl-workspace"),
       path: input.workspacePath,
       title: input.projectTitle,
       sessionIds: [SessionId(input.sessionId)],

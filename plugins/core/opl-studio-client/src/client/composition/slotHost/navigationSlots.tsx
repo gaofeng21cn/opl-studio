@@ -225,7 +225,7 @@ export function SidebarPanelActionsSlot({ entries, onOpen, onPinnedChange, onDis
   </div>)}</>;
 }
 
-export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller, renderFactorySlot, renderSlot }: { wide: boolean; expandSidebar(): void; useSectionScroller: any; renderFactorySlot: any; renderSlot: any }) {
+export function SidebarWorkspacesSlot({ wide, collapsed = false, expandSidebar, useSectionScroller, renderFactorySlot, renderSlot }: { wide: boolean; collapsed?: boolean; expandSidebar(): void; useSectionScroller: any; renderFactorySlot: any; renderSlot: any }) {
   const studio = useStudio();
   const menus = useStudioMenus();
   const workspaceStore = useMemo(() => createWorkspaceViewStore().create(), []);
@@ -256,6 +256,7 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
         .filter(value => Number.isFinite(value) && value > 0);
       return {
         workspaceId: project.id,
+        defaultEnvironmentId: `env:${project.id}`,
         path: project.workspace ?? project.label,
         title: project.label,
         sessionIds: project.threads.map(thread => thread.id),
@@ -298,6 +299,7 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
     </div> : null}
   <WorkspaceBrowser
     wide={wide}
+    collapsed={collapsed}
     renderFactorySlot={renderFactorySlot}
     useSectionScroller={useSectionScroller}
     usePanelInfo={useConversationPanelInfo}
@@ -305,6 +307,9 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
     useRemoteAccess={useStudioRemoteAccess}
     useSessionAccess={useStudioSessionAccess}
     useWorkspaceAccess={useStudioWorkspaceAccess}
+    useHeaderActionCount={(selector) => selector(0)}
+    useSearchRetryMs={(selector) => selector(undefined)}
+    useSearchRetryMaxMs={(selector) => selector(undefined)}
     useContextMenu={menus.useContextMenu}
     useContextMenuTarget={menus.useContextMenuTarget}
     useContextMenuOpener={menus.useContextMenuOpener}
@@ -326,7 +331,15 @@ export function SidebarWorkspacesSlot({ wide, expandSidebar, useSectionScroller,
     deleteWorkspace={(workspaceId: string) => studio.deleteWorkspace(workspaceId)}
     insertWorkspaceBefore={(workspaceId: string, beforeWorkspaceId?: string) => studio.insertWorkspaceBefore(workspaceId, beforeWorkspaceId)}
     createWorkspace={({ path }: { path: string }) => studio.createWorkspace(path)}
-    searchSessions={async (query: string) => ({ items: await studio.searchThreads(query), hasMore: false })}
+    searchSessions={async function* (request: { query: string } | string, signal?: AbortSignal) {
+      const query = typeof request === "string" ? request : request.query;
+      const items = await studio.searchThreads(query);
+      if (signal?.aborted) return;
+      if (items.length > 0) {
+        yield { type: "matches" as const, items };
+      }
+      yield { type: "done" as const, available: true, complete: true, hasMore: false };
+    }}
     searchResultLimit={100}
     useDirectoryFlow={useSidebarDirectoryFlow}
     useHostInfo={(selector: any) => selector({ home: undefined })}
@@ -425,6 +438,7 @@ export function ConversationSlot({ renderSlot }: { renderSlot: any }) {
         useWorkspaces={(selector: any) => selector(workspaces)}
         useInput={(selector: any) => selector(input)}
         useComposerBlock={(selector: any) => selector(undefined)}
+        useWorkspaceMark={(selector: any) => selector(false)}
         renderSlot={renderSlot}
         renderSlotChain={(_key: string, _owner: unknown, chain: { fallback: ReactNode }) => chain.fallback}
         onWorkspaceSelected={async (workspaceId: string) => studio.selectSessionWorkspace(workspaceId)}

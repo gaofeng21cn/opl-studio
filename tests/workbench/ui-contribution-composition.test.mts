@@ -469,9 +469,9 @@ describe("OPL Studio DSH contribution composition", () => {
     expect(host.core.entries("sidebar.settings")[0]?.children?.["settings.section"]).toBeUndefined();
     expect(host.core.entries("rightbar")[0]?.children?.["runtime.detail"]).toBeUndefined();
     expect(host.core.entries("main").find(entry => entry.registrant === "dsh-ui-conversation")?.children?.["conversation.hero.options"]).toEqual({ kind: "list", scope: "root" });
-    expect(host.core.entries("shell.overlay")).toHaveLength(3);
+    expect(host.core.entries("shell.overlay")).toHaveLength(4);
     expect(host.core.snapshot("shell.overlay")[0]?.occupants.map(entry => entry.id).sort()).toEqual([
-      "context-menu", "opl-studio-overlay", "opl-studio-session-rename"
+      "context-menu", "opl-studio-overlay", "opl-studio-project-edit", "opl-studio-session-rename"
     ]);
     expect(host.core.entries("conversation.input.dock")).toHaveLength(1);
     expect(host.core.snapshot("conversation.input.dock")[0]?.occupants[0]).toMatchObject({

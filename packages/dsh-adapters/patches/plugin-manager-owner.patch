@@ -1,17 +1,17 @@
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index ba7703b..591b82c 100644
+index 4abaf53..3cc8765 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-@@ -25,7 +25,7 @@ import {
+@@ -24,7 +24,7 @@ import {
  import type { ClientEntryState } from '@deepseek-ai/dsh-client-modules/client'
  import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
  import type {
--  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
-+  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, TranslateNS,
+-  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
++  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap, TranslateNS,
  } from '@deepseek-ai/dsh-client-ui-slots/client'
- import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
- import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-@@ -62,6 +62,40 @@ export type PluginManagerPageProps =
+ import { CONNECTOR_BUNDLES, EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+ import { listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
+@@ -76,6 +76,40 @@ export type PluginManagerPageProps =
    & InjectFace<ClientSyncFace>
    & PropsStore<ReturnType<typeof createNavigationStore>>
  
@@ -44,7 +44,7 @@ index ba7703b..591b82c 100644
 +  readonly toolbar?: ReactNode
 +  readonly headerStatus?: ReactNode
 +  readonly empty?: ReactNode
-+  readonly createHeaderRef: PluginHeaderLayoutFace['createHeaderRef']
++  readonly createHeaderRef: () => (element: HTMLDivElement | null) => void
 +  readonly useStore: PluginManagerPageProps['useStore']
 +  readonly actions: PluginManagerPageProps['actions']
 +}
@@ -52,10 +52,36 @@ index ba7703b..591b82c 100644
  /** This page's client plugin synchronization, read from the page's module system. */
  export interface ClientSyncFace {
    readonly hooks: { readonly clientSync: ObservableSnapshot<ClientEntryState> }
-@@ -659,6 +693,62 @@ function ItemCard({ item, icon, t, onOpen, renderSlot }: {
-   )
+@@ -508,6 +542,88 @@ function updateAvailable(pkg: PackageView): boolean {
+     || ((target.spec.startsWith('link:') || pkg.source?.startsWith('link:') === true) && pkg.source !== target.spec)
  }
  
++/** The head every owner card shares: artwork, clickable title beside tags, description, and trailing controls. */
++function CardHead({ title, t, onOpen, icon, tags, description, end }: {
++  readonly title: string
++  readonly t: Translate
++  readonly onOpen: () => void
++  readonly icon: ReactNode
++  readonly tags?: ReactNode
++  readonly description: ReactNode
++  readonly end: ReactNode
++}): ReactNode {
++  const descriptionId = useId()
++  return (
++    <div className={css.cardHead}>
++      <span className={css.cardIcon} aria-hidden="true">{icon}</span>
++      <div className={css.cardMain}>
++        <div className={css.titleRow}>
++          <button type="button" className={`${css.cardTitle} ${css.cardOpen}`} aria-label={t('openDetail', { name: title })} aria-describedby={description === undefined ? undefined : descriptionId} onClick={onOpen}>{title}</button>
++          {tags}
++        </div>
++        {description === undefined ? null : <span className={css.cardDesc} id={descriptionId}>{description}</span>}
++      </div>
++      <div className={css.cardEnd}>{end}</div>
++    </div>
++  )
++}
++
 +function OwnerCard({ item, t, onOpen }: { item: PluginManagerOwnerItem; t: Translate; onOpen(): void }): ReactNode {
 +  return <li className={`${css.card} ${css.cardLink}`} data-plugin-owner-package={item.id}>
 +    <CardHead title={item.title} t={t} onOpen={onOpen} icon={item.icon ?? <PluginArtworkDefault size={CARD_ARTWORK_SIZE} />}
@@ -90,7 +116,7 @@ index ba7703b..591b82c 100644
 +      <div className={`${css.pageBar}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`} data-plugin-bar ref={headerRef}>
 +        <header className={css.pageHead} data-window-drag>
 +          <div className={css.pageHeading}><h1 className={css.pageTitle} data-plugin-header-part="title">{props.title}</h1>
-+            <div className={css.pageIntro} data-plugin-header-part="intro"><span>{props.intro}</span></div></div>
++            <div data-plugin-header-part="intro"><span>{props.intro}</span></div></div>
 +          <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar">{props.onRefresh ? <Button variant="outline" size="sm" onClick={props.onRefresh}>{props.t('refresh')}</Button> : null}{props.toolbar}</div>
 +          {tabs.length ? <div className={css.pageTabs} data-plugin-header-part="tabs"><SegmentedTabs size="sm" className={css.pageTabList} label={props.t('tabsLabel')} value={selected}
 +            onChange={next => { setTab(next); props.onTabChange?.(next) }} items={[

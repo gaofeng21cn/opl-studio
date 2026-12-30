@@ -158,6 +158,20 @@ function collectCarrierMarketplaceOverlay(carrierRoot) {
   return collectPluginOverlay(path.join(carrierRoot, "plugins"), entries);
 }
 
+export function resolveAgyCarrierMarketplaceRoots({ stateDir, env = process.env } = {}) {
+  const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
+  const coreStateDir = resolveOplCoreStateDir(stateDir, env);
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  const legacyOplDir = path.join(home, ".opl");
+  const candidateStateDirs = [...new Set([
+    effectiveStateDir,
+    ...(stateDir?.trim() || env.OPL_STATE_DIR?.trim() ? [] : [coreStateDir, legacyOplDir])
+  ])];
+  return env.OPL_AGY_MARKETPLACE_DIR?.trim()
+    ? [path.resolve(env.OPL_AGY_MARKETPLACE_DIR.trim())]
+    : candidateStateDirs.map((dir) => path.join(dir, "carriers", "agy-plugins"));
+}
+
 export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.env } = {}) {
   const effectiveStateDir = resolveEffectiveStateDir(stateDir, env);
   const coreStateDir = resolveOplCoreStateDir(stateDir, env);
@@ -168,9 +182,7 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
     ...(stateDir?.trim() || env.OPL_STATE_DIR?.trim() ? [] : [coreStateDir, legacyOplDir])
   ])];
 
-  const agyRoots = env.OPL_AGY_MARKETPLACE_DIR?.trim()
-    ? [path.resolve(env.OPL_AGY_MARKETPLACE_DIR.trim())]
-    : candidateStateDirs.map((dir) => path.join(dir, "carriers", "agy-plugins"));
+  const agyRoots = resolveAgyCarrierMarketplaceRoots({ stateDir, env });
   const codexRoots = env.OPL_CODEX_MARKETPLACE_DIR?.trim()
     ? [path.resolve(env.OPL_CODEX_MARKETPLACE_DIR.trim())]
     : candidateStateDirs.map((dir) => path.join(dir, "carriers", "codex-marketplace"));
@@ -178,7 +190,11 @@ export function collectInstalledPackageCarrierOverlay({ stateDir, env = process.
   const agyConfigDir = path.join(resolveAgyManagedHomeDir(stateDir, env), "config");
   const agyPluginsDir = path.join(agyConfigDir, "plugins");
   const managedOverlay = collectPluginOverlay(
-    agyPluginsDir, listDirectories(agyPluginsDir).map((name) => ({ name })), true
+    agyPluginsDir,
+    listDirectories(agyPluginsDir)
+      .filter((name) => !name.startsWith("opl-pkg-"))
+      .map((name) => ({ name })),
+    true
   );
   const hooks = readJsonSafe(path.join(agyConfigDir, "hooks.json"));
   const agyMarketplaceOverlays = agyRoots.map(collectCarrierMarketplaceOverlay);
@@ -292,11 +308,19 @@ export function buildUnifiedPromptInjection({
   additionalInstructions,
   handoffSummary,
   codexDelegationUnavailable = false,
+  codexSupervisorCtlPath = undefined,
   timeContext = false
 } = {}) {
   const blocks = [];
   if (codexDelegationUnavailable) {
     blocks.push("<opl_runtime_capabilities>Codex delegation is unavailable in this environment; complete tasks directly in Antigravity without invoking codex-supervisor.</opl_runtime_capabilities>");
+  } else if (typeof codexSupervisorCtlPath === "string" && codexSupervisorCtlPath.trim()) {
+    blocks.push([
+      "<opl_codex_supervisor_runtime>",
+      `Codex supervisor CLI path: ${codexSupervisorCtlPath.trim()}`,
+      'Always double-quote "$CODEX_SUPERVISOR_CTL" (or "$CTL") when invoking `node "$CODEX_SUPERVISOR_CTL" ...` because runtime paths may contain spaces.',
+      "</opl_codex_supervisor_runtime>"
+    ].join("\n"));
   }
   if (typeof handoffSummary === "string" && handoffSummary.trim()) {
     blocks.push(`<opl_cross_backend_handoff>\n${handoffSummary.trim()}\n</opl_cross_backend_handoff>`);

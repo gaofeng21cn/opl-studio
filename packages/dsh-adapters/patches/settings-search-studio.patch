@@ -94,7 +94,7 @@
        AI_CACHE.clear()
        if (typeof localStorage === 'undefined' && typeof sessionStorage === 'undefined') return
        const normalized = normalizeAiConfig(cfg)
-@@ -1068,6 +1080,7 @@
+@@ -1070,6 +1082,7 @@
          .filter(Boolean))].slice(0, 500)
      }
      const fetchAiModels = async (cfg, signal) => {
@@ -102,7 +102,7 @@
        cfg = normalizeAiConfig(cfg)
        const { provider, baseUrl, apiKey } = cfg
        const url = modelsUrl(provider, baseUrl)
-@@ -1168,6 +1181,7 @@
+@@ -1170,6 +1183,7 @@
        return data?.choices?.[0]?.message?.content
      }
      const fetchAiData = async (request, provider, signal) => {
@@ -110,7 +110,7 @@
        const controller = new AbortController()
        const abort = () => controller.abort()
        if (signal?.aborted) abort()
-@@ -2523,7 +2537,6 @@
+@@ -2568,7 +2582,6 @@
        const WELCOME_FEATURES = [
          { icon: '🔍', titleKey: 'wlFeature1Title', descKey: 'wlFeature1Desc' },
          { icon: '🔤', titleKey: 'wlFeature2Title', descKey: 'wlFeature2Desc' },
@@ -118,7 +118,7 @@
          { icon: '🧭', titleKey: 'wlFeature4Title', descKey: 'wlFeature4Desc' },
          { icon: '🧾', titleKey: 'wlFeature5Title', descKey: 'wlFeature5Desc' },
          { icon: '⚡', titleKey: 'wlFeature6Title', descKey: 'wlFeature6Desc' },
-@@ -3467,14 +3480,20 @@
+@@ -3512,14 +3525,20 @@
  
          const requestClear = () => setConfirmClear(true)
          const cancelClear = () => setConfirmClear(false)
@@ -141,7 +141,7 @@
          }
  
          /** Read the on-disk tail for the viewer; fall back to this session's ring. */
-@@ -3632,7 +3651,7 @@
+@@ -3677,7 +3696,7 @@
                  }, t('stylePage')),
                ]),
              ]),
@@ -150,7 +150,7 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('span', { className: 'sss-vr-label' }, t('aiSearch')),
                  React.createElement('input', {
-@@ -3682,7 +3701,7 @@
+@@ -3727,7 +3746,7 @@
                      t('indexFailed').replace('{reason}', indexError))
                  : null,
              ]),
@@ -159,7 +159,7 @@
                React.createElement('div', { className: 'sss-vr-field-head' }, [
                  React.createElement('label', { className: 'sss-vr-label' }, t('aiProvider')),
                ]),
-@@ -3904,3 +3923,33 @@
+@@ -3949,3 +3968,33 @@
      return module.exports
    },
  })

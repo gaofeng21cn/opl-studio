@@ -1,14 +1,14 @@
 import { access } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createWebUiHost } from "../../src/host/http-host.mjs";
 import { createManagedUpdateMaintenance } from "../../src/host/managed-update-maintenance.mjs";
 import { unsupportedNativeAppUpdate } from "../../plugins/core/opl-host-core/src/native-app-updater.mjs";
-
-import { resolveAgyManagedHomeDir } from "../../packages/host-kit/host-mcp-topology.mjs";
 import { ensureManagedGatewayCodexConfig } from "../../packages/host-kit/codex-model-access.mjs";
+import { didOfficialProfileReceiptInstallFlow, prewarmInstalledFlowAgy } from "../../packages/host-kit/flow-agy-prewarm.mjs";
+
+export { prewarmInstalledFlowAgy };
 
 export const HEADLESS_CANDIDATE_ACTION_ALLOWLIST = Object.freeze([
   "workspace_root_set",
@@ -76,32 +76,6 @@ export function resolveHeadlessConfig(env = process.env) {
   };
 }
 
-export async function prewarmInstalledFlowAgy({ client, env, loadPack = async root => {
-  const require = createRequire(path.join(root, "package.json"));
-  return import(pathToFileURL(require.resolve("@opl/pack")).href);
-} }) {
-  const root = env.OPL_FRAMEWORK_PACKAGE_ROOT;
-  if (!root || !client) return;
-  let installed;
-  try {
-    installed = await client.call("pack.inspect", { package_id: "opl-flow" }, 5_000);
-  } catch (error) {
-    if (error.code === "PACK_NOT_FOUND") return;
-    throw error;
-  }
-  if (!installed?.enabled || installed.origin === "external" || !installed.install_path
-    || installed.manifest?.identity?.id !== "opl-flow") return;
-  const baseline = path.join(installed.install_path, "templates", "antigravity", "baseline-manifest.json");
-  if (!await access(baseline).then(() => true, () => false)) return;
-  const { projectPackageToAgyCarrier } = await loadPack(root);
-  // Use the local projector directly. The lifecycle sync can invoke the native
-  // marketplace CLI, which is outside container prewarm's offline boundary.
-  await projectPackageToAgyCarrier({
-    manifest: installed.manifest, installPath: installed.install_path,
-    agyHome: resolveAgyManagedHomeDir(undefined, env), env
-  });
-}
-
 export async function startHeadlessHost({
   config = resolveHeadlessConfig(),
   createHost = createWebUiHost,
@@ -117,10 +91,15 @@ export async function startHeadlessHost({
   let official;
   const resourcesPath = env.OPL_OFFICIAL_PROFILE_RESOURCES;
   if (resourcesPath) {
-    const profile = await import('../../packages/host-kit/official-profile.mjs');
-    const admission = profile.captureOfficialProfileAdmission({ env: {
-      ...env, OPL_APP_OPL_BIN: undefined, OPL_COMMAND: undefined, OPL_FRAMEWORK_PACKAGE_ROOT: undefined
-    } });
+    const profile = await import("../../packages/host-kit/official-profile.mjs");
+    const admission = profile.captureOfficialProfileAdmission({
+      env: {
+        ...env,
+        OPL_APP_OPL_BIN: undefined,
+        OPL_COMMAND: undefined,
+        OPL_FRAMEWORK_PACKAGE_ROOT: undefined
+      }
+    });
     official = { ...profile, admission };
   }
   const hasExternalNativeUpdater = Boolean(
@@ -160,30 +139,35 @@ export async function startHeadlessHost({
       process.stderr.write(`[OPL:managed-update] ${error?.code ?? error?.message ?? String(error)}\n`);
     });
   }
-  await prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch(error => {
+  await prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch((error) => {
     process.stderr.write(`[OPL:agy-prewarm] ${error.code ?? error.message}\n`);
   });
   if (official) {
-    const options = { admission: official.admission, resourcesPath, env,
-      logEvent: (event) => process.stderr.write(`[OPL:official-profile] ${JSON.stringify(event)}\n`) };
+    const options = {
+      admission: official.admission,
+      resourcesPath,
+      env,
+      logEvent: (event) => process.stderr.write(`[OPL:official-profile] ${JSON.stringify(event)}\n`)
+    };
     const prewarmAfterInstall = (receipt) => {
-      const flowReady = receipt?.status === "completed"
-        || receipt?.package_results?.some(item => item.package_id === "opl-flow" && ["installed", "reconciled", "already_present"].includes(item.status));
-      if (!flowReady) return;
-      return prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch(error => {
+      if (!didOfficialProfileReceiptInstallFlow(receipt)) return;
+      return prewarmInstalledFlowAgy({ client: host.core?.framework?.client, env }).catch((error) => {
         process.stderr.write(`[OPL:agy-prewarm] ${error.code ?? error.message}\n`);
       });
     };
     host.core.applyOfficialProfileWhenReady = async (initialize) => {
       const receipt = await official.startOfficialProfileFirstInstall({
-        ...options, readInitialize: async () => initialize, readinessTimeoutMs: 0
+        ...options,
+        readInitialize: async () => initialize,
+        readinessTimeoutMs: 0
       });
       await prewarmAfterInstall(receipt);
       return receipt;
     };
-    void official.startOfficialProfileFirstInstall({ ...options,
-      readInitialize: () => host.core.invoke('readState', { profile: 'fast' }) })
-      .then(prewarmAfterInstall, () => {});
+    void official.startOfficialProfileFirstInstall({
+      ...options,
+      readInitialize: () => host.core.invoke("readState", { profile: "fast" })
+    }).then(prewarmAfterInstall, () => {});
   }
   return {
     host,

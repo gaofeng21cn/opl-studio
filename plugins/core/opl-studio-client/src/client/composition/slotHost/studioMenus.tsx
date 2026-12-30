@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { Context } from "@deepseek-ai/cordis";
 import { createSnapshotStore } from "@deepseek-ai/dsh-client-store";
 import {
-  applyContextMenus, createContextMenuBindings, SessionRenameDialog,
+  applyContextMenus, createContextMenuBindings, EditProjectDialog, SessionRenameDialog,
   type ContextMenus, type ContextMenuTarget, type MenuPoint,
   type SessionRenameTarget, type WorkspaceActionRequest,
 } from "../../integrations/deepseek-harness/studioMenus.mjs";
@@ -12,6 +12,8 @@ import type { OplStudioSurface } from "../oplStudioSurface";
 import { translate, useClientContext, useDshSnapshot, useStudio } from "./studioContext";
 
 const controllers = new WeakMap<Context, ReturnType<typeof createStudioMenus>>();
+const emptyUnavailableDirectories: ReadonlySet<string> = new Set();
+const emptyEnvironments: readonly never[] = [];
 
 function createStudioMenus(ctx: Context) {
   let surface: OplStudioSurface | undefined;
@@ -19,6 +21,7 @@ function createStudioMenus(ctx: Context) {
   let renderedLocale = "en";
   const surfaceRevision = createSnapshotStore(0);
   const workspaceAction = createSnapshotStore<WorkspaceActionRequest | null>(null);
+  const editProjectRequest = createSnapshotStore<string | null>(null);
   const renameRequest = createSnapshotStore<SessionRenameTarget | null>(null);
   const shortcutState = createSnapshotStore({ searchRequest: 0, addRequested: false, directoryBusy: false });
   const locale = createEcosystemLocale(() => surface?.locale ?? "en");
@@ -46,17 +49,41 @@ function createStudioMenus(ctx: Context) {
     if (!currentSession(id) || !surface) throw new Error(t("placeholder.unavailable"));
     return surface;
   };
+  const requireWorkspace = (id: string) => {
+    if (!currentWorkspace(id) || !surface) throw new Error(t("placeholder.unavailable"));
+    return surface;
+  };
   const requestSessionRename = (sessionId: string, currentTitle: string) => {
     requireSession(sessionId);
     renameRequest.set({ sessionId, currentTitle });
   };
   const settleSessionRename = () => renameRequest.set(null);
   const renameSession = async (sessionId: string, title: string) => requireSession(sessionId).renameSession(sessionId, title);
-  const requestWorkspaceAction = (workspaceId: string, displayTitle: string, action: "rename" | "delete") => {
-    const workspace = currentWorkspace(workspaceId);
-    if (!workspace) throw new Error(t("placeholder.unavailable"));
-    workspaceAction.set({ action, workspaceId, displayTitle, storedTitle: workspace.label });
+  const requestEditProject = (workspaceId: string) => {
+    requireWorkspace(workspaceId);
+    editProjectRequest.set(workspaceId);
   };
+  const settleEditProject = () => editProjectRequest.set(null);
+  const saveProject = async (project: { workspaceId: string }, change: { readonly title?: string }) => {
+    if (change.title !== undefined) {
+      await requireWorkspace(project.workspaceId).renameWorkspace(project.workspaceId, change.title);
+    }
+  };
+  const requestWorkspaceDelete = (workspaceId: string, displayTitle: string) => {
+    requireWorkspace(workspaceId);
+    workspaceAction.set({ action: "delete", workspaceId, displayTitle });
+  };
+  const currentWorkspaceItems = () => (surface?.threadProjects ?? [])
+    .filter(project => !project.projectless)
+    .map(project => ({
+      workspaceId: project.id,
+      defaultEnvironmentId: `env:${project.id}`,
+      path: project.workspace ?? project.label,
+      title: project.label,
+      sessionIds: project.threads.map(thread => thread.id),
+      createdAt: "",
+      updatedAt: ""
+    }));
   ctx.effect(() => menus.register({
     id: "opl-studio.session", target: "session", order: 100,
     observe: () => [surfaceRevision],
@@ -110,17 +137,38 @@ function createStudioMenus(ctx: Context) {
     id: "opl-studio.workspace", target: "workspace", order: 100,
     observe: () => [surfaceRevision],
     resolve: ({ workspaceId, displayTitle }) => currentWorkspace(workspaceId) ? [
-      { id: "rename", label: t("rename"), run: () => requestWorkspaceAction(workspaceId, displayTitle, "rename") },
+      { id: "rename", label: t("rename"), run: () => requestEditProject(workspaceId) },
       { id: "delete", label: t("delete.workspace"), danger: true, separatorBefore: true,
-        run: () => requestWorkspaceAction(workspaceId, displayTitle, "delete") },
+        run: () => requestWorkspaceDelete(workspaceId, displayTitle) },
     ] : [],
   }));
-  // Use the upstream dialog so focus, IME handling, pending writes, and errors
+  // Use the upstream dialogs so focus, IME handling, pending writes, and errors
   // follow the same implementation as the Workspace browser's other dialogs.
   slots.inject("shell.overlay", () => slots.register({
     name: "shell.overlay", id: "opl-studio-session-rename", order: 100,
     inject: () => ({ hooks: { renameRequest }, settleSessionRename, renameSession, t }),
   }, SessionRenameDialog));
+  slots.inject("shell.overlay", () => slots.register({
+    name: "shell.overlay", id: "opl-studio-project-edit", order: 101,
+    inject: () => ({ hooks: { editProjectRequest, surfaceRevision } }),
+  }, function StudioEditProjectOverlay(props: { useEditProjectRequest: <R>(s: (v: string | null) => R) => R; useSurfaceRevision: <R>(s: (v: number) => R) => R }) {
+    props.useSurfaceRevision(v => v);
+    const items = currentWorkspaceItems();
+    return <EditProjectDialog
+      useEditProjectRequest={props.useEditProjectRequest}
+      useWorkspaces={(selector: (snapshot: { items: typeof items }) => unknown) => selector({ items })}
+      useEnvironments={(selector: (list: readonly never[]) => unknown) => selector(emptyEnvironments)}
+      useHostInfo={(selector: (info: { home: undefined }) => unknown) => selector({ home: undefined })}
+      useDirectoryFlow={(selector: (occupied: boolean) => unknown) => selector(false)}
+      useUnavailableDirectories={(selector: (paths: ReadonlySet<string>) => unknown) => selector(emptyUnavailableDirectories)}
+      useRemoteAccess={() => false}
+      renderSlot={() => null}
+      saveProject={saveProject}
+      settleEditProject={settleEditProject}
+      checkFolders={() => undefined}
+      t={t}
+    />;
+  }));
   ctx.effect(() => () => { disposed = true; controllers.delete(ctx); });
 
   const openMenu = (target: ContextMenuTarget, point: MenuPoint, mode?: "toggle") => {

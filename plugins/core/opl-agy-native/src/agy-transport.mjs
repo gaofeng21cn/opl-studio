@@ -6,10 +6,13 @@ import path from "node:path";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
 import { DEFAULT_PERMISSION_PROFILE, AppServerTransportError } from "@gaofeng21cn/opl-host-kit/app-server-protocol";
 import {
+  DSH_CUA_SERVER_NAME,
   buildHostMcpTopology,
   buildUnifiedPromptInjection,
   isAgyThreadId,
+  resolveAgyCarrierMarketplaceRoots,
   resolveEffectiveStateDir,
+  resolveOplCoreStateDir,
   stripAgyThreadIdPrefix,
   toAgyThreadId
 } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
@@ -21,8 +24,11 @@ import {
 } from "@gaofeng21cn/opl-host-kit/engine-slot-lifecycle";
 import {
   resolveAgyExecutable,
-  resolveAgyLaunchEnvironment
+  resolveAgyLaunchEnvironment,
+  resolveCodexSupervisorCtlPath,
+  resolveCodexSupervisorScriptPath
 } from "./agy-env.mjs";
+import { AgyGatewayLoopbackBridge } from "./agy-gateway-bridge.mjs";
 import { runEmbeddedGeminiTurn } from "./embedded-gemini-harness.mjs";
 
 export const DEFAULT_GEMINI_MODELS = Object.freeze([
@@ -46,10 +52,458 @@ const AGY_SUPPORTED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"])
 const AGY_EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "ultra"];
 const PROVIDER_MODELS_CACHE_CAPACITY = 8;
 const PROVIDER_MODELS_PROBE_SENTINEL = "__opl_probe_models__";
-// Modern AGY CLI (>=1.5.x) advertises Gemini 4+ models; legacy 3.x/2.x gateway entries (e.g. gemini-3.7-flash) fail with 404.
 const AGY_SUPPORTED_GATEWAY_GEMINI_RE = /^gemini-(?:[4-9]|\d{2,})(?:[.-]|$)/i;
 const AGY_LEGACY_GATEWAY_GEMINI_RE = /^gemini-[0-3](?:[.-]|$)/i;
 const AGY_EXCLUDED_MODEL_RE = /embedding|imagen|tts|veo|aqa|robotics|orchestrator/i;
+const OPL_PROJECTED_PLUGIN_PREFIX = "opl-pkg-";
+const EPHEMERAL_HOST_MCP_KEYS = new Set(["opl_studio_dsh", DSH_CUA_SERVER_NAME, "opl-apps"]);
+const AGY_BASELINE_START = "<!-- OPL_FLOW_AGY_BASELINE_START -->";
+const AGY_BASELINE_END = "<!-- OPL_FLOW_AGY_BASELINE_END -->";
+const AGY_BASELINE_BLOCK_RE = /^<!-- OPL_FLOW_AGY_BASELINE_START -->\n([\s\S]*?)^<!-- OPL_FLOW_AGY_BASELINE_END -->[ \t]*(?:\n|$)/m;
+const FLOW_HOOK_IDS = ["agy-env-pretool-guard", "codex-supervisor-notifications", "agy-fast-snapshot"];
+const managedHomeLocks = new Map();
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function withManagedHomeLock(agyHomeDir, fn) {
+  const lockKey = path.resolve(agyHomeDir);
+  const previous = managedHomeLocks.get(lockKey) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(fn);
+  const tracked = next.finally(() => {
+    if (managedHomeLocks.get(lockKey) === tracked) {
+      managedHomeLocks.delete(lockKey);
+    }
+  });
+  managedHomeLocks.set(lockKey, tracked);
+  return next;
+}
+
+async function readTextSafeAsync(filePath) {
+  try {
+    return await fs.promises.readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+async function readJsonSafeAsync(filePath) {
+  const text = await readTextSafeAsync(filePath);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function writeTextAtomicIfChanged(filePath, nextContent, mode = 0o600) {
+  const existing = await readTextSafeAsync(filePath);
+  if (existing === nextContent) return false;
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+  let handle = null;
+  try {
+    handle = await fs.promises.open(tempPath, "w", mode);
+    await handle.writeFile(nextContent, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await fs.promises.rename(tempPath, filePath);
+    return true;
+  } finally {
+    if (handle !== null) {
+      await handle.close().catch(() => {});
+    }
+    await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+  }
+}
+
+async function writeJsonAtomicIfChanged(filePath, value, mode = 0o600) {
+  return writeTextAtomicIfChanged(filePath, `${JSON.stringify(value, null, 2)}\n`, mode);
+}
+
+function compareSimpleSemver(versionA, versionB) {
+  const partsA = String(versionA ?? "0.0.0").split(/[.-]/).map((n) => Number.parseInt(n, 10));
+  const partsB = String(versionB ?? "0.0.0").split(/[.-]/).map((n) => Number.parseInt(n, 10));
+  const len = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < len; i += 1) {
+    const a = Number.isFinite(partsA[i]) ? partsA[i] : 0;
+    const b = Number.isFinite(partsB[i]) ? partsB[i] : 0;
+    if (a !== b) return a - b;
+  }
+  return 0;
+}
+
+async function isFileAsync(targetPath) {
+  try {
+    return (await fs.promises.stat(targetPath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function isDirectoryAsync(targetPath) {
+  try {
+    return (await fs.promises.stat(targetPath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function resolveInstalledOplFlowRoot({ stateDir, env = process.env } = {}) {
+  const candidates = [];
+  if (env?.OPL_FLOW_REPO_ROOT?.trim()) {
+    candidates.push(path.resolve(env.OPL_FLOW_REPO_ROOT.trim()));
+  }
+  const hasExplicitStateScope = Boolean(stateDir?.trim() || env?.OPL_STATE_DIR?.trim() || env?.OPL_DATA_DIR?.trim());
+  const stateRoots = [...new Set([
+    resolveEffectiveStateDir(stateDir, env),
+    ...(hasExplicitStateScope ? [] : [resolveOplCoreStateDir(stateDir, env)])
+  ].filter(Boolean))];
+
+  for (const root of stateRoots) {
+    const pkgDir = path.join(root, "packages", "opl-flow");
+    if (!(await isDirectoryAsync(pkgDir))) continue;
+    if (await isFileAsync(path.join(pkgDir, "templates", "antigravity", "baseline-manifest.json"))) {
+      candidates.push(pkgDir);
+      continue;
+    }
+    const entries = await fs.promises.readdir(pkgDir, { withFileTypes: true }).catch(() => []);
+    const versionDirs = entries
+      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .map((d) => d.name)
+      .sort((a, b) => compareSimpleSemver(b, a));
+    for (const ver of versionDirs) {
+      candidates.push(path.join(pkgDir, ver));
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (
+      (await isFileAsync(path.join(candidate, "templates", "antigravity", "GEMINI.md")))
+      && (await isFileAsync(path.join(candidate, "templates", "antigravity", "baseline-manifest.json")))
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+async function syncBundledOplFlowBaseline({ resolvedHome, configDir, pluginsDir, stateDir, env }) {
+  const flowRoot = await resolveInstalledOplFlowRoot({ stateDir, env });
+  if (!flowRoot) return false;
+
+  const templatePath = path.join(flowRoot, "templates", "antigravity", "GEMINI.md");
+  const rawTemplate = await readTextSafeAsync(templatePath);
+  if (rawTemplate && rawTemplate.trim()) {
+    const normalized = rawTemplate.replaceAll("\r\n", "\n").replace(/\n*$/, "\n");
+    const baselineInner = AGY_BASELINE_BLOCK_RE.exec(normalized)?.[1] ?? normalized;
+    const targetGeminiMd = path.join(resolvedHome, "GEMINI.md");
+    const currentRaw = ((await readTextSafeAsync(targetGeminiMd)) ?? "").replaceAll("\r\n", "\n");
+    const customPart = (currentRaw === normalized ? "" : currentRaw.replace(AGY_BASELINE_BLOCK_RE, ""))
+      .trim()
+      .replace(/^## User Custom Instructions[ \t]*(?:\n|$)\s*/, "");
+    const nextGeminiMd = `${AGY_BASELINE_START}\n${baselineInner}${AGY_BASELINE_END}\n`
+      + (customPart ? `\n## User Custom Instructions\n\n${customPart}\n` : "");
+    await writeTextAtomicIfChanged(targetGeminiMd, nextGeminiMd, 0o600);
+  }
+
+  const manifestDoc = await readJsonSafeAsync(path.join(flowRoot, "templates", "antigravity", "baseline-manifest.json"));
+  if (manifestDoc?.schema !== "opl_flow_antigravity_baseline.v1") return true;
+
+  const skills = Array.isArray(manifestDoc.skills) ? manifestDoc.skills : [];
+  for (const sk of skills) {
+    if (!isRecord(sk) || sk.source !== "bundled_template" || typeof sk.id !== "string" || typeof sk.template_path !== "string") continue;
+    if (!isSafePluginSegment(sk.id) || sk.template_path.includes("..")) continue;
+    const srcText = await readTextSafeAsync(path.join(flowRoot, sk.template_path));
+    if (srcText !== null) {
+      await writeTextAtomicIfChanged(path.join(configDir, "skills", sk.id, "SKILL.md"), srcText, 0o600);
+    }
+  }
+
+  for (const pluginId of ["codex-supervisor", "agy-fast"]) {
+    const sourceDir = path.join(flowRoot, "assets", "antigravity-plugins", pluginId);
+    if (!(await isDirectoryAsync(sourceDir))) continue;
+    const sourceMeta = await readJsonSafeAsync(path.join(sourceDir, "plugin.json"));
+    const targetDir = path.join(pluginsDir, pluginId);
+    const targetMeta = await readJsonSafeAsync(path.join(targetDir, "plugin.json"));
+    const needsInstall = !(await isDirectoryAsync(targetDir))
+      || !targetMeta
+      || compareSimpleSemver(sourceMeta?.version ?? "0.0.0", targetMeta?.version ?? "0.0.0") > 0;
+    if (needsInstall) {
+      const stagedDir = path.join(pluginsDir, `.opl-stage-${pluginId}-${crypto.randomUUID().slice(0, 8)}`);
+      try {
+        await fs.promises.cp(sourceDir, stagedDir, { recursive: true, force: true });
+        if (pluginId === "agy-fast") {
+          await fs.promises.rm(path.join(stagedDir, "rules", "AGENTS.local.md"), { force: true }).catch(() => {});
+        }
+        await fs.promises.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+        await fs.promises.rename(stagedDir, targetDir);
+      } finally {
+        await fs.promises.rm(stagedDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  const guardSrc = await readTextSafeAsync(path.join(flowRoot, "templates", "antigravity", "agy-pretool-guard.mjs"));
+  const guardTarget = path.join(configDir, "scripts", "agy-pretool-guard.mjs");
+  if (guardSrc !== null) {
+    await writeTextAtomicIfChanged(guardTarget, guardSrc, 0o600);
+  }
+
+  const hooksPath = path.join(configDir, "hooks.json");
+  const existingHooks = await readJsonSafeAsync(hooksPath);
+  const nextHooks = isRecord(existingHooks) ? { ...existingHooks } : {};
+  for (const id of FLOW_HOOK_IDS) delete nextHooks[id];
+  const nodeHook = (scriptPath) => ({
+    type: "command",
+    command: process.platform === "win32"
+      ? `node "${scriptPath}"`
+      : `node '${scriptPath.replaceAll("'", "'\"'\"'")}'`,
+    timeout: 5
+  });
+  if (await isFileAsync(guardTarget)) {
+    nextHooks["agy-env-pretool-guard"] = {
+      PreToolUse: [{ matcher: "run_command|mcp_tool|mcp_agy-fast_fast_run_checks", hooks: [nodeHook(guardTarget)] }]
+    };
+  }
+  const supervisorHook = path.join(pluginsDir, "codex-supervisor", "hooks", "codex-hook.mjs");
+  if (await isFileAsync(supervisorHook)) {
+    nextHooks["codex-supervisor-notifications"] = {
+      PreInvocation: [nodeHook(supervisorHook)],
+      Stop: [nodeHook(supervisorHook)]
+    };
+  }
+  const fastHook = path.join(pluginsDir, "agy-fast", "dist", "session-start.mjs");
+  if (await isFileAsync(fastHook)) {
+    nextHooks["agy-fast-snapshot"] = { SessionStart: [nodeHook(fastHook)] };
+  }
+  if (Object.keys(nextHooks).length > 0 || existingHooks !== null) {
+    await writeJsonAtomicIfChanged(hooksPath, nextHooks, 0o600);
+  }
+  return true;
+}
+
+export function healCodexSupervisorSkillMarkdownText(rawText) {
+  if (typeof rawText !== "string" || !rawText) return rawText;
+  let next = rawText;
+  next = next.replaceAll(
+    'DAEMON="$HOME/.gemini/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/bridge-daemon.mjs"',
+    'DAEMON="${CODEX_SUPERVISOR_DAEMON:-${GEMINI_HOME:-$HOME/.gemini}/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/bridge-daemon.mjs}"'
+  );
+  next = next.replaceAll(
+    'CTL="$HOME/.gemini/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/codex-ctl.mjs"',
+    'CTL="${CODEX_SUPERVISOR_CTL:-${GEMINI_HOME:-$HOME/.gemini}/config/plugins/codex-supervisor/skills/codex-supervisor/scripts/codex-ctl.mjs}"'
+  );
+  next = next.replaceAll(
+    '$DAEMON = "$env:USERPROFILE\\.gemini\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\bridge-daemon.mjs"',
+    '$DAEMON = if ($env:CODEX_SUPERVISOR_DAEMON) { $env:CODEX_SUPERVISOR_DAEMON } elseif ($env:GEMINI_HOME) { "$env:GEMINI_HOME\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\bridge-daemon.mjs" } else { "$env:USERPROFILE\\.gemini\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\bridge-daemon.mjs" }'
+  );
+  next = next.replaceAll(
+    '$CTL = "$env:USERPROFILE\\.gemini\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\codex-ctl.mjs"',
+    '$CTL = if ($env:CODEX_SUPERVISOR_CTL) { $env:CODEX_SUPERVISOR_CTL } elseif ($env:GEMINI_HOME) { "$env:GEMINI_HOME\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\codex-ctl.mjs" } else { "$env:USERPROFILE\\.gemini\\config\\plugins\\codex-supervisor\\skills\\codex-supervisor\\scripts\\codex-ctl.mjs" }'
+  );
+  next = next.replace(/(?<=^|[\s`|])node \$CTL(?=\s|`|$)/gm, 'node "$CTL"');
+  return next;
+}
+
+async function healCodexSupervisorSkillFile(pluginsDir) {
+  const skillPath = path.join(pluginsDir, "codex-supervisor", "skills", "codex-supervisor", "SKILL.md");
+  const current = await readTextSafeAsync(skillPath);
+  if (current === null) return false;
+  const healed = healCodexSupervisorSkillMarkdownText(current);
+  return writeTextAtomicIfChanged(skillPath, healed, 0o644);
+}
+
+function isSafePluginSegment(value) {
+  return typeof value === "string"
+    && value.trim().length > 0
+    && value !== "."
+    && !value.includes("..")
+    && !value.includes("/")
+    && !value.includes("\\");
+}
+
+async function ensureProjectedSkillsLink(targetSkillsPath, sourceSkillsDir) {
+  const resolvedSource = path.resolve(sourceSkillsDir);
+  try {
+    const stat = await fs.promises.lstat(targetSkillsPath);
+    if (stat.isSymbolicLink()) {
+      const linkTarget = await fs.promises.readlink(targetSkillsPath);
+      const resolvedLink = path.resolve(path.dirname(targetSkillsPath), linkTarget);
+      if (resolvedLink === resolvedSource) return;
+    }
+    await fs.promises.rm(targetSkillsPath, { recursive: true, force: true });
+  } catch {
+    // Target does not exist yet.
+  }
+  try {
+    await fs.promises.symlink(
+      resolvedSource,
+      targetSkillsPath,
+      process.platform === "win32" ? "junction" : "dir"
+    );
+  } catch {
+    await fs.promises.cp(resolvedSource, targetSkillsPath, { recursive: true, force: true });
+  }
+}
+
+async function syncProjectedCarrierPlugins({ pluginsDir, stateDir, env }) {
+  const roots = resolveAgyCarrierMarketplaceRoots({ stateDir, env });
+  const activeWrappers = new Map();
+
+  for (const root of roots) {
+    const marketplaceDoc = (await readJsonSafeAsync(path.join(root, "marketplace.json")))
+      ?? (await readJsonSafeAsync(path.join(root, ".agents", "plugins", "marketplace.json")));
+    const entries = Array.isArray(marketplaceDoc?.plugins) ? marketplaceDoc.plugins : [];
+    for (const entry of entries) {
+      const rawName = typeof entry?.name === "string" ? entry.name.trim() : "";
+      if (!isSafePluginSegment(rawName) || rawName.startsWith(OPL_PROJECTED_PLUGIN_PREFIX)) continue;
+      const wrapperName = `${OPL_PROJECTED_PLUGIN_PREFIX}${rawName}`;
+      if (activeWrappers.has(wrapperName)) continue;
+      const sourcePluginDir = path.join(root, "plugins", rawName);
+      const sourceSkillsDir = path.join(sourcePluginDir, "skills");
+      if (!(await isDirectoryAsync(sourceSkillsDir))) continue;
+      activeWrappers.set(wrapperName, {
+        wrapperName,
+        rawName,
+        version: typeof entry?.version === "string" && entry.version.trim() ? entry.version.trim() : "0.0.0",
+        displayName: typeof entry?.displayName === "string" && entry.displayName.trim() ? entry.displayName.trim() : rawName,
+        description: typeof entry?.description === "string" && entry.description.trim()
+          ? entry.description.trim()
+          : `OPL carrier skill projection for ${rawName}`,
+        sourceSkillsDir
+      });
+    }
+  }
+
+  for (const spec of activeWrappers.values()) {
+    const wrapperDir = path.join(pluginsDir, spec.wrapperName);
+    await fs.promises.mkdir(wrapperDir, { recursive: true });
+    await writeJsonAtomicIfChanged(path.join(wrapperDir, "plugin.json"), {
+      name: spec.wrapperName,
+      displayName: spec.displayName,
+      version: spec.version,
+      description: spec.description
+    }, 0o644);
+    await ensureProjectedSkillsLink(path.join(wrapperDir, "skills"), spec.sourceSkillsDir);
+  }
+
+  const existingEntries = await fs.promises.readdir(pluginsDir, { withFileTypes: true }).catch(() => []);
+  for (const dirent of existingEntries) {
+    if (!dirent.name.startsWith(OPL_PROJECTED_PLUGIN_PREFIX)) continue;
+    if (dirent.name.includes(".tmp")) continue;
+    if (!activeWrappers.has(dirent.name)) {
+      await fs.promises.rm(path.join(pluginsDir, dirent.name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  return new Set(activeWrappers.keys());
+}
+
+async function syncManagedPluginsConfig({ configDir, pluginsDir, activeWrappers }) {
+  const configPath = path.join(configDir, "config.json");
+  const existingDoc = await readJsonSafeAsync(configPath);
+  const baseDoc = isRecord(existingDoc) ? { ...existingDoc } : {};
+  const existingPlugins = isRecord(baseDoc.plugins) ? baseDoc.plugins : {};
+  const nextPlugins = {};
+
+  for (const [pluginId, pluginCfg] of Object.entries(existingPlugins)) {
+    if (pluginId === "__proto__") continue;
+    if (pluginId.startsWith(OPL_PROJECTED_PLUGIN_PREFIX) && !activeWrappers.has(pluginId)) {
+      continue;
+    }
+    if (isRecord(pluginCfg)) {
+      nextPlugins[pluginId] = { ...pluginCfg };
+    }
+  }
+
+  const dirents = await fs.promises.readdir(pluginsDir, { withFileTypes: true }).catch(() => []);
+  for (const dirent of dirents) {
+    if (dirent.name.startsWith(".") || dirent.name.includes(".tmp")) continue;
+    const fullPath = path.join(pluginsDir, dirent.name);
+    if (!(dirent.isDirectory() || (await isDirectoryAsync(fullPath)))) continue;
+    const prev = isRecord(nextPlugins[dirent.name]) ? nextPlugins[dirent.name] : {};
+    if (dirent.name.startsWith(OPL_PROJECTED_PLUGIN_PREFIX)) {
+      if (activeWrappers.has(dirent.name)) {
+        nextPlugins[dirent.name] = { ...prev, enabled: true };
+      }
+    } else if (typeof prev.enabled === "boolean") {
+      nextPlugins[dirent.name] = prev;
+    } else {
+      nextPlugins[dirent.name] = { ...prev, enabled: true };
+    }
+  }
+
+  for (const wrapperName of activeWrappers) {
+    const prev = isRecord(nextPlugins[wrapperName]) ? nextPlugins[wrapperName] : {};
+    nextPlugins[wrapperName] = { ...prev, enabled: true };
+  }
+
+  await writeJsonAtomicIfChanged(configPath, {
+    ...baseDoc,
+    plugins: nextPlugins
+  });
+}
+
+async function syncManagedMcpConfig({ resolvedHome, configDir, topology }) {
+  const mcpConfigPath = path.join(configDir, "mcp_config.json");
+  const existingDoc = await readJsonSafeAsync(mcpConfigPath);
+  const baseDoc = isRecord(existingDoc) ? { ...existingDoc } : {};
+  const existingServers = isRecord(baseDoc.mcpServers) ? baseDoc.mcpServers : {};
+  const desiredServers = isRecord(topology?.mcpServers) ? topology.mcpServers : {};
+
+  const nextServers = {};
+  for (const [serverId, serverCfg] of Object.entries(existingServers)) {
+    if (serverId === "__proto__" || !isRecord(serverCfg)) continue;
+    if (EPHEMERAL_HOST_MCP_KEYS.has(serverId) && !(serverId in desiredServers)) {
+      continue;
+    }
+    nextServers[serverId] = serverCfg;
+  }
+  for (const [serverId, serverCfg] of Object.entries(desiredServers)) {
+    if (serverId === "__proto__" || !isRecord(serverCfg)) continue;
+    nextServers[serverId] = serverCfg;
+  }
+
+  if (existingDoc !== null || Object.keys(nextServers).length > 0) {
+    await writeJsonAtomicIfChanged(mcpConfigPath, {
+      ...baseDoc,
+      mcpServers: nextServers
+    });
+  }
+
+  const legacyMcpPath = path.join(resolvedHome, ".gemini", "config", "mcp_config.json");
+  await fs.promises.rm(legacyMcpPath, { force: true }).catch(() => {});
+}
+
+export async function prepareAgyManagedHome({
+  agyHomeDir,
+  stateDir,
+  env = process.env,
+  topology = null
+} = {}) {
+  if (typeof agyHomeDir !== "string" || !agyHomeDir.trim()) return null;
+  const resolvedHome = path.resolve(agyHomeDir.trim());
+  return withManagedHomeLock(resolvedHome, async () => {
+    const configDir = path.join(resolvedHome, "config");
+    const pluginsDir = path.join(configDir, "plugins");
+    await fs.promises.mkdir(pluginsDir, { recursive: true });
+    await syncBundledOplFlowBaseline({ resolvedHome, configDir, pluginsDir, stateDir, env });
+    await healCodexSupervisorSkillFile(pluginsDir);
+    const activeWrappers = await syncProjectedCarrierPlugins({ pluginsDir, stateDir, env });
+    await syncManagedPluginsConfig({ configDir, pluginsDir, activeWrappers });
+    await syncManagedMcpConfig({ resolvedHome, configDir, topology });
+    return {
+      agyHomeDir: resolvedHome,
+      configPath: path.join(configDir, "config.json"),
+      mcpConfigPath: path.join(configDir, "mcp_config.json"),
+      projectedPlugins: [...activeWrappers].sort()
+    };
+  });
+}
 
 function normalizeAgyEffortToken(rawEffort) {
   if (typeof rawEffort !== "string") return null;
@@ -452,6 +906,7 @@ export class AgyStreamTransport extends EventEmitter {
     this.computerUseConfigResolver = computerUseConfigResolver;
     this.runner = runner;
     this.fetchImpl = fetchImpl;
+    this.gatewayBridge = new AgyGatewayLoopbackBridge({ fetchImpl: this.fetchImpl });
     this.onMissingBinaryPrewarm = onMissingBinaryPrewarm;
     this.prewarmTriggered = false;
     this.initialized = false;
@@ -500,8 +955,6 @@ export class AgyStreamTransport extends EventEmitter {
     if (this.runner) return true;
     const launch = resolveAgyLaunchEnvironment({ stateDir: this.stateDir, env: this.env });
     if (launch.gatewayWithoutGemini) return false;
-    // L1 native `agy` can run with either API key or pre-logged native OAuth;
-    // L2 EmbeddedGeminiHarness serves turns whenever API key credentials exist.
     return Boolean(launch.apiKeyPresent || (launch.nativeAuthPossible && this.#resolveExecutable(launch)));
   }
 
@@ -513,6 +966,9 @@ export class AgyStreamTransport extends EventEmitter {
   }
 
   async start() {
+    if (!this.gatewayBridge || this.disposed) {
+      this.gatewayBridge = new AgyGatewayLoopbackBridge({ fetchImpl: this.fetchImpl });
+    }
     this.disposed = false;
     this.initialized = true;
     return { available: this.isConfigured(), executionTier: this.executionTier() };
@@ -523,6 +979,8 @@ export class AgyStreamTransport extends EventEmitter {
       active.abort?.();
     }
     this.activeTurns.clear();
+    await this.gatewayBridge?.close().catch(() => {});
+    this.gatewayBridge = null;
     this.initialized = false;
   }
 
@@ -581,14 +1039,14 @@ export class AgyStreamTransport extends EventEmitter {
     const probePromise = (async () => {
       let probeSettingsPath = null;
       try {
-        fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
+        await fs.promises.mkdir(this.ephemeralSettingsDir, { recursive: true });
         probeSettingsPath = path.join(
           this.ephemeralSettingsDir,
           `probe-settings-${process.pid}-${crypto.randomUUID()}.json`
         );
-        writeJsonAtomic(probeSettingsPath, { modelProvider: "gemini" });
+        await writeJsonAtomicIfChanged(probeSettingsPath, { modelProvider: "gemini" });
       } catch {
-        if (probeSettingsPath) fs.rmSync(probeSettingsPath, { force: true });
+        if (probeSettingsPath) await fs.promises.rm(probeSettingsPath, { force: true }).catch(() => {});
         this.#storeProviderModelsCache(cacheKey, null, 15_000);
         return null;
       }
@@ -612,8 +1070,9 @@ export class AgyStreamTransport extends EventEmitter {
             killEscalationTimer = null;
           }
           if (probeSettingsPath) {
-            fs.rmSync(probeSettingsPath, { force: true });
+            const staleProbePath = probeSettingsPath;
             probeSettingsPath = null;
+            void fs.promises.rm(staleProbePath, { force: true }).catch(() => {});
           }
         };
         const finish = (modelsMap, ttlMs) => {
@@ -631,6 +1090,7 @@ export class AgyStreamTransport extends EventEmitter {
             executablePath,
             [
               "--print=probe",
+              "--no-server",
               "--model", PROVIDER_MODELS_PROBE_SENTINEL,
               "--mode", "plan",
               "--sandbox",
@@ -1023,16 +1483,6 @@ export class AgyStreamTransport extends EventEmitter {
     }
     const resolvedEffort = normalizeEffortForAgy(resolvedModel, reasoningEffort, modelSupportedEfforts);
     const turnId = `agy-turn-${crypto.randomUUID()}`;
-    const contextualPrompt = buildUnifiedPromptInjection({
-      prompt,
-      inputs,
-      agentSelection: isNewThread ? agentSelection : undefined,
-      turnAgentSelection: isNewThread ? turnAgentSelection : (turnAgentSelection ?? agentSelection),
-      additionalInstructions: isNewThread ? additionalInstructions : undefined,
-      codexDelegationUnavailable: priorTurns.length === 0 && launch.env.OPL_CODEX_DELEGATION_UNAVAILABLE === "1",
-      handoffSummary,
-      timeContext
-    });
 
     const topology = buildHostMcpTopology({
       dshToolMcpConnection: this.dshToolMcpConnection,
@@ -1043,30 +1493,56 @@ export class AgyStreamTransport extends EventEmitter {
     });
 
     const agyHomeDir = launch.env.GEMINI_HOME;
-    if (agyHomeDir && fs.existsSync(agyHomeDir)) {
-      try {
-        if (Object.keys(topology.mcpServers ?? {}).length > 0) {
-          const mcpConfigPath = path.join(agyHomeDir, ".gemini", "config", "mcp_config.json");
-          const existingMcp = readJsonSafe(mcpConfigPath);
-          const baseServers = existingMcp?.mcpServers && typeof existingMcp.mcpServers === "object"
-            ? existingMcp.mcpServers
-            : {};
-          writeJsonAtomic(mcpConfigPath, {
-            ...(existingMcp && typeof existingMcp === "object" ? existingMcp : {}),
-            mcpServers: { ...baseServers, ...topology.mcpServers }
-          });
-        }
-      } catch {
-        // Fail open: ephemeral invocation still works when managed home config is read-only.
-      }
+    const useManagedGeminiDir = Boolean(
+      agyHomeDir
+      && (launch.apiKeyPresent || Boolean(launch.env?.GOOGLE_GEMINI_BASE_URL) || Boolean(this.env?.OPL_AGY_HOME?.trim()))
+    );
+    if (agyHomeDir && (useManagedGeminiDir || fs.existsSync(agyHomeDir))) {
+      await prepareAgyManagedHome({
+        agyHomeDir,
+        stateDir: this.stateDir,
+        env: this.env,
+        topology
+      }).catch(() => null);
     }
 
-    fs.mkdirSync(this.ephemeralSettingsDir, { recursive: true });
+    const resolvedCtlPath = launch.env.CODEX_SUPERVISOR_CTL ?? resolveCodexSupervisorCtlPath(agyHomeDir, launch.env);
+    if (resolvedCtlPath) {
+      launch.env.CODEX_SUPERVISOR_CTL = resolvedCtlPath;
+    }
+    const resolvedDaemonPath = launch.env.CODEX_SUPERVISOR_DAEMON
+      ?? resolveCodexSupervisorScriptPath(agyHomeDir, launch.env, "bridge-daemon.mjs");
+    if (resolvedDaemonPath) {
+      launch.env.CODEX_SUPERVISOR_DAEMON = resolvedDaemonPath;
+    }
+
+    const codexDelegationUnavailable = priorTurns.length === 0 && launch.env.OPL_CODEX_DELEGATION_UNAVAILABLE === "1";
+    const contextualPrompt = buildUnifiedPromptInjection({
+      prompt,
+      inputs,
+      agentSelection: isNewThread ? agentSelection : undefined,
+      turnAgentSelection: isNewThread ? turnAgentSelection : (turnAgentSelection ?? agentSelection),
+      additionalInstructions: isNewThread ? additionalInstructions : undefined,
+      codexDelegationUnavailable,
+      codexSupervisorCtlPath:
+        priorTurns.length === 0 && !codexDelegationUnavailable && resolvedCtlPath
+          ? resolvedCtlPath
+          : undefined,
+      handoffSummary,
+      timeContext
+    });
+
+    await fs.promises.mkdir(this.ephemeralSettingsDir, { recursive: true });
     const settingsFilePath = path.join(this.ephemeralSettingsDir, `settings-${turnId}.json`);
-    writeJsonAtomic(settingsFilePath, launch.apiKeyPresent || Boolean(launch.env?.GOOGLE_GEMINI_BASE_URL) ? { modelProvider: "gemini" } : {});
+    await writeJsonAtomicIfChanged(
+      settingsFilePath,
+      launch.apiKeyPresent || Boolean(launch.env?.GOOGLE_GEMINI_BASE_URL) ? { modelProvider: "gemini" } : {}
+    );
 
     const cliArgs = [
       "--print=",
+      "--no-server",
+      ...(useManagedGeminiDir ? [`--gemini_dir=${agyHomeDir}`] : []),
       "--input-format", "stream-json",
       "--output-format", "stream-json",
       "--model", resolvedModel,
@@ -1074,9 +1550,21 @@ export class AgyStreamTransport extends EventEmitter {
       ...mapPermissionsToAgyFlags(permissions),
       "--settings", settingsFilePath,
       "--add-dir", workingDirectory,
-      ...(fs.existsSync(agyHomeDir) ? ["--add-dir", agyHomeDir] : []),
+      ...(agyHomeDir && fs.existsSync(agyHomeDir) ? ["--add-dir", agyHomeDir] : []),
       ...(existingRecord.nativeConversationId ? ["--conversation", existingRecord.nativeConversationId] : [])
     ];
+
+    let cliLaunchEnv = launch.env;
+    if (!this.runner && executable?.path && launch.env?.GOOGLE_GEMINI_BASE_URL) {
+      if (!this.gatewayBridge && !this.disposed) {
+        this.gatewayBridge = new AgyGatewayLoopbackBridge({ fetchImpl: this.fetchImpl });
+      }
+      const bridgedOrigin = await this.gatewayBridge?.ensureOrigin(launch.env.GOOGLE_GEMINI_BASE_URL)
+        .catch(() => launch.env.GOOGLE_GEMINI_BASE_URL);
+      if (bridgedOrigin && bridgedOrigin !== launch.env.GOOGLE_GEMINI_BASE_URL) {
+        cliLaunchEnv = { ...launch.env, GOOGLE_GEMINI_BASE_URL: bridgedOrigin };
+      }
+    }
 
     const activeTier = this.runner ? "custom_runner" : executable ? "agy_cli_l1" : "embedded_gemini_l2";
     const inProgressTurn = {
@@ -1111,6 +1599,7 @@ export class AgyStreamTransport extends EventEmitter {
       executablePath: executable?.path ?? null,
       cliArgs,
       launchEnv: launch.env,
+      cliLaunchEnv,
       agyHomeDir,
       priorTurns,
       workingDirectory,
@@ -1145,6 +1634,7 @@ export class AgyStreamTransport extends EventEmitter {
     executablePath,
     cliArgs,
     launchEnv,
+    cliLaunchEnv,
     agyHomeDir,
     priorTurns,
     workingDirectory,
@@ -1257,12 +1747,13 @@ export class AgyStreamTransport extends EventEmitter {
           }
         };
         try {
+          const spawnEnv = cliLaunchEnv ?? launchEnv;
           await new Promise((resolve, reject) => {
-            const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", launchEnv);
+            const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", spawnEnv);
             const launchedAtMs = Date.now();
             const child = spawn(executablePath, cliArgs, {
               cwd: workingDirectory,
-              env: launchEnv,
+              env: spawnEnv,
               stdio: ["pipe", "pipe", "pipe"]
             });
             const turnLease = managedSlot && child.pid
@@ -1444,7 +1935,7 @@ export class AgyStreamTransport extends EventEmitter {
       throw error;
     } finally {
       this.activeTurns.delete(turnId);
-      fs.rmSync(settingsFilePath, { force: true });
+      await fs.promises.rm(settingsFilePath, { force: true }).catch(() => {});
     }
 
     if (activeState.deleted || this.deletedThreadIds.has(canonicalThreadId)) {

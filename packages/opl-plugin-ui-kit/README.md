@@ -11,7 +11,7 @@ npm install @gaofeng21cn/opl-plugin-ui-kit --registry https://npm.pkg.github.com
 Peer dependencies:
 
 - `react` (`>=19.0.0`)
-- `@deepseek-ai/dsh-client-ui-primitives/client` (`0.3.0-rc.3 || >=0.3.0`)
+- `@deepseek-ai/dsh-client-ui-primitives/client` (`0.4.0-rc.2 || >=0.4.0`)
 
 ## Usage
 

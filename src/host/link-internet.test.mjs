@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter, once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile, symlink, copyFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, symlink, copyFile, chmod } from "node:fs/promises";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createLinkCompanion } from "../../plugins/core/opl-host-core/src/link-companion.mjs";
@@ -295,6 +295,7 @@ test("Gateway status and companion authorization use connected bridge RPC with p
       }
       if (params.mode === "timeout") throw Object.assign(new Error("Private backend detail"), { code: "rpc_timeout" });
       await writeFile(params.credential_file, JSON.stringify({ schema: "opl_link_remote_credentials.v1", accessToken: "private-test-secret" }), { mode: params.mode === "public" ? 0o644 : 0o600, flag: "wx" });
+      if (params.mode === "public") await chmod(params.credential_file, 0o644);
       return { ok: true, companion_authorization: { credential_written: true } };
     }
   };

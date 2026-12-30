@@ -16,6 +16,7 @@
     "./official-profile": "./official-profile.mjs",
     "./channel-bindings": "./channel-bindings.mjs",
     "./workspace-fs": "./workspace-fs.mjs",
-    "./carrier-capabilities": "./carrier-capabilities.mjs"
+    "./carrier-capabilities": "./carrier-capabilities.mjs",
+    "./flow-agy-prewarm": "./flow-agy-prewarm.mjs"
   }
 }

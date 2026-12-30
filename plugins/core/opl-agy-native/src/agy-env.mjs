@@ -179,6 +179,38 @@ function resolveCodexDelegation(stateDir, env) {
   };
 }
 
+export function resolveCodexSupervisorScriptPath(agyHomeDir, env = process.env, scriptName = "codex-ctl.mjs") {
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  const explicitOverride = scriptName === "codex-ctl.mjs"
+    ? env.CODEX_SUPERVISOR_CTL?.trim()
+    : scriptName === "bridge-daemon.mjs"
+      ? env.CODEX_SUPERVISOR_DAEMON?.trim()
+      : null;
+  const candidates = [
+    explicitOverride,
+    agyHomeDir
+      ? path.join(agyHomeDir, "config", "plugins", "codex-supervisor", "skills", "codex-supervisor", "scripts", scriptName)
+      : null,
+    home
+      ? path.join(home, ".gemini", "config", "plugins", "codex-supervisor", "skills", "codex-supervisor", "scripts", scriptName)
+      : null
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        return path.resolve(candidate);
+      }
+    } catch {
+      // Try next candidate path.
+    }
+  }
+  return null;
+}
+
+export function resolveCodexSupervisorCtlPath(agyHomeDir, env = process.env) {
+  return resolveCodexSupervisorScriptPath(agyHomeDir, env, "codex-ctl.mjs");
+}
+
 function applyDeterministicStartupFlags(nextEnv) {
   nextEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
   nextEnv.NO_UPDATE_NOTIFIER = "1";
@@ -197,8 +229,21 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     : null;
   const useManaged = Boolean(stored?.api_key) && (stored.activated === true || gatewayConnected || !manualKey);
   const { codexPath, codexHome, pathEntries } = resolveCodexDelegation(stateDir, env);
-  nextEnv.GEMINI_HOME = resolveAgyManagedHomeDir(stateDir, env);
+  const agyHomeDir = resolveAgyManagedHomeDir(stateDir, env);
+  nextEnv.GEMINI_HOME = agyHomeDir;
   nextEnv.CODEX_BRIDGE_STATE_DIR = path.join(resolveEffectiveStateDir(stateDir, env), "carriers", "codex-supervisor-state");
+  const codexSupervisorCtl = resolveCodexSupervisorScriptPath(agyHomeDir, env, "codex-ctl.mjs");
+  if (codexSupervisorCtl) {
+    nextEnv.CODEX_SUPERVISOR_CTL = codexSupervisorCtl;
+  } else {
+    delete nextEnv.CODEX_SUPERVISOR_CTL;
+  }
+  const codexSupervisorDaemon = resolveCodexSupervisorScriptPath(agyHomeDir, env, "bridge-daemon.mjs");
+  if (codexSupervisorDaemon) {
+    nextEnv.CODEX_SUPERVISOR_DAEMON = codexSupervisorDaemon;
+  } else {
+    delete nextEnv.CODEX_SUPERVISOR_DAEMON;
+  }
   if (codexPath) {
     nextEnv.CODEX_BIN = codexPath;
     nextEnv.CODEX_HOME = env.CODEX_HOME?.trim() ? env.CODEX_HOME : codexHome;
@@ -260,8 +305,6 @@ export function resolveAgyLaunchEnvironment({ stateDir, env = process.env } = {}
     };
   }
 
-  // Native AGY CLI mode (e.g., pre-logged Google subscription OAuth or local ADC):
-  // keep user's Google auth environment intact until OPL Gateway login overrides it.
   return {
     env: nextEnv,
     source: "native_agy",
