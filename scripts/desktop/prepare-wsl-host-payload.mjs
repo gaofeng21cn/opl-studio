@@ -421,6 +421,7 @@ function prepareBootstrapRuntime(staging, appRoot, frameworkRef) {
     const materialize = run(process.execPath, ['--experimental-strip-types', path.join(appRoot, 'scripts/prepare-standard-release-payload.ts'), 'studio',
       '--target-root', temporary, '--framework-ref', frameworkRef], { cwd: appRoot });
     if (!materialize) throw new Error('Frozen Framework installer materialization returned no identity');
+    fs.mkdirSync(path.join(staging, 'runtime'), { recursive: true });
     fs.copyFileSync(path.join(temporary, 'resources/opl-framework-bootstrap/opl-install.sh'), path.join(staging, 'runtime/opl-install.sh'));
     fs.mkdirSync(path.join(staging, 'resources'), { recursive: true });
     fs.cpSync(path.join(temporary, 'resources/opl-official-profile'), path.join(staging, 'resources/opl-official-profile'), { recursive: true });

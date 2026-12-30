@@ -569,6 +569,15 @@ test('validateWslHostPayload accepts guest-host.tar.zst, codex.tar.zst, and full
     // Missing full-runtime seed archive on disk must fail closed when node.source === 'full_seed'
     fs.rmSync(path.join(payloadRoot, 'full-runtime/opl-offline-seed.tar.zst'));
     assert.throws(() => validateWslHostPayload(payloadRoot, 'a'.repeat(40)), /ENOENT|Full seed payload/i);
+
+    const wslPayloadScript = fs.readFileSync(
+      path.resolve(import.meta.dirname, '../../scripts/desktop/prepare-wsl-host-payload.mjs'),
+      'utf8',
+    );
+    assert.match(
+      wslPayloadScript,
+      /fs\.mkdirSync\(path\.join\(staging,\s*'runtime'\),\s*\{\s*recursive:\s*true\s*\}\);\s*fs\.copyFileSync\(path\.join\(temporary,\s*'resources\/opl-framework-bootstrap\/opl-install\.sh'\)/,
+    );
   } finally {
     fs.rmSync(payloadRoot, { recursive: true, force: true });
   }
