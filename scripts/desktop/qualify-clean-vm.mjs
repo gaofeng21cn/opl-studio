@@ -63,6 +63,26 @@ export function buildGuestDmgAdmissionCommand(guestDmg) {
   return `/usr/bin/xattr -w com.apple.quarantine '0083;00000000;OPL-Release-Qualification;' ${dmg} && /usr/sbin/spctl --assess --type open --context context:primary-signature --verbose=2 ${dmg}`;
 }
 
+export function buildGuestFleetBridgeVerifyCommand(guestApp) {
+  const manifest = shellQuote(`${guestApp}/Contents/Resources/opl-fleet-bridge/manifest.json`);
+  const requirement = shellQuote(
+    '=anchor apple generic and identifier "io.github.gaofeng21cn.opl-fleet-bridge" and certificate leaf[subject.OU] = "SVVC4TA784" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+  );
+  return [
+    'set -eu',
+    `if [ ! -f ${manifest} ]; then printf '{"status":"not_bundled"}'; exit 0; fi`,
+    'receipt="$HOME/Library/Application Support/OPL/state/fleet-bridge-bootstrap-receipt.json"',
+    'target="/Applications/OPL Fleet Bridge.app"',
+    'ready=0',
+    'for _ in $(seq 1 60); do if [ -f "$receipt" ] && [ -d "$target" ]; then ready=1; break; fi; sleep 1; done',
+    'test "$ready" = 1',
+    `/usr/bin/codesign --verify --deep --strict -R ${requirement} "$target"`,
+    '! /usr/bin/pgrep -f "opl-agent-daemon" >/dev/null 2>&1',
+    'build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$target/Contents/Info.plist")"',
+    'printf \'{"status":"passed","build":"%s","fleetHostDefaultOff":true}\' "$build"'
+  ].join(' && ');
+}
+
 function invariant(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -361,6 +381,7 @@ export async function qualifyCleanVm(options, qualifyGuest = qualifyCleanGuest) 
           offlineDistribution: offline.checks.distribution,
           offlineNetwork: offline.checks.offlineNetwork,
           ...(offline.checks.framework_daemon_proof ? { framework_daemon_proof: offline.checks.framework_daemon_proof } : {}),
+          ...(offline.checks.fleetBridge ? { offlineFleetBridge: offline.checks.fleetBridge } : {}),
           offlineDmgAdmission: offline.checks.offlineDmgAdmission
         },
         progressEvents: [...offline.progressEvents, ...online.progressEvents]
@@ -752,8 +773,12 @@ async function qualifyCleanGuest(options, offline = false) {
           await collectGuestProof(collectFullDaemonProof, "framework_daemon_proof", "full-offline-daemon-restart");
           checks.framework_daemon_proof.network_mode = "offline";
         }
+        const offlineFleetBridge = JSON.parse(guestRun(options, ip, buildGuestFleetBridgeVerifyCommand(guestApp)).stdout);
         progress({ phase: "full-offline-first-launch", status: "passed", version });
         guestRun(options, ip, buildGuestProcessStopCommand(guestAppProcessId));
+        if (offlineFleetBridge.status === "passed") {
+          guestRun(options, ip, "pkill -TERM -f 'OPL Fleet Bridge.app/Contents/MacOS' 2>/dev/null || true; rm -rf '/Applications/OPL Fleet Bridge.app'");
+        }
         guestAppProcessId = Number(guestRun(options, ip, buildGuestLaunchCommand(launchOptions)).stdout.trim());
         invariant(Number.isSafeInteger(guestAppProcessId) && guestAppProcessId > 0, 'Guest offline relaunch did not return its process ID');
         await waitForPageReady({ port: options.cdpPort, timeoutMs: 120_000 });
@@ -761,6 +786,12 @@ async function qualifyCleanGuest(options, offline = false) {
           expression: buildFullOfflineReadinessExpression() });
         invariant(offlineRelaunch?.appVisible === true && offlineRelaunch.threadListValid === true && offlineRelaunch.simulated === false,
           `Full offline relaunch failed: ${JSON.stringify(offlineRelaunch)}`);
+        if (offlineFleetBridge.status === "passed") {
+          guestRun(options, ip, 'sleep 3 && test ! -e "/Applications/OPL Fleet Bridge.app" && test -f "$HOME/Library/Application Support/OPL/state/fleet-bridge-bootstrap-receipt.json"');
+          checks.fleetBridge = { ...offlineFleetBridge, optOutRespectedOnRelaunch: true };
+        } else {
+          checks.fleetBridge = offlineFleetBridge;
+        }
         checks.codex.offlineRelaunch = { status: 'passed', automaticUpdatesEnabled: true,
           networkPolicy: FULL_OFFLINE_NETWORK_POLICY, gatewayConfigured: false, appVisible: true,
           protocolCalls: ['thread/list'], generationRequested: false };
@@ -826,6 +857,27 @@ async function qualifyCleanGuest(options, offline = false) {
         checks.framework.status = 'passed';
       }
       checks.gateway = smoke.checks.gateway;
+      if (!options.attach && ip) {
+        const connectedFleetBridge = JSON.parse(guestRun(options, ip, buildGuestFleetBridgeVerifyCommand(guestApp)).stdout);
+        if (connectedFleetBridge.status === "passed") {
+          const linkDevices = await evaluatePage({
+            port: options.cdpPort,
+            expression: "window.oplStudio.linkCompanion.readDevices()",
+            timeoutMs: options.timeoutMs
+          });
+          invariant(
+            linkDevices?.hostMode !== "embedded",
+            `Desktop packaged app unexpectedly retained embedded linkInternet: ${JSON.stringify(linkDevices)}`
+          );
+          checks.fleetBridge = {
+            ...connectedFleetBridge,
+            desktopEmbeddedLinkRetired: true,
+            desktopLinkManaged: linkDevices?.desktopLinkManaged === true
+          };
+        } else {
+          checks.fleetBridge = connectedFleetBridge;
+        }
+      }
       checks.update = {
         status: await evaluatePage({ port: options.cdpPort, expression: "window.oplStudio.readNativeAppUpdateStatus()", timeoutMs: options.timeoutMs }),
         publicFeedChecked: false,
