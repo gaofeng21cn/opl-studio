@@ -41,3 +41,30 @@
 
 .opl-package-operation-context { display: flex; align-items: baseline; gap: 4px 20px; flex-wrap: wrap; }
 .opl-package-operation-context p { margin-block: 8px 2px; }
+
+.opl-package-operation progress {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.opl-package-operation progress::-webkit-progress-bar {
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: 999px;
+}
+.opl-package-operation progress::-webkit-progress-value {
+  background: var(--dsw-alias-state-business-primary);
+  border-radius: 999px;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.opl-package-operation[data-status="completed"] .opl-package-operation-title > span {
+  color: var(--dsw-alias-state-success-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .opl-package-operation progress::-webkit-progress-value {
+    transition: none;
+  }
+}
+

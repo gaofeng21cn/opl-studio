@@ -1030,3 +1030,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@supports (grid-template-rows: subgrid) {
+  @container runtime-page (min-width: 681px) {
+    .runtime-work-row > article,
+    .runtime-work-row > section {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      align-items: start;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opl-runtime-overview *,
+  .opl-runtime-overview *::before,
+  .opl-runtime-overview *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
