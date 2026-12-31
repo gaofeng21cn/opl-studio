@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: opl-studio-source-${{ github.ref }}
-  cancel-in-progress: true
+  group: opl-studio-source-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   source-validation:

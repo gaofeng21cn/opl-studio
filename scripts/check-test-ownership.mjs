@@ -20,7 +20,7 @@ function collectTestFiles(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const entryPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === 'node_modules') {
+      if (entry.name === 'node_modules' || entry.name === 'packaged-runtimes' || entry.name === '.worktrees') {
         continue;
       }
       files.push(...collectTestFiles(entryPath));

@@ -32,8 +32,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: opl-studio-composition-test
-  cancel-in-progress: true
+  group: opl-studio-composition-test-${{ inputs.app_ref || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   composition-test:
