@@ -33,6 +33,7 @@ jobs:
   detect:
     name: Detect changed plugins
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       plugins: ${{ steps.detect.outputs.plugins }}
       has_plugins: ${{ steps.detect.outputs.has_plugins }}

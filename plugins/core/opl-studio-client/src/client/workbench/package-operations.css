@@ -47,16 +47,19 @@
   -webkit-appearance: none;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   overflow: hidden;
   background: var(--dsw-alias-bg-layer-2);
 }
 .opl-package-operation progress::-webkit-progress-bar {
   background: var(--dsw-alias-bg-layer-2);
   border-radius: 999px;
+  corner-shape: round;
 }
 .opl-package-operation progress::-webkit-progress-value {
   background: var(--dsw-alias-state-business-primary);
   border-radius: 999px;
+  corner-shape: round;
   transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .opl-package-operation[data-status="completed"] .opl-package-operation-title > span {
