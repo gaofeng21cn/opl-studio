@@ -30,6 +30,7 @@ jobs:
     name: Freeze Preview source
     if: inputs.mode != 'promote-latest'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.cohort.outputs.version }}
       app_ref: ${{ steps.oci-inputs.outputs.app_ref }}
@@ -208,6 +209,7 @@ jobs:
     name: Verify Preview package is public
     needs: build-child
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -468,6 +470,7 @@ jobs:
     name: Point latest at qualified Preview
     if: inputs.mode == 'promote-latest'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Check out canonical Studio source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
