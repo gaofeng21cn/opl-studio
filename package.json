@@ -222,7 +222,7 @@
     "simple-icons": "16.41.0",
     "streamdown": "^2.8.3",
     "use-sync-external-store": "1.7.0",
-    "ws": "8.23.3",
+    "ws": "8.23.4",
     "zustand": "5.1.0",
     "@deepseek-ai/dsh-computer-use": "0.4.0-rc.2",
     "@deepseek-ai/dsh-cua": "0.4.0-rc.2",
