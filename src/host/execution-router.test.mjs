@@ -1555,3 +1555,56 @@ test("AgyGatewayLoopbackBridge bijectively normalizes non-base64 thoughtSignatur
   const parsedSse = JSON.parse(bodyText.trim().replace(/^data:\s*/, ""));
   assert.equal(isStrictStdBase64(parsedSse.candidates[0].content.parts[0].thoughtSignature), true);
 });
+
+test("INV-S02-11: thoughtSignature round-trip is injective for valid Base64 decoding to opl_raw_ts: prefix", () => {
+  const collidingB64 = Buffer.from("opl_raw_ts:secret", "utf8").toString("base64");
+  assert.equal(isStrictStdBase64(collidingB64), true);
+  const normalized = normalizeGeminiGatewayResponsePayload({ thoughtSignature: collidingB64 });
+  assert.notEqual(normalized.thoughtSignature, collidingB64);
+  const restored = denormalizeGeminiGatewayRequestPayload(normalized);
+  assert.equal(restored.thoughtSignature, collidingB64);
+});
+
+test("INV-S02-08: concurrent deleteThread and cross-backend sendMessage leave no orphan companion and drop deleting events", async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(process.cwd(), ".tmp-router-inv-s02-08-"));
+  t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+  const codex = createFakeCodexService(tmpDir);
+  const agy = new EventEmitter();
+  const agyThreads = new Set();
+  const deletedCompanions = [];
+  let releaseCompanion;
+  let markStarted;
+  const companionStarted = new Promise((resolve) => { markStarted = resolve; });
+  agy.transport = {
+    initialized: true,
+    sendMessage: async () => {
+      agyThreads.add("agy:orphan-1");
+      agy.emit("event", { method: "thread/started", params: { thread: { id: "agy:orphan-1" } } });
+      markStarted();
+      await new Promise((r) => { releaseCompanion = r; });
+      return { threadId: "agy:orphan-1", turnId: "agy-turn-1", finalMessage: "late" };
+    }
+  };
+  agy.threads = {
+    capabilities: () => ({ available: true }),
+    listThreads: async () => ({ data: [], nextCursor: null }),
+    readThread: async ({ threadId }) => ({ id: threadId, turns: [] }),
+    deleteThread: async ({ threadId }) => {
+      deletedCompanions.push(threadId);
+      agyThreads.delete(threadId);
+      return { threadId, deleted: true };
+    }
+  };
+  const router = new OplExecutionRouter({ codex, agy, dshHome: tmpDir, isolatedCodexFixture: true });
+  const start = await router.sendMessage({ prompt: "anchor", model: "gpt-6.2-astra" });
+  const anchorId = start.threadId;
+
+  const dispatchPromise = router.sendMessage({ threadId: anchorId, prompt: "handoff", model: "gemini-4-neon" });
+  await companionStarted;
+  await router.deleteThread({ threadId: anchorId, confirmed: true });
+  assert.equal(router.rewriteOutgoingEvent({ method: "item/agentMessage/delta", params: { threadId: anchorId, delta: "late" } }), null);
+  releaseCompanion();
+  await assert.rejects(() => dispatchPromise, (err) => err?.code === "thread_not_found");
+  assert.ok(deletedCompanions.includes("agy:orphan-1"), `expected orphan companion cleanup, got ${deletedCompanions}`);
+  assert.equal(agyThreads.has("agy:orphan-1"), false);
+});

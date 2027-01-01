@@ -414,3 +414,56 @@ test("macOS ultra-22 arm64 embedded archive extracts cleanly and vendor opl-link
     `Expected vendored opl-link-host >= 1.2.2, got ${provenance.package_version}`
   );
 });
+
+test("INV-S10-07: Windows SemVer carry/prerelease collision guard and optional Ed25519 manifest signature check", async (t) => {
+  const { buildFromSemver, compareSemver } = await import("./fleet-bridge-bootstrap.mjs");
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  assert.equal(buildFromSemver("0.99.100"), null);
+  assert.equal(buildFromSemver("1.0.0-r1"), null);
+  assert.equal(buildFromSemver("1.0.14"), 1001400n);
+  assert.equal(compareSemver("1.0.0-r2", "0.99.100-r1"), 1);
+  assert.equal(compareSemver("1.0.0", "1.0.0-rc.1"), 1);
+
+  const live = await windowsFixture(t, { current: 1001400, slotAlive: false, extractedVersion: "1.0.16" });
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const pubPem = publicKey.export({ type: "spki", format: "pem" });
+  const bytes = Buffer.from("signed-windows-zip-bytes");
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const baseManifest = {
+    schema: "opl_fleet_bridge_embedded_bundle.v1",
+    platform: "win32",
+    arch: "x64",
+    version: "1.0.16",
+    build: "1001600",
+    archive_name: "OPL-Fleet-Bridge-Windows-Embedded.zip",
+    size_bytes: bytes.length,
+    sha256: sha
+  };
+  const payload = Buffer.from(JSON.stringify({
+    schema: baseManifest.schema,
+    platform: baseManifest.platform,
+    arch: baseManifest.arch,
+    version: baseManifest.version,
+    build: baseManifest.build,
+    archive_name: baseManifest.archive_name,
+    size_bytes: String(baseManifest.size_bytes),
+    sha256: baseManifest.sha256
+  }), "utf8");
+  const validSig = sign(null, payload, privateKey).toString("base64");
+
+  const unsignedRes = await checkAndUpgradeWindowsFleetBridge({
+    ...live.options,
+    windowsPublicKeyPem: pubPem,
+    fetchImpl: async () => ({ ok: true, json: async () => baseManifest })
+  });
+  assert.deepEqual(unsignedRes, { status: "failed", reason: "signature_invalid" });
+
+  const signedRes = await checkAndUpgradeWindowsFleetBridge({
+    ...live.options,
+    windowsPublicKeyPem: pubPem,
+    fetchImpl: async (url) => url.endsWith(".manifest.json")
+      ? { ok: true, json: async () => ({ ...baseManifest, signature: validSig }) }
+      : { ok: true, arrayBuffer: async () => bytes }
+  });
+  assert.deepEqual(signedRes, { status: "upgraded", build: "1001600" });
+});

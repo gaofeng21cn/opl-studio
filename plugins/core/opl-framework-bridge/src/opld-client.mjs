@@ -214,11 +214,33 @@ export class OpldClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       if (!socket || socket.destroyed || socket.writableEnded) return reject(new OpldRpcError("Socket not connected", { code: "connection_closed" }));
       const id = this.#nextId++;
-      const timer = timeoutMs === null ? null : setTimeout(() => { this.#pending.delete(id); this.#syncSocketRef(); reject(new OpldRpcError(`RPC timeout calling ${method}`, { code: "rpc_timeout" })); }, timeoutMs);
+      const settleFailure = (err) => {
+        const pending = this.#pending.get(id);
+        if (!pending) return;
+        this.#pending.delete(id);
+        clearTimeout(pending.timer);
+        this.#syncSocketRef();
+        pending.reject(err);
+      };
+      const timer = timeoutMs === null ? null : setTimeout(() => {
+        settleFailure(new OpldRpcError(`RPC timeout calling ${method}`, { code: "rpc_timeout" }));
+      }, timeoutMs);
       timer?.unref?.();
       this.#pending.set(id, { resolve, reject, timer, socket });
       this.#syncSocketRef();
-      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      try {
+        socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`, (writeErr) => {
+          if (writeErr) {
+            settleFailure(new OpldRpcError(writeErr.message ?? "Socket write failed", {
+              code: writeErr.code ?? "connection_closed",
+            }));
+          }
+        });
+      } catch (syncErr) {
+        settleFailure(new OpldRpcError(syncErr?.message ?? "Socket write threw", {
+          code: syncErr?.code ?? "connection_closed",
+        }));
+      }
     });
   }
 

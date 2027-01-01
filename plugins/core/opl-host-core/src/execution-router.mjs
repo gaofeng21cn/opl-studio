@@ -237,6 +237,8 @@ export class OplExecutionRouter {
     this.handoffIndexFile = path.join(indexRoot, "thread-handoff-index.json");
     this.activeCompanionRewrites = new Map();
     this.deletedAnchors = new Set();
+    this.anchorDeleteEpochs = new Map();
+    this.inFlightDispatches = new Map();
     this.anchorLocks = new Map();
   }
 
@@ -361,12 +363,15 @@ export class OplExecutionRouter {
     if (!rawThreadId) return sanitizeEventForDisplay(event);
     const anchorThreadId = this.activeCompanionRewrites.get(rawThreadId);
     if (!anchorThreadId) {
+      if (this.deletedAnchors.has(rawThreadId) || this.#getAnchorRecord(rawThreadId)?.status === "deleting") {
+        return null;
+      }
       if (event.method === "thread/started" && this.#hiddenThreadIds().has(rawThreadId)) {
         return null;
       }
       return sanitizeEventForDisplay(event);
     }
-    if (this.deletedAnchors.has(anchorThreadId)) {
+    if (this.deletedAnchors.has(anchorThreadId) || this.#getAnchorRecord(anchorThreadId)?.status === "deleting") {
       return null;
     }
     if (event.method === "thread/started") {
@@ -645,7 +650,7 @@ export class OplExecutionRouter {
           }
         }
       }
-      if (handoff || liveCompanionId) {
+      if (handoff || liveCompanionId || (this.inFlightDispatches.get(anchorThreadId) ?? 0) > 0) {
         this.#upsertAnchorRecord(
           anchorThreadId,
           (curr) => ({
@@ -663,12 +668,13 @@ export class OplExecutionRouter {
       } catch (err) {
         if (handoff) {
           this.#upsertAnchorRecord(anchorThreadId, () => handoff, { allowDeleting: true });
-        } else if (liveCompanionId) {
+        } else if (liveCompanionId || (this.inFlightDispatches.get(anchorThreadId) ?? 0) > 0) {
           this.#deleteAnchorRecord(anchorThreadId);
         }
         throw err;
       }
       this.deletedAnchors.add(anchorThreadId);
+      this.anchorDeleteEpochs.set(anchorThreadId, (this.anchorDeleteEpochs.get(anchorThreadId) ?? 0) + 1);
       const latestHandoff = this.#getAnchorRecord(anchorThreadId);
       const companionToDelete = latestHandoff?.companionThreadId ?? liveCompanionId;
       let companionDeleted = true;
@@ -689,7 +695,7 @@ export class OplExecutionRouter {
           }
         }
       }
-      if (companionDeleted) {
+      if (companionDeleted && (this.inFlightDispatches.get(anchorThreadId) ?? 0) === 0) {
         this.#deleteAnchorRecord(anchorThreadId);
       }
       return primaryResult;
@@ -756,135 +762,223 @@ export class OplExecutionRouter {
 
     const anchorThreadId = payload.threadId;
     const primaryBackend = isAgyThreadId(anchorThreadId) ? "agy_cli" : "codex_cli";
-    const existingHandoff = this.#getAnchorRecord(anchorThreadId);
-
-    // Case 2: Same backend as anchor, and never handed off before -> pure zero-overhead fast path!
-    if (targetBackend === primaryBackend && !existingHandoff) {
-      const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
-      return sanitizeMessageResultForDisplay(await owner.transport[mode](payload));
-    }
-
-    // Case 3: Cross-backend turn OR returning to primary backend after a companion turn!
-    const unifiedThread = await this.readThread({ threadId: anchorThreadId, includeTurns: true });
-    const anchorWorkspace = unifiedThread?.cwd || unifiedThread?.workspace;
-    const needsContextSummary = !existingHandoff || existingHandoff.lastBackend !== targetBackend;
-    const handoffSummary = needsContextSummary
-      ? [
-          anchorWorkspace ? `Workspace: ${anchorWorkspace}` : "",
-          summarizeTurnsForHandoff(unifiedThread?.turns ?? [])
-        ].filter(Boolean).join("\n\n")
-      : "";
-
-    const seedLedger = (priorLedger) => {
-      const priorById = new Map();
-      for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
-        if (item?.turnId) priorById.set(item.turnId, item);
+    const { existingHandoff, startDeleteEpoch } = await this.#withAnchorLock(anchorThreadId, async () => {
+      const handoff = this.#getAnchorRecord(anchorThreadId);
+      if (this.deletedAnchors.has(anchorThreadId) || handoff?.status === "deleting") {
+        throw new ThreadAdapterError("thread_not_found", `Thread ${anchorThreadId} is deleting or deleted`, { threadId: anchorThreadId }, 404);
       }
-      const merged = [];
-      const seen = new Set();
-      for (const turn of Array.isArray(unifiedThread?.turns) ? unifiedThread.turns : []) {
-        if (!turn?.id || seen.has(turn.id)) continue;
-        seen.add(turn.id);
-        merged.push(
-          priorById.get(turn.id) ?? {
-            turnId: turn.id,
-            backend: primaryBackend,
-            threadId: anchorThreadId
-          }
-        );
-      }
-      for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
-        if (item?.turnId && !seen.has(item.turnId)) {
-          seen.add(item.turnId);
-          merged.push(item);
+      this.inFlightDispatches.set(anchorThreadId, (this.inFlightDispatches.get(anchorThreadId) ?? 0) + 1);
+      return {
+        existingHandoff: handoff,
+        startDeleteEpoch: this.anchorDeleteEpochs.get(anchorThreadId) ?? 0
+      };
+    });
+
+    const isAnchorDeletedNow = () =>
+      this.deletedAnchors.has(anchorThreadId)
+      || (this.anchorDeleteEpochs.get(anchorThreadId) ?? 0) !== startDeleteEpoch
+      || this.#getAnchorRecord(anchorThreadId)?.status === "deleting";
+
+    const reapOrphanCompanion = async (orphanId, owner) => {
+      if (!orphanId) return;
+      this.activeCompanionRewrites.delete(orphanId);
+      let deleted = true;
+      try {
+        await owner.threads.deleteThread({ threadId: orphanId, confirmed: true });
+      } catch (err) {
+        if (
+          err?.code !== "thread_not_found"
+          && err?.status !== 404
+          && !/not found|unknown/i.test(String(err?.message ?? ""))
+        ) {
+          deleted = false;
         }
       }
-      return merged;
-    };
-
-    if (targetBackend === primaryBackend) {
-      const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
-      const enrichedPayload = handoffSummary
-        ? primaryBackend === "agy_cli"
-          ? { ...payload, handoffSummary }
-          : {
-              ...payload,
-              prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}`
-            }
-        : payload;
-      const response = await owner.transport[mode](enrichedPayload);
-      this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
-        ...curr,
-        lastBackend: targetBackend,
-        turnLedger: [
-          ...seedLedger(curr.turnLedger),
-          { turnId: response.turnId, backend: targetBackend, threadId: anchorThreadId }
-        ]
-      }));
-      return sanitizeMessageResultForDisplay(response);
-    }
-
-    // Executing on the companion backend!
-    const companionOwner = targetBackend === "agy_cli" ? this.agy : this.codex;
-    const companionThreadId = existingHandoff?.companionThreadId ?? null;
-    if (companionThreadId) {
-      this.activeCompanionRewrites.set(companionThreadId, anchorThreadId);
-    }
-
-    const companionPayload = {
-      ...payload,
-      threadId: companionThreadId ?? undefined,
-      ...(companionThreadId ? { cwd: undefined, agentSelection: undefined, turnAgentSelection: payload.turnAgentSelection ?? payload.agentSelection } : { cwd: anchorWorkspace || payload.cwd }),
-      ...(targetBackend === "agy_cli"
-        ? { handoffSummary }
-        : handoffSummary
-          ? { prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}` }
-          : {})
-    };
-
-    const onCompanionThreadStarted = (event) => {
-      if (event?.method === "thread/started" && event?.params?.thread?.id && !companionThreadId) {
-        const startedCompanionId = event.params.thread.id;
-        this.activeCompanionRewrites.set(startedCompanionId, anchorThreadId);
-        this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
-          ...curr,
-          companionThreadId: curr.companionThreadId ?? startedCompanionId
-        }));
+      if (!deleted) {
+        this.#upsertAnchorRecord(
+          anchorThreadId,
+          (curr) => ({
+            ...curr,
+            companionThreadId: orphanId,
+            status: "deleting",
+            deletingAt: Math.floor(Date.now() / 1000)
+          }),
+          { allowDeleting: true }
+        );
       }
     };
-    companionOwner.on("event", onCompanionThreadStarted);
 
     try {
-      const response = await companionOwner.transport[mode](companionPayload);
-      const resolvedCompanionId = response.threadId;
-      if (resolvedCompanionId) {
-        this.activeCompanionRewrites.set(resolvedCompanionId, anchorThreadId);
+      // Case 2: Same backend as anchor, and never handed off before -> pure zero-overhead fast path!
+      if (targetBackend === primaryBackend && !existingHandoff) {
+        const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
+        return sanitizeMessageResultForDisplay(await owner.transport[mode](payload));
       }
-      this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
-        ...curr,
-        companionThreadId: resolvedCompanionId ?? curr.companionThreadId,
-        lastBackend: targetBackend,
-        turnLedger: [
-          ...seedLedger(curr.turnLedger),
-          { turnId: response.turnId, backend: targetBackend, threadId: resolvedCompanionId }
-        ]
-      }));
 
-      const canonicalThread = mode === "sendMessage"
-        ? await this.readThread({ threadId: anchorThreadId, includeTurns: true })
-        : undefined;
+      // Case 3: Cross-backend turn OR returning to primary backend after a companion turn!
+      const unifiedThread = await this.readThread({ threadId: anchorThreadId, includeTurns: true });
+      if (isAnchorDeletedNow()) {
+        throw new ThreadAdapterError("thread_not_found", `Thread ${anchorThreadId} was deleted`, { threadId: anchorThreadId }, 404);
+      }
+      const anchorWorkspace = unifiedThread?.cwd || unifiedThread?.workspace;
+      const needsContextSummary = !existingHandoff || existingHandoff.lastBackend !== targetBackend;
+      const handoffSummary = needsContextSummary
+        ? [
+            anchorWorkspace ? `Workspace: ${anchorWorkspace}` : "",
+            summarizeTurnsForHandoff(unifiedThread?.turns ?? [])
+          ].filter(Boolean).join("\n\n")
+        : "";
 
-      return sanitizeMessageResultForDisplay({
-        ...response,
-        threadId: anchorThreadId,
-        companionThreadId: resolvedCompanionId,
-        ...(canonicalThread ? {
-          canonicalThread,
-          canonicalThreadReadback: { thread: canonicalThread }
-        } : {})
-      });
+      const seedLedger = (priorLedger) => {
+        const priorById = new Map();
+        for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
+          if (item?.turnId) priorById.set(item.turnId, item);
+        }
+        const merged = [];
+        const seen = new Set();
+        for (const turn of Array.isArray(unifiedThread?.turns) ? unifiedThread.turns : []) {
+          if (!turn?.id || seen.has(turn.id)) continue;
+          seen.add(turn.id);
+          merged.push(
+            priorById.get(turn.id) ?? {
+              turnId: turn.id,
+              backend: primaryBackend,
+              threadId: anchorThreadId
+            }
+          );
+        }
+        for (const item of Array.isArray(priorLedger) ? priorLedger : []) {
+          if (item?.turnId && !seen.has(item.turnId)) {
+            seen.add(item.turnId);
+            merged.push(item);
+          }
+        }
+        return merged;
+      };
+
+      if (targetBackend === primaryBackend) {
+        const owner = primaryBackend === "agy_cli" ? this.agy : this.codex;
+        const enrichedPayload = handoffSummary
+          ? primaryBackend === "agy_cli"
+            ? { ...payload, handoffSummary }
+            : {
+                ...payload,
+                prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}`
+              }
+          : payload;
+        const response = await owner.transport[mode](enrichedPayload);
+        if (!isAnchorDeletedNow()) {
+          this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+            ...curr,
+            lastBackend: targetBackend,
+            turnLedger: [
+              ...seedLedger(curr.turnLedger),
+              { turnId: response.turnId, backend: targetBackend, threadId: anchorThreadId }
+            ]
+          }));
+        }
+        return sanitizeMessageResultForDisplay(response);
+      }
+
+      // Executing on the companion backend!
+      const companionOwner = targetBackend === "agy_cli" ? this.agy : this.codex;
+      const companionThreadId = existingHandoff?.companionThreadId ?? null;
+      if (companionThreadId) {
+        this.activeCompanionRewrites.set(companionThreadId, anchorThreadId);
+      }
+
+      const companionPayload = {
+        ...payload,
+        threadId: companionThreadId ?? undefined,
+        ...(companionThreadId ? { cwd: undefined, agentSelection: undefined, turnAgentSelection: payload.turnAgentSelection ?? payload.agentSelection } : { cwd: anchorWorkspace || payload.cwd }),
+        ...(targetBackend === "agy_cli"
+          ? { handoffSummary }
+          : handoffSummary
+            ? { prompt: `<opl_cross_backend_handoff>\n${handoffSummary}\n</opl_cross_backend_handoff>\n\n${payload.prompt ?? ""}` }
+            : {})
+      };
+
+      const lateStartedCompanions = new Set();
+      const onCompanionThreadStarted = (event) => {
+        if (event?.method === "thread/started" && event?.params?.thread?.id && !companionThreadId) {
+          const startedCompanionId = event.params.thread.id;
+          if (isAnchorDeletedNow()) {
+            lateStartedCompanions.add(startedCompanionId);
+            return;
+          }
+          this.activeCompanionRewrites.set(startedCompanionId, anchorThreadId);
+          this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+            ...curr,
+            companionThreadId: curr.companionThreadId ?? startedCompanionId
+          }));
+        }
+      };
+      companionOwner.on("event", onCompanionThreadStarted);
+
+      try {
+        const response = await companionOwner.transport[mode](companionPayload);
+        const resolvedCompanionId = response.threadId;
+        const deletedDuringRun = await this.#withAnchorLock(anchorThreadId, async () => {
+          if (isAnchorDeletedNow()) {
+            if (resolvedCompanionId) lateStartedCompanions.add(resolvedCompanionId);
+            return true;
+          }
+          if (resolvedCompanionId) {
+            this.activeCompanionRewrites.set(resolvedCompanionId, anchorThreadId);
+          }
+          this.#upsertAnchorRecord(anchorThreadId, (curr) => ({
+            ...curr,
+            companionThreadId: resolvedCompanionId ?? curr.companionThreadId,
+            lastBackend: targetBackend,
+            turnLedger: [
+              ...seedLedger(curr.turnLedger),
+              { turnId: response.turnId, backend: targetBackend, threadId: resolvedCompanionId }
+            ]
+          }));
+          return false;
+        });
+
+        if (deletedDuringRun) {
+          for (const orphanId of lateStartedCompanions) {
+            await reapOrphanCompanion(orphanId, companionOwner);
+          }
+          throw new ThreadAdapterError("thread_not_found", `Thread ${anchorThreadId} was deleted during dispatch`, { threadId: anchorThreadId }, 404);
+        }
+
+        const canonicalThread = mode === "sendMessage"
+          ? await this.readThread({ threadId: anchorThreadId, includeTurns: true })
+          : undefined;
+
+        return sanitizeMessageResultForDisplay({
+          ...response,
+          threadId: anchorThreadId,
+          companionThreadId: resolvedCompanionId,
+          ...(canonicalThread ? {
+            canonicalThread,
+            canonicalThreadReadback: { thread: canonicalThread }
+          } : {})
+        });
+      } finally {
+        companionOwner.off("event", onCompanionThreadStarted);
+        if (isAnchorDeletedNow() && lateStartedCompanions.size > 0) {
+          for (const orphanId of lateStartedCompanions) {
+            await reapOrphanCompanion(orphanId, companionOwner);
+          }
+        }
+      }
     } finally {
-      companionOwner.off("event", onCompanionThreadStarted);
+      await this.#withAnchorLock(anchorThreadId, async () => {
+        const remaining = (this.inFlightDispatches.get(anchorThreadId) ?? 1) - 1;
+        if (remaining <= 0) {
+          this.inFlightDispatches.delete(anchorThreadId);
+          const rec = this.#getAnchorRecord(anchorThreadId);
+          if (rec?.status === "deleting" && !rec.companionThreadId) {
+            this.#deleteAnchorRecord(anchorThreadId);
+          }
+        } else {
+          this.inFlightDispatches.set(anchorThreadId, remaining);
+        }
+      });
     }
   }
 }
