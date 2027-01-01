@@ -14,7 +14,7 @@ test("default validation is source-only and does not build a release carrier", a
   assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
   assert.deepEqual(Object.keys(workflow.jobs), ["source-validation"]);
   const job = workflow.jobs["source-validation"];
-  assert.equal(job["runs-on"], "ubuntu-24.04");
+  assert.equal(job["runs-on"], "ubuntu-24.04-arm");
   const pnpmSetupIndex = job.steps.findIndex((step) => step.uses?.startsWith("pnpm/action-setup@"));
   const validationIndex = job.steps.findIndex((step) => step.run === "npm run test:source");
   assert.ok(pnpmSetupIndex >= 0 && pnpmSetupIndex < validationIndex);
