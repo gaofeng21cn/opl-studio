@@ -36,8 +36,12 @@ export function normalizeGeminiGatewayResponsePayload(payload) {
   }
   const result = {};
   for (const [key, val] of Object.entries(payload)) {
-    if ((key === "thoughtSignature" || key === "thought_signature") && typeof val === "string" && val.length > 0 && !isStrictStdBase64(val)) {
-      result[key] = Buffer.from(`${OPL_RAW_THOUGHT_SIGNATURE_PREFIX}${val}`, "utf8").toString("base64");
+    if ((key === "thoughtSignature" || key === "thought_signature") && typeof val === "string" && val.length > 0) {
+      const needsEscape = !isStrictStdBase64(val)
+        || Buffer.from(val, "base64").toString("utf8").startsWith(OPL_RAW_THOUGHT_SIGNATURE_PREFIX);
+      result[key] = needsEscape
+        ? Buffer.from(`${OPL_RAW_THOUGHT_SIGNATURE_PREFIX}${val}`, "utf8").toString("base64")
+        : val;
     } else {
       result[key] = normalizeGeminiGatewayResponsePayload(val);
     }

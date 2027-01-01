@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, verify as cryptoVerify } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, mkdtemp, readFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -24,11 +24,87 @@ function spawnDetachedCommand(command, args, { env } = {}) {
   return child;
 }
 
-function buildFromSemver(version) {
-  const parts = String(version ?? "").trim().split(".");
-  if (parts.length < 3 || !parts.slice(0, 3).every(part => /^\d+$/.test(part))) return null;
-  const [major, minor, patch] = parts.slice(0, 3).map(Number);
-  return BigInt(major) * 1000000n + BigInt(minor) * 10000n + BigInt(patch) * 100n;
+export function parseSemver(version) {
+  const raw = String(version ?? "").trim().replace(/^v/i, "");
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(raw);
+  if (!match) return null;
+  const major = BigInt(match[1]);
+  const minor = BigInt(match[2]);
+  const patch = BigInt(match[3]);
+  const prerelease = match[4] ? match[4].split(".") : [];
+  return { major, minor, patch, prerelease };
+}
+
+export function compareSemver(a, b) {
+  const pa = typeof a === "string" ? parseSemver(a) : a;
+  const pb = typeof b === "string" ? parseSemver(b) : b;
+  if (!pa || !pb) return null;
+  for (const key of ["major", "minor", "patch"]) {
+    if (pa[key] !== pb[key]) return pa[key] > pb[key] ? 1 : -1;
+  }
+  const preA = pa.prerelease ?? [];
+  const preB = pb.prerelease ?? [];
+  if (preA.length === 0 && preB.length === 0) return 0;
+  if (preA.length === 0) return 1;
+  if (preB.length === 0) return -1;
+  const len = Math.max(preA.length, preB.length);
+  for (let i = 0; i < len; i += 1) {
+    if (i >= preA.length) return -1;
+    if (i >= preB.length) return 1;
+    const sa = preA[i];
+    const sb = preB[i];
+    if (sa === sb) continue;
+    const na = /^\d+$/.test(sa);
+    const nb = /^\d+$/.test(sb);
+    if (na && nb) return BigInt(sa) > BigInt(sb) ? 1 : -1;
+    if (na !== nb) return na ? -1 : 1;
+    return sa > sb ? 1 : -1;
+  }
+  return 0;
+}
+
+export function buildFromSemver(version) {
+  const parsed = parseSemver(version);
+  if (!parsed) return null;
+  // Reject values that would collide via base-100 carry or prerelease suffix stripping.
+  if (parsed.minor >= 100n || parsed.patch >= 100n || parsed.prerelease.length > 0) return null;
+  return parsed.major * 1000000n + parsed.minor * 10000n + parsed.patch * 100n;
+}
+
+function canonicalWindowsManifestSignaturePayload(manifest) {
+  const archiveSha = String(manifest.archive?.sha256 ?? manifest.archive_sha256 ?? manifest.sha256 ?? "")
+    .replace(/^sha256:/i, "")
+    .toLowerCase();
+  const archiveSize = String(manifest.archive?.size_bytes ?? manifest.archive_size_bytes ?? manifest.size_bytes ?? "");
+  return Buffer.from(
+    JSON.stringify({
+      schema: manifest.schema ?? "",
+      platform: manifest.platform ?? "",
+      arch: manifest.arch ?? "",
+      version: manifest.version ?? "",
+      build: String(manifest.build ?? ""),
+      archive_name: manifest.archive_name ?? windowsArchiveName,
+      size_bytes: archiveSize,
+      sha256: archiveSha
+    }),
+    "utf8"
+  );
+}
+
+function verifyWindowsManifestSignature(manifest, { publicKeyPem, requireSignature = false } = {}) {
+  const rawSig = typeof manifest?.signature === "string" ? manifest.signature.trim() : "";
+  if (!publicKeyPem) {
+    return !requireSignature;
+  }
+  if (!rawSig) return false;
+  try {
+    const payload = canonicalWindowsManifestSignaturePayload(manifest);
+    const sigBuf = Buffer.from(rawSig, "base64");
+    if (sigBuf.length === 0) return false;
+    return cryptoVerify(null, payload, publicKeyPem, sigBuf);
+  } catch {
+    return false;
+  }
 }
 
 export function resolveWindowsFleetBridgePaths({ homeDir = os.homedir(), env = process.env } = {}) {
@@ -370,7 +446,10 @@ export async function checkAndUpgradeWindowsFleetBridge({
   fetchImpl = fetch,
   runCommand = exec,
   spawnDetached = spawnDetachedCommand,
-  checkPid = isProcessAlive
+  checkPid = isProcessAlive,
+  windowsPublicKeyPem,
+  requireSignature = false,
+  verifyWindowsSignature
 } = {}) {
   const paths = resolveWindowsFleetBridgePaths({ homeDir, env });
   const target = paths.installDir;
@@ -411,7 +490,24 @@ export async function checkAndUpgradeWindowsFleetBridge({
     }
 
     const incoming = buildNumber(manifest.build);
-    if (await readWindowsInstalledBuild(target) >= incoming) {
+    const effectivePubKey = windowsPublicKeyPem ?? env.OPL_FLEET_BRIDGE_WINDOWS_PUBKEY?.trim() ?? "";
+    const enforceSignature = requireSignature === true || Boolean(effectivePubKey);
+    if (!verifyWindowsManifestSignature(manifest, { publicKeyPem: effectivePubKey, requireSignature: enforceSignature })) {
+      return { status: "failed", reason: "signature_invalid" };
+    }
+    if (typeof verifyWindowsSignature === "function") {
+      const ok = await verifyWindowsSignature(manifest);
+      if (!ok) return { status: "failed", reason: "signature_invalid" };
+    }
+    const installedProduct = await readJsonSafe(path.join(target, "product-version.json"));
+    const currentInstalledBuild = await readWindowsInstalledBuild(target);
+    const semverCmp = manifest.version && installedProduct?.version
+      ? compareSemver(installedProduct.version, manifest.version)
+      : null;
+    if (currentInstalledBuild !== null && currentInstalledBuild >= incoming && (semverCmp === null || semverCmp >= 0)) {
+      return { status: "current" };
+    }
+    if (currentInstalledBuild === null && semverCmp !== null && semverCmp >= 0) {
       return { status: "current" };
     }
     const declaredArchive = typeof manifest.archive_name === "string" && manifest.archive_name.trim()

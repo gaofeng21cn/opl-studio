@@ -1751,16 +1751,50 @@ export class AgyStreamTransport extends EventEmitter {
           await new Promise((resolve, reject) => {
             const managedSlot = inspectManagedExecutableSlot(executablePath, "agy", spawnEnv);
             const launchedAtMs = Date.now();
+            const isPosix = process.platform !== "win32";
             const child = spawn(executablePath, cliArgs, {
               cwd: workingDirectory,
               env: spawnEnv,
-              stdio: ["pipe", "pipe", "pipe"]
+              stdio: ["pipe", "pipe", "pipe"],
+              ...(isPosix ? { detached: true } : {})
             });
             const turnLease = managedSlot && child.pid
               ? acquireManagedEngineProcessLease({ ...managedSlot, pid: child.pid })
               : null;
+            let killEscalationTimer = null;
+            const clearKillEscalationTimer = () => {
+              if (killEscalationTimer) {
+                clearTimeout(killEscalationTimer);
+                killEscalationTimer = null;
+              }
+            };
+            const sendSignalToChildGroup = (signal) => {
+              if (isPosix && child.pid > 0) {
+                try {
+                  process.kill(-child.pid, signal);
+                  return;
+                } catch {}
+              }
+              try {
+                if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+              } catch {}
+            };
+            child.once("exit", clearKillEscalationTimer);
+            child.once("close", clearKillEscalationTimer);
+            child.once("error", clearKillEscalationTimer);
             activeState.abort = () => {
-              if (child.exitCode === null) child.kill("SIGTERM");
+              if (child.exitCode === null && child.signalCode === null) {
+                sendSignalToChildGroup("SIGTERM");
+                if (!killEscalationTimer) {
+                  killEscalationTimer = setTimeout(() => {
+                    killEscalationTimer = null;
+                    if (child.exitCode === null && child.signalCode === null) {
+                      sendSignalToChildGroup("SIGKILL");
+                    }
+                  }, 500);
+                  killEscalationTimer.unref?.();
+                }
+              }
             };
             let stderrTail = "";
             let buffered = "";
