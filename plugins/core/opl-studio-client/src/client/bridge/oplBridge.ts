@@ -19,7 +19,6 @@ import { createPlaceholderActionReceipt, normalizeActionReceipt } from "./oplBri
 import { normalizeCodexCapabilityCatalog, normalizeCodexModelCatalog, normalizeCodexPermissionProfileCatalog, normalizePickedInputs, normalizeSendMessageResponse } from "./oplBridge-normalizers-codex";
 import { normalizeBridgeEvent } from "@gaofeng21cn/opl-host-contracts/events";
 import type { OplBridge, OplStudioSurface } from "@gaofeng21cn/opl-host-contracts";
-import type { ThreadWorkspaceGit } from "@gaofeng21cn/opl-host-contracts";
 import type {
   SetArchivedRequest,
   ThreadForkRequest,

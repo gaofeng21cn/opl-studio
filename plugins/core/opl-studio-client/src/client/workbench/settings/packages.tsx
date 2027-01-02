@@ -68,13 +68,6 @@ export function packageActionLabel(action: PackageLifecycleActionRef, locale: Wo
   return labels[action.kind][locale === "zh" ? 0 : 1];
 }
 
-export function booleanStateLabel(value: boolean | null, locale: WorkbenchSettings["locale"]): string {
-  if (value === null) return locale === "zh" ? "待确认" : "Not available";
-  return value
-    ? (locale === "zh" ? "是" : "Yes")
-    : (locale === "zh" ? "否" : "No");
-}
-
 export function agentPackagePresentationStatus(item: AgentPackageLifecycleRef): string {
   if (item.installed === false) return "not_installed";
   if (item.installed === null) return "checking";
@@ -159,13 +152,6 @@ export function agentAvailabilityDetail(item: AgentPackageLifecycleRef, locale: 
   return zh ? "状态来自本机安装与运行检查。" : "Based on local installation and runtime checks.";
 }
 
-export function packageSourceLabel(source: string, locale: WorkbenchSettings["locale"]): string {
-  if (/local|checkout|git|developer/.test(source)) return locale === "zh" ? "本地开发源" : "Local development source";
-  if (/package_channel|ghcr|oci|registry|managed/.test(source)) return locale === "zh" ? "软件包发布源" : "Package release source";
-  if (/native|codex/.test(source)) return locale === "zh" ? "执行平台安装" : "Execution platform";
-  return locale === "zh" ? "已登记来源" : "Registered source";
-}
-
 export function packageAccessStatusLabel(access: AgentPackageAccessRef | undefined, locale: WorkbenchSettings["locale"]): string {
   const zh = locale === "zh";
   if (!access) return zh ? "访问状态尚未返回" : "Access status not reported";
@@ -226,11 +212,6 @@ export function PackageCatalog(props: import("../../composition/dshPluginManager
 export function packagePresentLocally(item: Pick<AgentPackageLifecycleRef, "installed" | "localInstallations" | "readiness">): boolean {
   return item.installed === true || Boolean(item.readiness.present === true || item.localInstallations?.length);
 }
-
-export function packageLocalVersion(item: Pick<AgentPackageLifecycleRef, "installedVersion" | "localInstallations">): string | undefined {
-  return item.installedVersion ?? item.localInstallations?.find(installation => installation.mode === "installed")?.version ?? item.localInstallations?.[0]?.version;
-}
-
 
 export function packageInstalledLocally(item: Pick<AgentPackageLifecycleRef, "installed" | "localInstallations">): boolean {
   return item.installed === true || Boolean(item.localInstallations?.some(installation => installation.mode === "installed"));

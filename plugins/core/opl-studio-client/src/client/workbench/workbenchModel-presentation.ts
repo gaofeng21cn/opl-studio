@@ -11,14 +11,9 @@ import type {
 } from "./workbenchModel-contracts";
 import { initialWorkbenchModel } from "./workbenchModel-contracts";
 import {
-  asBoolean,
-  asFiniteNumber,
   asRecord,
-  asRecordArray,
-  asOptionalBoolean,
   asString,
-  asStringArray,
-  firstString
+  asStringArray
 } from "./workbenchModel-primitives";
 import { rendererModuleIdForPreviewKind } from "../renderers/moduleRegistry";
 

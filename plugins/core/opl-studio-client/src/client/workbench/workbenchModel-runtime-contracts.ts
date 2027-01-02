@@ -6,7 +6,6 @@ import type {
   WorkItemRuntimeProjection,
   WorkItemRuntimeStage
 } from "@gaofeng21cn/opl-host-contracts";
-import type { AgentPackageLocalizedText } from "./workbenchModel-package-contracts";
 
 export type {
   DomainDetailViewAvailability,

@@ -7,6 +7,7 @@ import {
   type OplUiContributionsProjection,
   type OplUiContributionSlot
 } from "./contributionProjection";
+import { asRecord } from "./contributionWireValues";
 
 export const OPL_CLIENT_CONTRIBUTIONS_SERVICE = "opl.app.client-contributions";
 export const OPL_CLIENT_CONTRIBUTIONS_UPDATED_EVENT = "opl/app-client-contributions/updated";
@@ -57,12 +58,6 @@ declare module "@deepseek-ai/cordis" {
   interface Events {
     [OPL_CLIENT_CONTRIBUTIONS_UPDATED_EVENT](projection: OplUiContributionsProjection): void;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }
 
 function compositionModel(value: unknown): Record<string, unknown> | null {

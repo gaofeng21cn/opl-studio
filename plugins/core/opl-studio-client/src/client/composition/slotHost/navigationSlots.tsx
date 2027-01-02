@@ -19,7 +19,7 @@ import {
 import { NativeDirectoryFlow } from "@deepseek-ai/dsh-client-ui-directory-picker-native/src/client/flow.ts";
 import type { WorkspaceSnapshot } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import { SessionNodeItem, type DshSessionNode } from "@opl-vendor/dsh-session-node";
-import { createSnapshotStore, type SessionListState, type WorkspaceListState } from "../../integrations/deepseek-harness/runtimeShim";
+import { type SessionListState, type WorkspaceListState } from "../../integrations/deepseek-harness/runtimeShim";
 import { useStudioMenus } from "./studioMenus";
 import type { OplStudioSurface } from "../oplStudioSurface";
 import { buildConversationWorkspaceItems } from "../conversationWorkspace";

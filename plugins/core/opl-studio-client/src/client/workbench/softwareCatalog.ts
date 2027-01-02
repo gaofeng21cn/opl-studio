@@ -227,13 +227,6 @@ export function catalogManagerLabel(manager: string | undefined, locale: "zh" | 
   return ({ codex_plugin_manager: locale === "zh" ? "Codex 插件" : "Codex plugin", opl_packages: "OPL", homebrew: "Homebrew", homebrew_formula: "Homebrew", opl_managed: "OPL Framework", opl_managed_runtime_generation: "OPL Framework", global_path: locale === "zh" ? "系统环境" : "System environment", user_managed: locale === "zh" ? "用户管理" : "User managed", user: locale === "zh" ? "本机环境" : "Host environment", opl: "OPL Framework", opl_framework: "OPL Framework", uv: "uv", application: locale === "zh" ? "应用自身" : "Application", package_owner: locale === "zh" ? "软件自身" : "Software installer" })[manager ?? ""] ?? (locale === "zh" ? "管理器待确认" : "Manager not confirmed");
 }
 
-export function packageInstallationManagers(item: AgentPackageLifecycleRef): string[] {
-  return [...new Set([
-    ...(item.installed === true ? ["codex_plugin_manager"] : []),
-    ...(item.localInstallations ?? []).map(installation => installation.manager)
-  ])];
-}
-
 export function catalogInstalledVersion(item: AgentPackageLifecycleRef, _locale: "zh" | "en") {
   if (item.installed === true && item.installedVersion) return item.installedVersion;
   const versions = [...new Set((item.localInstallations ?? []).map(installation => installation.version))];

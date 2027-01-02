@@ -7,18 +7,11 @@ import type { KnowledgeSourcesProjection } from "./knowledgeSources";
 import { deriveFeatureRefs } from "./featureModel";
 
 import {
-  rendererModuleIdForPreviewKind,
-  type RendererPreviewKind
-} from "../renderers/moduleRegistry";
-
-import {
   emptyUiContributionsProjection,
-  readUiContributionsProjection,
   type OplUiContributionsProjection
 } from "../composition/contributionProjection";
 
 import {
-  readManagedCompanions,
   type ManagedCompanionViewModel
 } from "./managedCompanions";
 
@@ -90,11 +83,6 @@ export type ApplicationManagementResource = {
 export type ApplicationManagementProjection = {
   sharedResources: ApplicationManagementResource[];
 };
-
-export const workbenchBridgeUnavailableDiagnostic = {
-  status: "candidate_surface_only",
-  nextStep: "Consume opl app state/action refs"
-} as const;
 
 export const initialWorkbenchModel: WorkbenchModel = {
   features: deriveFeatureRefs(undefined),

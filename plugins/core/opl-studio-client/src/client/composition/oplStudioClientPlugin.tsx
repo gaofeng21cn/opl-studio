@@ -2,11 +2,7 @@ import { Context } from "@deepseek-ai/cordis";
 import { createRoot } from "react-dom/client";
 import { DocumentStyles } from "@gaofeng21cn/opl-dsh-adapters/dsh-shell";
 import { installThemeStyles } from "@gaofeng21cn/opl-dsh-adapters/dsh-theme";
-import {
-  OPL_CLIENT_CONTRIBUTIONS_SERVICE,
-  provideOplStudioClientContributions,
-  type OplClientContributionsService
-} from "./clientCordis";
+import { provideOplStudioClientContributions } from "./clientCordis";
 import { OplStudioDshSlotHost } from "./dshSlotHost";
 import { McpAppsClientContext } from "./mcpAppsClient";
 import { createStudioShellStore } from "./studioShellStore";

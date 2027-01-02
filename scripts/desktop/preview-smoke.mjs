@@ -225,10 +225,6 @@ export function projectGatewayState(state) {
   };
 }
 
-export function sanitizeGatewayProjection(state) {
-  return projectGatewayState(state);
-}
-
 export function projectGatewayActionReceipt(receipt) {
   const error = receipt?.stderrJson?.error ?? receipt?.stdoutJson?.error;
   const candidate = error?.details?.reason_code ?? error?.code;
@@ -487,7 +483,7 @@ export async function runGatewayHook({ evaluate, credentials, timeoutMs }) {
       ok: result?.ok === true,
       stateRefreshRequired: result?.stateRefreshRequired === true,
       errorCode: result?.errorCode ?? null,
-      projection: projection ?? sanitizeGatewayProjection(readback?.state),
+      projection: projection ?? projectGatewayState(readback?.state),
       credentialsProvided: true
     };
   }

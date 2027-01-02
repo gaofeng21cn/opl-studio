@@ -1,3 +1,5 @@
+import { asRecord, asString, unwrapAppState } from "../composition/contributionWireValues";
+
 export type ManagedCompanionAction = {
   actionId: string;
   label: string;
@@ -20,28 +22,12 @@ export type ManagedCompanionViewModel = {
   actions: ManagedCompanionAction[];
 };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
-function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function appStateRecord(value: unknown): Record<string, unknown> | null {
-  const root = asRecord(value);
-  const first = asRecord(root?.app_state) ?? root;
-  return asRecord(first?.app_state) ?? first;
-}
-
 function isManagedCompanionSurface(value: string): boolean {
   return /^opl_managed_[a-z0-9_]+_projection$/.test(value);
 }
 
 export function readManagedCompanions(value: unknown): ManagedCompanionViewModel[] {
-  const appState = appStateRecord(value);
+  const appState = unwrapAppState(value);
   if (!appState || !Array.isArray(appState.managed_companions)) return [];
 
   const actionCatalog = new Map(

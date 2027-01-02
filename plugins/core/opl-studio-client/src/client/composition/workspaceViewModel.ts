@@ -1,4 +1,4 @@
-import type { OplUiContribution, OplUiContributionCommand } from "./contributionProjection";
+import type { OplUiContributionCommand } from "./contributionProjection";
 
 export const WORKSPACE_VIEW_TYPES = new Set(["list_detail", "timeline", "approval_diff", "activity_log"]);
 

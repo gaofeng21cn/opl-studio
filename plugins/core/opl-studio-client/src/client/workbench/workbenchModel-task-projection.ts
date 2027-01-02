@@ -7,7 +7,6 @@ import type {
 } from "./workbenchModel-contracts";
 import {
   asRecord,
-  asRecordArray,
   asString,
   asStringArray
 } from "./workbenchModel-primitives";

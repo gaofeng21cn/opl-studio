@@ -215,27 +215,3 @@ export function writeAdditionalConversationInstructions(
   storage?.setItem(ADDITIONAL_CONVERSATION_INSTRUCTIONS_KEY, normalized);
   return normalized;
 }
-
-export type UpdateChannelSetting = WorkbenchSettings["updateChannel"];
-
-export interface ChannelManifestCompatibilityResult {
-  compatible: boolean;
-  reason?: "invalid_schema" | "shell_upgrade_required";
-  requiredShellAbi?: number;
-}
-
-export function evaluateChannelManifestCompatibility(
-  manifest: { schema?: unknown; min_shell_abi?: unknown } | null | undefined,
-  localShellAbi: number
-): ChannelManifestCompatibilityResult {
-  if (!manifest || manifest.schema !== "opl_channel_manifest.v1") {
-    return { compatible: false, reason: "invalid_schema" };
-  }
-  const required = typeof manifest.min_shell_abi === "number" && Number.isFinite(manifest.min_shell_abi)
-    ? manifest.min_shell_abi
-    : 0;
-  if (localShellAbi < required) {
-    return { compatible: false, reason: "shell_upgrade_required", requiredShellAbi: required };
-  }
-  return { compatible: true };
-}

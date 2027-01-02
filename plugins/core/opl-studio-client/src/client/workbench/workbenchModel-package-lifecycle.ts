@@ -14,15 +14,13 @@ import type {
 } from "./workbenchModel-contracts";
 import type { AgentPackageAccessRef, PackageSupplementalProfileRef } from "./workbenchModel-package-contracts";
 import {
-  asBoolean,
   asFiniteNumber,
   asLocalizedText,
   asOptionalBoolean,
   asRecord,
   asRecordArray,
   asString,
-  asStringArray,
-  firstString
+  asStringArray
 } from "./workbenchModel-primitives";
 import { firstStringField, uniqueStrings } from "./workbenchModel-presentation";
 import { readCatalogProvenance } from "./softwareSources";

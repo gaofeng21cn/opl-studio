@@ -562,8 +562,6 @@ select {
   line-height: 22px;
 }
 
-.opl-dsh-context-panel .context-section,
-.opl-dsh-context-panel .runtime-line-list,
 .opl-dsh-context-panel .capability-groups,
 .opl-dsh-context-panel .capability-group {
   min-width: 0;
@@ -681,7 +679,6 @@ select {
 }
 
 .opl-dsh-context-panel .workspace-file-directory-head,
-.opl-dsh-context-panel .workspace-file-preview > header,
 .opl-dsh-context-panel .opl-files-drilldown-header {
   min-width: 0;
   display: flex;
@@ -694,7 +691,6 @@ select {
 }
 
 .opl-dsh-context-panel .workspace-file-directory-head > strong,
-.opl-dsh-context-panel .workspace-file-preview > header > strong,
 .opl-dsh-context-panel .opl-files-drilldown-header > strong {
   min-width: 0;
   flex: 1;
@@ -704,7 +700,6 @@ select {
 }
 
 .opl-dsh-context-panel .workspace-file-directory-head > button,
-.opl-dsh-context-panel .workspace-file-preview > header > button,
 .opl-dsh-context-panel .opl-files-drilldown-header > button {
   width: 28px;
   height: 28px;
@@ -782,36 +777,10 @@ select {
 }
 
 .opl-dsh-context-panel .workspace-file-row > small,
-.opl-dsh-context-panel .workspace-file-preview > header > small,
 .opl-dsh-context-panel .workspace-file-row span > small,
 .opl-dsh-context-panel .opl-file-result-list small {
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
-}
-
-.opl-dsh-context-panel .workspace-file-preview {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: 38px minmax(0, 1fr);
-}
-
-.opl-dsh-context-panel .workspace-file-preview > header {
-  position: sticky;
-  top: 0;
-  padding: 4px 0 7px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.opl-dsh-context-panel .workspace-file-preview pre {
-  margin: 0;
-  padding: 12px 0;
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--ds-font-family-code);
-  font-size: 11px;
-  line-height: 17px;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 .opl-dsh-context-panel .workspace-file-error {
@@ -864,46 +833,11 @@ select {
   background: var(--dsw-alias-state-success-primary);
 }
 
-.opl-dsh-context-panel .runtime-line {
-  min-width: 0;
-  display: grid;
-  gap: 9px;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.opl-dsh-context-panel .runtime-line header,
 .opl-dsh-context-panel .capability-group > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.opl-dsh-context-panel .runtime-line p {
-  color: var(--dsw-alias-label-primary);
-}
-
-.opl-dsh-context-panel .runtime-line dl {
-  display: grid;
-  gap: 7px;
-}
-
-.opl-dsh-context-panel .runtime-line dl > div {
-  display: grid;
-  grid-template-columns: minmax(70px, 0.35fr) minmax(0, 1fr);
-  gap: 9px;
-}
-
-.opl-dsh-context-panel .runtime-line dt,
-.opl-dsh-context-panel .runtime-line dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.opl-dsh-context-panel .runtime-line dt {
-  color: var(--dsw-alias-label-secondary);
 }
 
 .opl-dsh-context-panel .project-progress,
@@ -1267,8 +1201,7 @@ select {
 }
 
 @container opl-context-panel (max-width: 350px) {
-  .opl-dsh-context-panel .project-progress-item dl > div,
-  .opl-dsh-context-panel .runtime-line dl > div {
+  .opl-dsh-context-panel .project-progress-item dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
