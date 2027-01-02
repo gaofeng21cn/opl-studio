@@ -1,4 +1,5 @@
 import type { OplActionReceipt } from "../bridge/oplBridge";
+import { asRecord, asString, unwrapAppState } from "../composition/contributionWireValues";
 import type { SettingsDockerDiagnostic } from "./SettingsPanel";
 
 export const managedUpdateActionSpecs = [
@@ -34,17 +35,9 @@ export type ProjectedManifestInstallAction = {
 };
 
 function appStateActionRecords(state: unknown): Record<string, unknown>[] {
-  const root = typeof state === "object" && state !== null && !Array.isArray(state)
-    ? state as Record<string, unknown>
-    : null;
-  const first = typeof root?.app_state === "object" && root.app_state !== null && !Array.isArray(root.app_state)
-    ? root.app_state as Record<string, unknown>
-    : root;
-  const appState = typeof first?.app_state === "object" && first.app_state !== null && !Array.isArray(first.app_state)
-    ? first.app_state as Record<string, unknown>
-    : first;
+  const appState = unwrapAppState(state);
   return Array.isArray(appState?.actions)
-    ? appState.actions.filter((value): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value))
+    ? appState.actions.map(asRecord).filter((value): value is Record<string, unknown> => value !== null)
     : [];
 }
 
@@ -99,29 +92,15 @@ export function readProjectedManifestInstallAction(state: unknown): ProjectedMan
 }
 
 export function dockerDiagnosticFromReceipt(receipt: OplActionReceipt): SettingsDockerDiagnostic | null {
-  const root = typeof receipt.stdoutJson === "object" && receipt.stdoutJson !== null && !Array.isArray(receipt.stdoutJson)
-    ? receipt.stdoutJson as Record<string, unknown>
-    : null;
-  const execution = typeof root?.app_action_execution === "object" && root.app_action_execution !== null && !Array.isArray(root.app_action_execution)
-    ? root.app_action_execution as Record<string, unknown>
-    : null;
-  const result = typeof execution?.result === "object" && execution.result !== null && !Array.isArray(execution.result)
-    ? execution.result as Record<string, unknown>
-    : null;
-  const doctor = typeof result?.docker_webui_doctor === "object" && result.docker_webui_doctor !== null && !Array.isArray(result.docker_webui_doctor)
-    ? result.docker_webui_doctor as Record<string, unknown>
-    : null;
+  const root = asRecord(receipt.stdoutJson);
+  const execution = asRecord(root?.app_action_execution);
+  const result = asRecord(execution?.result);
+  const doctor = asRecord(result?.docker_webui_doctor);
   if (!doctor) return null;
-  const diagnosticSummary = typeof doctor.diagnostic_summary === "object" && doctor.diagnostic_summary !== null && !Array.isArray(doctor.diagnostic_summary)
-    ? doctor.diagnostic_summary as Record<string, unknown>
-    : null;
-  const summary = typeof doctor.summary === "object" && doctor.summary !== null && !Array.isArray(doctor.summary)
-    ? doctor.summary as Record<string, unknown>
-    : null;
-  const startupState = typeof doctor.startup_state === "object" && doctor.startup_state !== null && !Array.isArray(doctor.startup_state)
-    ? doctor.startup_state as Record<string, unknown>
-    : null;
-  const text = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
+  const diagnosticSummary = asRecord(doctor.diagnostic_summary);
+  const summary = asRecord(doctor.summary);
+  const startupState = asRecord(doctor.startup_state);
+  const text = (value: unknown) => asString(value) ?? undefined;
   const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
   return {
     status: text(doctor.status) ?? text(diagnosticSummary?.status) ?? "unknown",

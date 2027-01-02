@@ -51,19 +51,6 @@ export type WorkspaceListState = {
   pinnedSessionIds: readonly SessionId[];
 };
 
-export type SubagentDescendantSummary = { runningCount: number };
-
-export function indexSubagentDescendants(
-  byId: Record<SessionId, SessionSummary>
-): ReadonlyMap<SessionId, SubagentDescendantSummary> {
-  const result = new Map<SessionId, SubagentDescendantSummary>();
-  for (const session of Object.values(byId)) {
-    if (session.origin !== "subagent" || !session.parentId || !session.running) continue;
-    result.set(session.parentId, { runningCount: (result.get(session.parentId)?.runningCount ?? 0) + 1 });
-  }
-  return result;
-}
-
 export type WorkspaceView = {
   workspaceId: WorkspaceId;
   defaultEnvironmentId: string;
@@ -73,8 +60,6 @@ export type WorkspaceView = {
   createdAt: string;
   updatedAt: string;
 };
-
-export type SessionSearchResultItem = { sessionId: SessionId; snippet?: string };
 
 export type ModelSelection = { provider: string; model: string; reasoningEffort?: string };
 export type ModelReasoningEffort = { id: string; name: string; description?: string };

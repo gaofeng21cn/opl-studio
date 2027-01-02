@@ -1,5 +1,5 @@
 import type { CatalogOriginBasis, CatalogProvenanceRef, CatalogSourceRef, SoftwareSourceActionRef, SoftwareSourceRef, SoftwareSourcesProjection } from "./workbenchModel-package-contracts";
-import { asLocalizedText, asOptionalBoolean, asRecord, asRecordArray, asString, asStringArray } from "./workbenchModel-primitives";
+import { asOptionalBoolean, asRecord, asRecordArray, asString, asStringArray } from "./workbenchModel-primitives";
 
 const statuses = new Set(["public", "authorized", "signed_out", "forbidden", "expired", "revoked", "loading", "ready", "stale", "unavailable"]);
 const sourceActions = new Set(["source_refresh", "source_check", "source_configure", "source_disconnect"]);

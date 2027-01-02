@@ -1,4 +1,4 @@
-import { asBoolean, asNumber, asRecord, asString } from "@gaofeng21cn/opl-host-contracts/bridge-primitives";
+import { asRecord, asString } from "@gaofeng21cn/opl-host-contracts/bridge-primitives";
 import type { AppLogDirectoryUpdateResult, CarrierDiagnosticsReadback } from "@gaofeng21cn/opl-host-contracts";
 import type { NativeAppUpdateOperation, NativeAppUpdateResult } from "@gaofeng21cn/opl-host-contracts";
 

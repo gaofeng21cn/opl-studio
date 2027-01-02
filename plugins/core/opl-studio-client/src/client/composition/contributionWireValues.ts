@@ -10,6 +10,12 @@ export function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+export function unwrapAppState(value: unknown): Record<string, unknown> | null {
+  const root = asRecord(value);
+  const first = asRecord(root?.app_state) ?? root;
+  return asRecord(first?.app_state) ?? first;
+}
+
 export function asStableId(value: unknown): string | null {
   const normalized = asString(value);
   return normalized

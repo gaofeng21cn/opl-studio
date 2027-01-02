@@ -34,16 +34,13 @@ import { resolveDeepLinkDestination } from "./deepLinkNavigation";
 import { SubagentsPanel } from "./SubagentsPanel";
 import { WorkspaceGitPanel } from "./WorkspaceGitPanel";
 import { featureRefsWithCodexStatus } from "./featureModel";
-import { Button, Modal, Pill } from "@deepseek-ai/dsh-client-ui-primitives/client";
+import { Button, Modal } from "@deepseek-ai/dsh-client-ui-primitives/client";
 import { Streamdown } from "streamdown";
 import {
-  Activity,
   ArrowRight,
   Check,
   ChevronLeft,
   ChevronRight,
-  CircleEllipsis,
-  Clock3,
   Download,
   Files,
   FileText,
@@ -117,7 +114,6 @@ import {
   writeRuntimeOverviewCache
 } from "./runtimeOverviewCache";
 import {
-  codexModelPolicy,
   resolveCodexModelOptions,
   resolveCodexSelection
 } from "./modelPolicy";

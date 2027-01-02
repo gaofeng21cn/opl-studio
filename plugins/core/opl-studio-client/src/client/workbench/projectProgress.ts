@@ -216,5 +216,3 @@ export function selectProjectProgress(
     ))
   };
 }
-
-export const selectProjectProgressViewModel = selectProjectProgress;

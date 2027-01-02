@@ -232,7 +232,6 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
   .context-list li,
   .starter-form,
   .package-lifecycle-card,
-  .delivery-card,
   .confirmation-card,
   .action-receipt-summary {
     min-width: 0;
@@ -326,17 +325,8 @@ export const codexWorkbenchStyleRuntime = `  @keyframes opl-spin {
     font-size: var(--opl-text-md);
   }
 
-  .artifact-preview-card .status-pill,
-  .delivery-card .status-pill {
+  .artifact-preview-card .status-pill {
     white-space: nowrap;
-  }
-
-  .delivery-cards {
-    margin-top: 14px;
-  }
-
-  .delivery-card dl {
-    grid-template-columns: 1fr !important;
   }
 
   .trace-list,

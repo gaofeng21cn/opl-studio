@@ -2,9 +2,7 @@ import {
   AlertCircle,
   ClipboardCheck,
   FileCode,
-  FileText,
   Info,
-  PackageCheck,
   ReceiptText,
   RotateCcw,
   ShieldQuestion
@@ -22,8 +20,7 @@ import type {
   ActionReceiptSummary as ActionReceiptSummaryModel,
   ArtifactPreview,
   ConfirmationCard as ConfirmationCardModel,
-  InterviewQuestion,
-  WorkbenchArtifactRef
+  InterviewQuestion
 } from "../workbench/workbenchModel";
 
 const sectionStyle = {
@@ -45,15 +42,6 @@ const stackedListStyle = {
   gap: 8,
   margin: 0,
   paddingLeft: 18
-} as const;
-
-const inlineMetaListStyle = {
-  display: "flex",
-  flexWrap: "wrap",
-  gap: 8,
-  margin: 0,
-  padding: 0,
-  listStyle: "none"
 } as const;
 
 const shellStyle = {
@@ -389,33 +377,6 @@ function PreviewBody({ preview }: { preview: ArtifactPreview }) {
 
 export function StatusPill({ status }: { status: string }) {
   return <span className="status-pill">{status.replaceAll("_", " ")}</span>;
-}
-
-export function DeliveryCard({ item }: { item: WorkbenchArtifactRef }) {
-  const Icon = item.kind === "receipt" ? ReceiptText : item.kind === "deliverable" ? PackageCheck : FileText;
-  return (
-    <article className="delivery-card" data-kind={item.kind} style={sectionStyle}>
-      <header>
-        <Icon aria-hidden="true" size={18} />
-        <div>
-          <h3>{item.title}</h3>
-          <StatusPill status={item.status} />
-        </div>
-      </header>
-      <p>{item.summary}</p>
-      <dl style={keyValueGridStyle}>
-        <dt>Ref</dt>
-        <dd><code>{compactRef(item.ref)}</code></dd>
-        <dt>Trace</dt>
-        <dd>{item.provenance.length ? item.provenance.slice(0, 3).join(" / ") : "No trace refs"}</dd>
-      </dl>
-      <ul style={inlineMetaListStyle}>
-        {item.actions.map((action) => (
-          <li key={action}><code>{action}</code></li>
-        ))}
-      </ul>
-    </article>
-  );
 }
 
 export type QuestionCardProps = {

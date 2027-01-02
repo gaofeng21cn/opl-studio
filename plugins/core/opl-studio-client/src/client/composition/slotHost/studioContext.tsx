@@ -328,8 +328,6 @@ const studioDeveloperTools = true;
 export const useStudioDeveloperTools = (selector: (enabled: boolean) => unknown) => selector(studioDeveloperTools);
 const studioStopShortcut: readonly string[] = [];
 export const useStudioStopShortcut = (selector: (keys: typeof studioStopShortcut) => unknown) => selector(studioStopShortcut);
-const studioWorkspaceShortcutState = { searchRequest: 0, addRequested: false, directoryBusy: false, renameTarget: null, forkError: null };
-export const useStudioWorkspaceShortcuts = (selector: (state: typeof studioWorkspaceShortcutState) => unknown) => selector(studioWorkspaceShortcutState);
 // Studio queue rows carry text only, so the queue thumbnail loader is inert.
 export const loadStudioQueueImage = async (): Promise<string> => "";
 

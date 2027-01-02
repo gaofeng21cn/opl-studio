@@ -1,4 +1,4 @@
-import { asBoolean, asNumber, asRecord, asString, parseJsonValue } from "@gaofeng21cn/opl-host-contracts/bridge-primitives";
+import { asBoolean, asRecord, asString, parseJsonValue } from "@gaofeng21cn/opl-host-contracts/bridge-primitives";
 import { buildActionCommand, buildActionCommandArgs } from "./oplBridge-commands";
 import { normalizeCommandReadback } from "./oplBridge-normalizers-state";
 import type { OplActionMode, OplActionReceipt, OplActionReceiptKind, OplActionReceiptStatus, OplActionRequest } from "@gaofeng21cn/opl-host-contracts";
