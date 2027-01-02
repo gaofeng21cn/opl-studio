@@ -335,17 +335,38 @@ export function groupRuntimeItemsByProject(
   });
 }
 
+const timestampFormatters = new Map<RuntimeLocale, Intl.DateTimeFormat>();
+const compactNumberFormatters = new Map<RuntimeLocale, Intl.NumberFormat>();
+
+function getTimestampFormatter(locale: RuntimeLocale): Intl.DateTimeFormat {
+  let formatter = timestampFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+    timestampFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+function getCompactNumberFormatter(locale: RuntimeLocale): Intl.NumberFormat {
+  let formatter = compactNumberFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en-US", { notation: "compact" });
+    compactNumberFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 export function formatTimestamp(value: string | undefined, locale: RuntimeLocale): string {
   if (!value) return locale === "zh" ? "尚未读取" : "Not read yet";
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return value;
-  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  }).format(date);
+  return getTimestampFormatter(locale).format(date);
 }
 
 export function formatDuration(value: number | null | undefined, locale: RuntimeLocale): string {
@@ -366,5 +387,5 @@ export function formatTokens(
 ): string {
   if (tokenState === "stale") return locale === "zh" ? "记录已过期" : "Usage stale";
   if (value === null || value === undefined) return locale === "zh" ? "尚无用量记录" : "Usage not recorded";
-  return new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en-US", { notation: "compact" }).format(value);
+  return getCompactNumberFormatter(locale).format(value);
 }

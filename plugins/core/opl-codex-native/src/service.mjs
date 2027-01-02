@@ -23,6 +23,11 @@ import {
   revokeSavedAppPermission,
   writeComputerUseSettings
 } from "./computer-use.mjs";
+import {
+  defaultManagedRuntimeRoots,
+  isSameDir,
+  readEngineSourcePreference
+} from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { ThreadAdapterError } from "@gaofeng21cn/opl-host-contracts/thread-error";
 
 const defaultWorkspaceRoot = process.env.OPL_NATIVE_WORKBENCH_CODEX_CWD
@@ -48,78 +53,18 @@ function defaultChannelBindingFile(env) {
     ?? path.join(env.OPL_DATA_DIR ?? os.homedir(), ".opl-studio", "channel-transport-bindings.json");
 }
 
-function resolveDefaultStateDir(home, env, explicitStateDir) {
-  if (typeof explicitStateDir === "string" && explicitStateDir.trim()) {
-    return path.resolve(explicitStateDir.trim());
-  }
-  if (env.OPL_STATE_DIR?.trim()) {
-    return path.resolve(env.OPL_STATE_DIR.trim());
-  }
-  if (env.OPL_DATA_DIR?.trim()) {
-    return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
-  }
-  if (process.platform === "darwin") {
-    return path.join(home, "Library", "Application Support", "OPL", "state");
-  }
-  if (process.platform === "win32") {
-    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
-    return path.join(localAppData, "OPL", "state");
-  }
-  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
-  return path.join(xdgState, "opl");
-}
-
-function readCodexEngineSourcePreference(env, stateDir) {
-  const envOverride = env.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
-  if (envOverride === "external" || envOverride === "managed") return envOverride;
-  const home = env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
-  const prefFile = path.join(resolveDefaultStateDir(home, env, stateDir), "engine-preferences.json");
-  try {
-    const st = fs.lstatSync(prefFile);
-    if (!st.isSymbolicLink() && st.isFile()) {
-      const parsed = JSON.parse(fs.readFileSync(prefFile, "utf8"));
-      if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
-        return parsed.engine_source;
-      }
-    }
-  } catch {
-    // Default to Managed-First when preferences file does not exist yet.
-  }
-  return "managed";
-}
-
-function isSameDir(dirA, dirB) {
-  const normA = path.resolve(dirA);
-  const normB = path.resolve(dirB);
-  return process.platform === "win32"
-    ? normA.toLowerCase() === normB.toLowerCase()
-    : normA === normB;
-}
-
 function isDesktopAutoPinnedCodex(env) {
   return env?.OPL_CODEX_RUNTIME_SOURCE === "opl_managed_current"
     || env?.OPL_CODEX_RUNTIME_SOURCE === "opl_desktop_discovered";
 }
 
 function defaultPlatformManagedRuntimeBins(home, env) {
-  const bins = [];
-  if (process.platform === "darwin") {
-    bins.push(
-      path.resolve(home, "Library", "Application Support", "OPL", "runtime", "current", "bin"),
-      path.resolve(home, "Library", "Application Support", "opl-studio", "runtime", "current", "bin")
-    );
-  } else if (process.platform === "win32") {
-    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
-    bins.push(path.resolve(localAppData, "OPL", "runtime", "current", "bin"));
-  } else {
-    const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
-    bins.push(
-      path.resolve(xdgState, "opl", "runtime", "current", "bin"),
-      path.resolve(home, "Library", "Application Support", "OPL", "runtime", "current", "bin")
-    );
+  const roots = defaultManagedRuntimeRoots(home, env, { includeEnvOverride: false });
+  if (process.platform !== "darwin" && process.platform !== "win32") {
+    roots.push(path.join(home, "Library", "Application Support", "OPL", "runtime"));
   }
   const unique = [];
-  for (const b of bins) {
+  for (const b of roots.map((root) => path.resolve(root, "current", "bin"))) {
     if (!unique.some((u) => isSameDir(u, b))) unique.push(b);
   }
   return unique;
@@ -143,7 +88,7 @@ export function codexLaunchEnvironment(env, stateDir) {
     .split(path.delimiter)
     .map((p) => p.trim())
     .filter((p) => Boolean(p) && !strippedManagedBins.some((mb) => isSameDir(p, mb)));
-  const mode = readCodexEngineSourcePreference(env, stateDir);
+  const mode = readEngineSourcePreference(stateDir, env);
   // Managed-First puts OPL managed current/bin ahead of external PATH; external mode keeps external PATH first.
   const orderedParts = mode === "external"
     ? [...externalParts, ...managedBins]

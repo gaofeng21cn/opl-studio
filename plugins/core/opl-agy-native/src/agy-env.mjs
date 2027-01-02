@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveAgyManagedHomeDir, resolveEffectiveStateDir, resolveOplCoreStateDir } from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
+import {
+  defaultManagedRuntimeRoots,
+  isSameDir,
+  readEngineSourcePreference as readSharedEngineSourcePreference,
+  resolveAgyManagedHomeDir,
+  resolveEffectiveStateDir,
+  resolveOplCoreStateDir
+} from "@gaofeng21cn/opl-host-kit/host-mcp-topology";
 import { isOplGatewayCodexBaseUrl, readGatewayAccountRecord, resolveCodexModelAccess } from "@gaofeng21cn/opl-host-kit/codex-model-access";
 
 export { resolveAgyManagedHomeDir };
@@ -36,53 +43,8 @@ function isExecutable(filePath) {
   }
 }
 
-function defaultManagedRuntimeRoots(home, env) {
-  if (env.OPL_RUNTIME_ROOT?.trim()) {
-    return [path.resolve(env.OPL_RUNTIME_ROOT.trim())];
-  }
-  if (process.platform === "win32") {
-    const localAppData = env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
-    return [path.join(localAppData, "OPL", "runtime")];
-  }
-  if (process.platform === "darwin") {
-    return [
-      path.join(home, "Library", "Application Support", "OPL", "runtime"),
-      path.join(home, "Library", "Application Support", "opl-studio", "runtime")
-    ];
-  }
-  const xdgState = env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
-  return [path.join(xdgState, "opl", "runtime")];
-}
-
 export function readEngineSourcePreference(stateDir, env = process.env) {
-  const envOverride = env.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
-  if (envOverride === "external" || envOverride === "managed") return envOverride;
-  const dirs = [...new Set([
-    resolveOplCoreStateDir(stateDir, env),
-    resolveEffectiveStateDir(stateDir, env)
-  ].filter(Boolean))];
-  for (const dir of dirs) {
-    const prefFile = path.join(dir, "engine-preferences.json");
-    try {
-      const st = fs.lstatSync(prefFile);
-      if (st.isSymbolicLink() || !st.isFile()) continue;
-      const parsed = JSON.parse(fs.readFileSync(prefFile, "utf8"));
-      if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
-        return parsed.engine_source;
-      }
-    } catch {
-      // Try next candidate state directory.
-    }
-  }
-  return "managed";
-}
-
-function isSameDir(dirA, dirB) {
-  const normA = path.resolve(dirA);
-  const normB = path.resolve(dirB);
-  return process.platform === "win32"
-    ? normA.toLowerCase() === normB.toLowerCase()
-    : normA === normB;
+  return readSharedEngineSourcePreference(stateDir, env, { checkEffectiveFallback: true });
 }
 
 export function resolveAgyExecutable(env = process.env, stateDir = undefined) {

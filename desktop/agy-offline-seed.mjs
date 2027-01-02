@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { readEngineSourcePreference } from "../packages/host-kit/host-mcp-topology.mjs";
 
 export function agyOfflineSeedEnvironment(runtimeRoot, env) {
   const manifestPath = path.join(runtimeRoot, "manifest", "full-package-manifest.json");
@@ -66,24 +66,6 @@ export function hasAgySeed(env) {
   return false;
 }
 
-function readEngineSourcePreference(env) {
-  const envOverride = env?.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
-  if (envOverride === "external" || envOverride === "managed") return envOverride;
-  const home = env?.HOME?.trim() || env?.USERPROFILE?.trim() || os.homedir();
-  const stateDir = env?.OPL_STATE_DIR?.trim()
-    ? path.resolve(env.OPL_STATE_DIR.trim())
-    : process.platform === "darwin"
-      ? path.join(home, "Library", "Application Support", "OPL", "state")
-      : process.platform === "win32"
-        ? path.join(env?.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"), "OPL", "state")
-        : path.join(env?.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state"), "opl");
-  try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(stateDir, "engine-preferences.json"), "utf8"));
-    if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") return parsed.engine_source;
-  } catch {}
-  return "managed";
-}
-
 function hasConfiguredExternalAgy(env, managedBinary, executable) {
   const autoPinned = env?.OPL_AGY_RUNTIME_SOURCE === "opl_managed_current"
     || env?.OPL_AGY_RUNTIME_SOURCE === "opl_desktop_discovered";
@@ -117,7 +99,7 @@ export async function prepareDesktopAgyRuntime({
     }
   }
 
-  const engineSourceMode = readEngineSourcePreference(env);
+  const engineSourceMode = readEngineSourcePreference(undefined, env);
   const managedSlotReady = Boolean(
     activatedAgyPath
     && (!managedBinary || path.resolve(activatedAgyPath) === path.resolve(managedBinary))
