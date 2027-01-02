@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  defaultManagedRuntimeRoots,
+  isSameDir,
+  readEngineSourcePreference
+} from "../packages/host-kit/host-mcp-topology.mjs";
 
 function readEnvPath(env) {
   return env?.PATH ?? env?.Path ?? env?.path ?? "";
@@ -29,23 +34,11 @@ function nodeVersionBins(homeDir, readDirectory) {
 }
 
 function managedEngineSlotBins(homeDir, env) {
-  const bins = [];
-  if (env?.OPL_RUNTIME_ROOT?.trim()) {
-    bins.push(path.join(path.resolve(env.OPL_RUNTIME_ROOT.trim()), "current", "bin"));
-  }
-  if (process.platform === "win32") {
-    const localAppData = env?.LOCALAPPDATA?.trim() || path.join(homeDir, "AppData", "Local");
-    bins.push(path.join(localAppData, "OPL", "runtime", "current", "bin"));
-  } else if (process.platform === "darwin") {
-    bins.push(
-      path.join(homeDir, "Library", "Application Support", "OPL", "runtime", "current", "bin"),
-      path.join(homeDir, "Library", "Application Support", "opl-studio", "runtime", "current", "bin")
-    );
-  } else {
-    const xdgState = env?.XDG_STATE_HOME?.trim() || path.join(homeDir, ".local", "state");
-    bins.push(path.join(xdgState, "opl", "runtime", "current", "bin"));
-  }
-  return uniqueDirectories(bins);
+  const roots = [
+    ...(env?.OPL_RUNTIME_ROOT?.trim() ? [path.resolve(env.OPL_RUNTIME_ROOT.trim())] : []),
+    ...defaultManagedRuntimeRoots(homeDir, env, { includeEnvOverride: false })
+  ];
+  return uniqueDirectories(roots.map((root) => path.join(root, "current", "bin")));
 }
 
 function managedRuntimeBins(homeDir, readDirectory, env) {
@@ -92,43 +85,6 @@ function defaultExecutable(candidate) {
   }
 }
 
-function resolveStateDirForPreferences(homeDir, env) {
-  if (env?.OPL_STATE_DIR?.trim()) return path.resolve(env.OPL_STATE_DIR.trim());
-  if (env?.OPL_DATA_DIR?.trim()) return path.join(path.resolve(env.OPL_DATA_DIR.trim()), "opl", "state");
-  if (process.platform === "win32") {
-    const localAppData = env?.LOCALAPPDATA?.trim() || path.join(homeDir, "AppData", "Local");
-    return path.join(localAppData, "OPL", "state");
-  }
-  if (process.platform === "darwin") {
-    return path.join(homeDir, "Library", "Application Support", "OPL", "state");
-  }
-  const xdgState = env?.XDG_STATE_HOME?.trim() || path.join(homeDir, ".local", "state");
-  return path.join(xdgState, "opl");
-}
-
-function readEngineSourceMode(homeDir, env, readFile = fs.readFileSync) {
-  const envOverride = env?.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
-  if (envOverride === "external" || envOverride === "managed") return envOverride;
-  try {
-    const prefFile = path.join(resolveStateDirForPreferences(homeDir, env), "engine-preferences.json");
-    const parsed = JSON.parse(readFile(prefFile, "utf8"));
-    if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
-      return parsed.engine_source;
-    }
-  } catch {
-    // Default to Managed-First when no preferences file exists yet.
-  }
-  return "managed";
-}
-
-function isSameDir(dirA, dirB) {
-  const normA = path.resolve(dirA);
-  const normB = path.resolve(dirB);
-  return process.platform === "win32"
-    ? normA.toLowerCase() === normB.toLowerCase()
-    : normA === normB;
-}
-
 export function resolveDesktopRuntimeEnvironment({
   env = process.env,
   homeDir = os.homedir(),
@@ -140,7 +96,7 @@ export function resolveDesktopRuntimeEnvironment({
   readFile = fs.readFileSync,
   executable = defaultExecutable
 } = {}) {
-  const engineSourceMode = readEngineSourceMode(homeDir, env, readFile);
+  const engineSourceMode = readEngineSourcePreference(undefined, { ...env, HOME: env?.HOME || homeDir }, { readFile });
   const engineBins = managedEngineSlotBins(homeDir, env);
   const searchDirectories = uniqueDirectories([
     ...String(readEnvPath(env)).split(path.delimiter),

@@ -79,6 +79,56 @@ export function resolveAgyManagedHomeDir(stateDir, env = process.env) {
   return explicit ? path.resolve(explicit) : path.join(resolveEffectiveStateDir(stateDir, env), "carriers", "agy-home");
 }
 
+export function isSameDir(dirA, dirB) {
+  const normA = path.resolve(dirA);
+  const normB = path.resolve(dirB);
+  return process.platform === "win32"
+    ? normA.toLowerCase() === normB.toLowerCase()
+    : normA === normB;
+}
+
+export function defaultManagedRuntimeRoots(home, env = process.env, { includeEnvOverride = true } = {}) {
+  if (includeEnvOverride && env?.OPL_RUNTIME_ROOT?.trim()) {
+    return [path.resolve(env.OPL_RUNTIME_ROOT.trim())];
+  }
+  if (process.platform === "win32") {
+    const localAppData = env?.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+    return [path.join(localAppData, "OPL", "runtime")];
+  }
+  if (process.platform === "darwin") {
+    return [
+      path.join(home, "Library", "Application Support", "OPL", "runtime"),
+      path.join(home, "Library", "Application Support", "opl-studio", "runtime")
+    ];
+  }
+  const xdgState = env?.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state");
+  return [path.join(xdgState, "opl", "runtime")];
+}
+
+export function readEngineSourcePreference(stateDir, env = process.env, { readFile = fs.readFileSync, checkEffectiveFallback = false } = {}) {
+  const envOverride = env?.OPL_ENGINE_SOURCE?.trim()?.toLowerCase();
+  if (envOverride === "external" || envOverride === "managed") return envOverride;
+  const dirs = checkEffectiveFallback
+    ? [...new Set([resolveOplCoreStateDir(stateDir, env), resolveEffectiveStateDir(stateDir, env)].filter(Boolean))]
+    : [resolveOplCoreStateDir(stateDir, env)].filter(Boolean);
+  for (const dir of dirs) {
+    const prefFile = path.join(dir, "engine-preferences.json");
+    try {
+      if (readFile === fs.readFileSync) {
+        const st = fs.lstatSync(prefFile);
+        if (st.isSymbolicLink() || !st.isFile()) continue;
+      }
+      const parsed = JSON.parse(readFile(prefFile, "utf8"));
+      if (parsed?.engine_source === "external" || parsed?.engine_source === "managed") {
+        return parsed.engine_source;
+      }
+    } catch {
+      // Try next candidate state directory or fall back to managed-first.
+    }
+  }
+  return "managed";
+}
+
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
